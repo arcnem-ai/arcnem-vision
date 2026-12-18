@@ -15,7 +15,9 @@ import * as path from "node:path";
 import Bun from "bun";
 
 const SERVER_PORT = Number(process.env.PORT ?? 3001);
-const CLIENT_DIRECTORY = "./dist/client";
+// Resolve from this file, not the working directory: in the compiled executable
+// the client files are embedded beside the entry point.
+const CLIENT_DIRECTORY = path.join(import.meta.dir, "dist", "client");
 const SERVER_ENTRY_POINT = "./dist/server/server.js";
 const AUTH_PROXY_BASE_PATH = "/api/auth";
 const DASHBOARD_API_PROXY_BASE_PATH = "/api/dashboard";
