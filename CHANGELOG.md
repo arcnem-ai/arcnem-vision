@@ -2,6 +2,25 @@
 
 Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, minor releases may include breaking changes, which are called out here.
 
+## Unreleased
+
+Graph runs are limited per organization, so one busy organization cannot use every worker and slow down the others. Runs over the limit wait in the queue; nothing is dropped.
+
+### Upgrading
+
+- Set `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. The agents refuse to start without it. Deploy the previous release first.
+- The previous release adds `organization_id` to upload events and lets the agents start `queued` runs. An upload event sent before it has no `organization_id` and fails without retry; run that document again from the dashboard document page.
+- A Railway deployment from the published template needs `AGENTS_ORG_CONCURRENCY_LIMIT` on `vision-agents`.
+
+### Added
+
+- **Per-organization concurrency.** `AGENTS_ORG_CONCURRENCY_LIMIT` (an integer of 1 or more) caps the graph-run steps one organization executes at once. Upload processing and explicit executions share the budget through one Inngest step concurrency key, `"org:" + event.data.organization_id`, with environment scope.
+- **`queued` runs.** A service execution is stored as `queued` until its graph starts and shows as `queued` in the dashboard run history. The service API and MCP tools still report it as `running`.
+
+### Changed
+
+- The agents reject an upload event without `organization_id`, and an upload or execution event whose organization is not the document's or workflow's organization.
+
 ## 0.2.1 (2026-10-01)
 
 Accurate errors from upload acknowledgement and the dashboard workflow routes, and current dependencies, including the stable Effect 4.0 release.

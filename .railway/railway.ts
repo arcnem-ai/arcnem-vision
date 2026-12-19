@@ -173,6 +173,8 @@ export default defineRailway(() => {
 			INNGEST_EVENT_KEY: inngest.env.INNGEST_EVENT_KEY,
 			INNGEST_SIGNING_KEY: inngest.env.INNGEST_SIGNING_KEY,
 			MCP_SERVER_URL: "http://${{vision-mcp.RAILWAY_PRIVATE_DOMAIN}}:3021",
+			// Required. Graph-run steps one organization may execute at once.
+			AGENTS_ORG_CONCURRENCY_LIMIT: "4",
 		},
 	});
 

@@ -28,13 +28,20 @@ function statusBadgeVariant(status: string) {
 			return "bg-amber-100 text-amber-700 border-amber-200";
 		case "failed":
 			return "bg-rose-100 text-rose-700 border-rose-200";
+		case "queued":
+			return "bg-slate-100 text-slate-600 border-slate-200";
 		default:
 			return "bg-slate-100 text-slate-600 border-slate-200";
 	}
 }
 
-function formatDuration(start: string, end: string | null): string {
-	if (!end) return "running";
+function formatDuration(
+	status: string,
+	start: string,
+	end: string | null,
+): string {
+	// A queued run waits for its organization's concurrency budget.
+	if (!end) return status === "queued" ? "queued" : "running";
 	const ms = new Date(end).getTime() - new Date(start).getTime();
 	if (ms < 1000) return `${ms}ms`;
 	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
@@ -58,6 +65,8 @@ function statusIcon(status: string) {
 			return <Activity className="size-4 animate-pulse text-amber-600" />;
 		case "failed":
 			return <Zap className="size-4 text-rose-500" />;
+		case "queued":
+			return <Clock className="size-4 text-slate-500" />;
 		default:
 			return <Clock className="size-4 text-slate-400" />;
 	}
@@ -107,8 +116,10 @@ function RunRow({
 								run.status === "completed" && "bg-emerald-50",
 								run.status === "running" && "bg-amber-50",
 								run.status === "failed" && "bg-rose-50",
-								!["completed", "running", "failed"].includes(run.status) &&
-									"bg-slate-100",
+								run.status === "queued" && "bg-slate-100",
+								!["completed", "running", "failed", "queued"].includes(
+									run.status,
+								) && "bg-slate-100",
 							)}
 						>
 							{statusIcon(run.status)}
@@ -120,7 +131,7 @@ function RunRow({
 							<CardDescription className="text-xs">
 								{formatTimestamp(run.startedAt)}
 								<span className="ml-2 tabular-nums text-slate-400">
-									{formatDuration(run.startedAt, run.finishedAt)}
+									{formatDuration(run.status, run.startedAt, run.finishedAt)}
 								</span>
 							</CardDescription>
 						</div>

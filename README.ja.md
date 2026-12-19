@@ -150,6 +150,8 @@ cp models/mcp/.env.example          models/mcp/.env
 - **同じOpenAIキー** → 意味検索（MCP、サービスAPI、コレクションチャット）用に `models/mcp/.env` の `OPENAI_API_KEY`
 - **[Replicate APIトークン](https://replicate.com/account/api-tokens)** → `models/mcp/.env` の `REPLICATE_API_TOKEN`
 
+`models/agents/.env` では `AGENTS_ORG_CONCURRENCY_LIMIT`（サンプルの値は `4`）も設定します。1つの組織が同時に実行できるグラフ実行の数です。上限を超えた実行はキューで待ち、空きができると開始します。破棄されることはありません。この設定がないとエージェントは起動しません。
+
 それ以外はローカル開発向けに初期設定済みです。Postgres、Redis、MinIO は `docker-compose.yaml` 側で起動します。
 
 ### 2. スタックを起動

@@ -150,6 +150,8 @@ Add your provider keys:
 - **Same OpenAI key** → `OPENAI_API_KEY` in `models/mcp/.env` for semantic document search (MCP, the service API and collection chat)
 - **[Replicate API token](https://replicate.com/account/api-tokens)** → `REPLICATE_API_TOKEN` in `models/mcp/.env`
 
+`models/agents/.env` also sets `AGENTS_ORG_CONCURRENCY_LIMIT` (default `4` in the example), the number of graph runs one organization can execute at the same time. Runs over the limit wait in the queue and start when a slot frees; nothing is dropped. The agents refuse to start without it.
+
 Everything else is wired for local development, including a development-only `WEBHOOK_SECRET_ENCRYPTION_KEY` that the API and seed share. Deployments must generate their own key with `openssl rand -base64 32`. Postgres, Redis, and MinIO come from `docker-compose.yaml`.
 
 ### 2. Start the stack

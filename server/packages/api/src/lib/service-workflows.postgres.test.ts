@@ -119,4 +119,73 @@ describePostgres("executeServiceWorkflow", () => {
 			expect(sent).toHaveLength(1);
 		});
 	});
+
+	test("stores a new execution as queued, accepts it as running, and replays a queued run", async () => {
+		await withRollback(async (db) => {
+			const seeded = await seedWorkflow(db);
+			const sent: Array<{ id?: string; data?: Record<string, unknown> }> = [];
+			const inngest = {
+				send: async (event: {
+					id?: string;
+					data?: Record<string, unknown>;
+				}) => {
+					sent.push(event);
+				},
+			} as unknown as Inngest;
+			const scope = {
+				organizationId: seeded.organization.id,
+				projectId: seeded.project.id,
+				idempotencyActor: "test",
+			};
+			const request = {
+				workflowId: seeded.workflow.id,
+				documentIds: [seeded.document.id],
+				idempotencyKey: randomUUID(),
+			};
+
+			const accepted = await executeServiceWorkflow(
+				db,
+				inngest,
+				scope,
+				request,
+			);
+			expect(accepted.status).toBe(202);
+			expect(accepted.body).toMatchObject({ status: "running" });
+			const executionId = (accepted.body as { executionId: string })
+				.executionId;
+			const [stored] = await db
+				.select({
+					status: schema.agentGraphRuns.status,
+					response: schema.agentGraphRuns.idempotencyResponse,
+				})
+				.from(schema.agentGraphRuns)
+				.where(eq(schema.agentGraphRuns.id, executionId));
+			expect(stored?.status).toBe("queued");
+			expect(stored?.response).toMatchObject({ status: "running" });
+			expect(sent).toHaveLength(1);
+			expect(sent[0]?.data).toMatchObject({
+				organization_id: seeded.organization.id,
+			});
+
+			// The run is still queued, so an idempotent replay sends the event again
+			// under its stable event ID.
+			const replay = await executeServiceWorkflow(db, inngest, scope, request);
+			expect(replay).toEqual(accepted);
+			expect(sent).toHaveLength(2);
+			expect(sent[1]?.id).toBe(sent[0]?.id);
+
+			await db
+				.update(schema.agentGraphRuns)
+				.set({ status: "completed" })
+				.where(eq(schema.agentGraphRuns.id, executionId));
+			const finished = await executeServiceWorkflow(
+				db,
+				inngest,
+				scope,
+				request,
+			);
+			expect(finished).toEqual(accepted);
+			expect(sent).toHaveLength(2);
+		});
+	});
 });

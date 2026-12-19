@@ -138,6 +138,12 @@ The run tracker records:
 
 The dashboard subscribes to realtime events over Server-Sent Events so operators see document creation, OCR creation, description updates, segmentation creation, run creation, run step changes, and run completion as they happen.
 
+### Per-organization concurrency
+
+Each organization has one budget of concurrently executing graph-run steps, set by `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. Upload processing (`document/process.upload`) and explicit executions (`workflow/execute`) share it: both Inngest functions register the same step concurrency key, `"org:" + event.data.organization_id`, with environment scope. A graph executes inside one `run-graph` step, so the limit bounds how many graphs an organization executes at once; the short load and finalize steps also hold a slot while they execute. Presigned document URLs (valid for 15 minutes) are made inside `run-graph`, after the slot is acquired, so a run that waited still gets URLs that have not expired. Work over the limit waits in the Inngest queue and is never dropped, so one busy organization cannot slow the others down.
+
+A service execution is stored as `queued` until its `run-graph` step starts, then becomes `running`. The dashboard run history shows `queued` runs. The service API and MCP tools report a waiting run as `running`, so clients that poll until the status is no longer `running` keep working. An upload that waits has no run row until its graph starts.
+
 ## Retrieval And Grounded Chat
 
 The dashboard's Docs tab sits on top of the persisted corpus:
