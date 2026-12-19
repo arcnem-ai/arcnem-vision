@@ -39,11 +39,12 @@ Dashboard chat, realtime, auth, and AI workflow draft generation all proxy throu
 - Operators can click **Generate With AI** to describe a workflow and open an unsaved draft seeded from the live model and tool catalog.
 - The Workflow Library exposes a searchable template picker. Operators can search by workflow name, node role, or tool, then clone a template into a new workflow canvas.
 - Started workflows keep their source template provenance on `agent_graph_template_id` and `agent_graph_template_version_id`.
-- Node types: `worker`, `supervisor`, `condition`, `tool`
-- Worker/supervisor nodes require a model
+- Node types: `worker`, `supervisor`, `decision`, `condition`, `tool`
+- Worker/supervisor nodes require an OpenAI chat model
+- Decision nodes require a decision model (a model whose `config.decision_adapter` is a known adapter for its provider), an input key, an output key, an `input_mode` (`image_url`, `text` or `json`) and 1 to 400 questions; they cannot have tools. The model select only lists decision models, and run details show each decision step's answers with token usage and latency
 - Workers can have multiple tools
 - Tool nodes require exactly one tool and support input/output mapping
-- Condition nodes require `true_target` / `false_target` routing and exactly two managed outgoing edges
+- Condition nodes require `true_target` / `false_target` routing and exactly two managed outgoing edges. Operators are `contains` and `equals` for text and `gt`, `gte`, `lt` and `lte` for numbers, which need a finite numeric `value`. Optional `source_path` reads a dot path inside the value at `source_key`, such as `sharp.probability`
 - Graph validation enforces unique node keys, valid edges, valid supervisor membership, valid condition routing, and entry-to-`END` reachability
 
 ## Document operations notes

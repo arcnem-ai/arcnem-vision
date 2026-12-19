@@ -7,6 +7,7 @@ export * from "./contracts/runs";
 export * from "./contracts/service-api";
 export * from "./contracts/webhooks";
 export * from "./dashboard/management-utils";
+export * from "./dashboard/workflow-model-compatibility";
 export * from "./dashboard/workflow-normalization";
 export * from "./dashboard/workflow-template-access";
 export * from "./dashboard/workflow-template-snapshot";

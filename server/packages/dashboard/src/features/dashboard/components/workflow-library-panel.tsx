@@ -72,6 +72,9 @@ function formatTemplateNodeMix(template: WorkflowTemplate) {
 		template.nodeTypeCounts.tool > 0
 			? `${template.nodeTypeCounts.tool} tools`
 			: null,
+		template.nodeTypeCounts.decision > 0
+			? `${template.nodeTypeCounts.decision} decisions`
+			: null,
 	]
 		.filter((value): value is string => value !== null)
 		.slice(0, 3);
@@ -824,6 +827,11 @@ export function WorkflowLibraryPanel({
 											<Badge variant="outline">
 												{workflow.nodeTypeCounts.tool} tools
 											</Badge>
+											{workflow.nodeTypeCounts.decision > 0 ? (
+												<Badge variant="outline">
+													{workflow.nodeTypeCounts.decision} decisions
+												</Badge>
+											) : null}
 										</div>
 									</CardHeader>
 									<CardContent>

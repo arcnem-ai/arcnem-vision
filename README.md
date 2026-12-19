@@ -35,7 +35,7 @@ That core service is the product: a control plane for defining workflows, attach
 - **Two ingestion paths**: workflow-key uploads for automated pipelines, plus dashboard uploads for ad-hoc operator review.
 - **Configurable workflows**: graphs live in the database and can be created, edited, templated, cloned, and assigned without redeploying code.
 - **Multiple analysis modes**: OCR, descriptions, image embeddings, description embeddings, prompt-based segmentation, semantic segmentation, similarity search, and grounded collection chat.
-- **Mixed orchestration styles**: combine LLM workers, MCP tool nodes, supervisor routing, and deterministic condition nodes in the same graph.
+- **Mixed orchestration styles**: combine LLM workers, MCP tool nodes, supervisor routing, typed decision nodes, and deterministic condition nodes in the same graph.
 - **Persistent run history**: track `agent_graph_runs` and `agent_graph_run_steps` with initial state, final state, per-step deltas, timing, and errors.
 - **Operator-first dashboard**: manage projects, workflow keys, service keys, workflow templates, uploads, search, chat, and live run inspection from one UI.
 
@@ -44,7 +44,8 @@ That core service is the product: a control plane for defining workflows, attach
 - **Worker nodes**: choose a model, prompt, input mode, and optional MCP tools.
 - **Tool nodes**: call one MCP tool with configurable input/output mappings and literal constants.
 - **Supervisor nodes**: route between specialist workers, cap iterations, and choose explicit finish targets.
-- **Condition nodes**: branch on extracted state with `contains` or `equals` rules.
+- **Decision nodes**: ask typed questions about one state value (predicate, choice, or score) and get probabilities back as structured state. See the [decision nodes guide](server/packages/site/src/content/docs/guides/decision-nodes.md).
+- **Condition nodes**: branch on extracted state with `contains` or `equals` rules, or compare a number with `gt`, `gte`, `lt`, or `lte`; `source_path` reads a field inside a structured value such as `sharp.probability`.
 - **State reducers**: configure append vs overwrite behavior per state key.
 - **Template library**: save reusable workflow versions, then start editable copies from them in the dashboard.
 - **AI workflow drafting**: describe a pipeline in plain language and start from an unsaved graph generated from the live model and tool catalog.
@@ -59,6 +60,7 @@ The seeded workflows show the kinds of pipelines this service is built for:
 - **Semantic Document Segmentation Showcase**: run semantic segmentation directly and describe the result.
 - **OCR Keyword Condition Router**: extract OCR, branch deterministically on keywords, and save a summary.
 - **OCR Review Supervisor**: extract OCR with confidence, route to domain specialists, and save a reviewed summary.
+- **Image Quality Gate**: ask a decision model whether the image is sharp, then run OCR only when the probability is at least `0.8`.
 
 Behind those workflows, the MCP layer currently exposes document description, document embedding, OCR, segmentation, description embedding, similarity search, scoped search, scoped browse, and grounded document-context reads.
 
@@ -68,7 +70,7 @@ Behind those workflows, the MCP layer currently exposes document description, do
 | --- | --- | --- |
 | **API** | Bun, Hono, better-auth, Inngest, Pino | Presigned upload flow, auth, orchestration triggers, realtime publishing |
 | **Dashboard** | React 19, TanStack Router, Tailwind, shadcn/ui | Projects/API keys, workflow builder, docs view, chat, run inspection |
-| **Agents** | Go, Gin, LangGraph, LangChain, inngestgo | Loads graph snapshots from DB, executes worker/tool/supervisor/condition nodes |
+| **Agents** | Go, Gin, LangGraph, LangChain, inngestgo | Loads graph snapshots from DB, executes worker/tool/supervisor/decision/condition nodes |
 | **MCP** | Go, MCP go-sdk, replicate-go, GORM | OCR, descriptions, embeddings, segmentation, retrieval, grounded reads |
 | **Storage** | Postgres 18 + pgvector, S3-compatible storage, Redis | Documents, derived artifacts, vector indexes, sessions, realtime fan-out |
 

@@ -269,6 +269,73 @@ describe("service route helpers", () => {
 		);
 	});
 
+	test("carries a decision node's config and its model's decision adapter into the snapshot", () => {
+		const decisionConfig = {
+			input_mode: "image_url",
+			questions: [
+				{ name: "sharp", type: "predicate", instructions: "Is it sharp?" },
+				{
+					name: "doc_type",
+					type: "choice",
+					instructions: "What is it?",
+					choices: [{ value: "receipt" }, { value: "other" }],
+				},
+			],
+		};
+		const snapshot = buildWorkflowExecutionSnapshot({
+			id: "workflow-1",
+			name: "Decide",
+			description: "",
+			entryNode: "inspect",
+			stateSchema: null,
+			agentGraphTemplateId: null,
+			agentGraphTemplateVersionId: null,
+			organizationId: "org-1",
+			agentGraphNodes: [
+				{
+					id: "node-1",
+					nodeKey: "inspect",
+					nodeType: "decision",
+					inputKey: "temp_url",
+					outputKey: "answers",
+					config: decisionConfig,
+					agentGraphId: "workflow-1",
+					modelId: "model-1",
+					models: {
+						id: "model-1",
+						provider: "OPENAI",
+						name: "gpt-6-luna",
+						type: "decision",
+						embeddingDim: null,
+						version: "2026-12-01",
+						inputSchema: null,
+						outputSchema: null,
+						config: { decision_adapter: "openai_decisions" },
+					},
+					agentGraphNodeTools: [],
+				},
+			],
+			agentGraphEdges: [
+				{
+					id: "edge-1",
+					fromNode: "inspect",
+					toNode: "END",
+					agentGraphId: "workflow-1",
+				},
+			],
+		});
+
+		expect(snapshot.nodes[0]?.node.node_type).toBe("decision");
+		expect(JSON.parse(snapshot.nodes[0]?.node.config ?? "")).toEqual(
+			decisionConfig,
+		);
+		expect(snapshot.nodes[0]?.model).toMatchObject({
+			type: "decision",
+			config: '{"decision_adapter":"openai_decisions"}',
+		});
+		expect(snapshot.nodes[0]?.tools).toEqual([]);
+	});
+
 	test("hashes a workflow the same in any row order, and differently after an edit", () => {
 		const tool = (id: string, name: string) => ({
 			tools: {

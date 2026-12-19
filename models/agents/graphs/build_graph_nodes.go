@@ -15,7 +15,7 @@ func buildModelClients(
 ) (map[string]any, error) {
 	modelClients := make(map[string]any)
 	for _, node := range agentGraphSnapshot.Nodes {
-		if node.Model == nil {
+		if node.Model == nil || isDecisionNode(node) {
 			continue
 		}
 
@@ -48,12 +48,21 @@ func buildWorkerAndToolNodes(
 	agentGraphSnapshot *Snapshot,
 	mcpClient *clients.MCPClient,
 	modelClients map[string]any,
+	newDecider deciderFactory,
 	supervisorMembers map[string]string,
 ) (map[string]*NodeToAdd, error) {
 	builtNodes := make(map[string]*NodeToAdd)
 	for _, node := range agentGraphSnapshot.Nodes {
 		nodeType := strings.ToLower(strings.TrimSpace(node.Node.NodeType))
 		if nodeType == "supervisor" || nodeType == "condition" {
+			continue
+		}
+		if nodeType == "decision" {
+			built, err := buildDecisionGraphNode(node, newDecider)
+			if err != nil {
+				return nil, fmt.Errorf("failed to build node %q: %w", node.Node.NodeKey, err)
+			}
+			builtNodes[node.Node.NodeKey] = built
 			continue
 		}
 
@@ -178,4 +187,24 @@ func graphNodeModelClient(snapshotNode *SnapshotNode, modelClients map[string]an
 		snapshotNode.Model.Provider,
 		snapshotNode.Model.Name,
 	)
+}
+
+func isDecisionNode(snapshotNode *SnapshotNode) bool {
+	return snapshotNode.Node != nil && strings.ToLower(strings.TrimSpace(snapshotNode.Node.NodeType)) == "decision"
+}
+
+func buildDecisionGraphNode(snapshotNode *SnapshotNode, newDecider deciderFactory) (*NodeToAdd, error) {
+	if err := validateDecisionNode(snapshotNode); err != nil {
+		return nil, err
+	}
+	decider, err := newDecider(snapshotNode.Model)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create decider for %s/%s: %w", snapshotNode.Model.Provider, snapshotNode.Model.Name, err)
+	}
+	return BuildDecisionNode(snapshotNode, clients.WithDeciderRetry(
+		decider,
+		snapshotNode.Node.NodeKey,
+		snapshotNode.Model.Provider,
+		snapshotNode.Model.Name,
+	))
 }

@@ -49,6 +49,14 @@ export function WorkflowCanvasSidebar({
 				>
 					+ Condition node
 				</Button>
+				<Button
+					type="button"
+					variant="outline"
+					className="justify-start"
+					onClick={() => onAddNode("decision")}
+				>
+					+ Decision node
+				</Button>
 			</div>
 
 			<div className="mt-6">

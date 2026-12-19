@@ -7,29 +7,40 @@ import (
 	"strings"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
+	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/smallnest/langgraphgo/graph"
 )
 
 type modelClientFactory func(provider string, modelName string, modelVersion string) (any, error)
 
+type deciderFactory func(model *dbmodels.Model) (clients.Decider, error)
+
 func defaultModelClientFactory(provider string, modelName string, _ string) (any, error) {
 	return clients.NewModelClient(provider, modelName)
 }
 
+func defaultDeciderFactory(model *dbmodels.Model) (clients.Decider, error) {
+	return clients.NewDecider(model.Provider, model.Name, model.Config)
+}
+
 func BuildGraph(agentGraphSnapshot *Snapshot, mcpClient *clients.MCPClient) (*graph.StateRunnable[map[string]any], error) {
-	return buildGraphWithModelFactory(agentGraphSnapshot, mcpClient, defaultModelClientFactory)
+	return buildGraphWithModelFactory(agentGraphSnapshot, mcpClient, defaultModelClientFactory, defaultDeciderFactory)
 }
 
 func buildGraphWithModelFactory(
 	agentGraphSnapshot *Snapshot,
 	mcpClient *clients.MCPClient,
 	newModelClient modelClientFactory,
+	newDecider deciderFactory,
 ) (*graph.StateRunnable[map[string]any], error) {
 	if err := validateSnapshot(agentGraphSnapshot); err != nil {
 		return nil, fmt.Errorf("invalid graph snapshot: %w", err)
 	}
 	if newModelClient == nil {
 		return nil, errors.New("model client factory is nil")
+	}
+	if newDecider == nil {
+		return nil, errors.New("decider factory is nil")
 	}
 
 	g := graph.NewStateGraph[map[string]any]()
@@ -81,6 +92,7 @@ func buildGraphWithModelFactory(
 		agentGraphSnapshot,
 		mcpClient,
 		modelClients,
+		newDecider,
 		supervisorMembers,
 	)
 	if err != nil {

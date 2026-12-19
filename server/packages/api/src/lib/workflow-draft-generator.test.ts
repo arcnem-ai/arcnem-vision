@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type {
-	WorkflowModelOption,
-	WorkflowToolOption,
+import {
+	getCompatibleWorkerModels,
+	type WorkflowModelOption,
+	type WorkflowToolOption,
 } from "@arcnem-vision/shared";
 import { ServiceError } from "./service-error";
 import {
 	draftFromModelResponse,
-	getCompatibleWorkerModels,
 	materializeGeneratedWorkflowDraft,
 } from "./workflow-draft-generator";
 import { generatedWorkflowPlanSchema } from "./workflow-draft-generator/schema";
@@ -18,6 +18,7 @@ const modelCatalog: WorkflowModelOption[] = [
 		name: "gpt-4.1-mini",
 		type: "chat",
 		label: "OPENAI / gpt-4.1-mini",
+		decisionAdapter: null,
 	},
 	{
 		id: "model-ocr",
@@ -25,6 +26,7 @@ const modelCatalog: WorkflowModelOption[] = [
 		name: "mind-ware/dots-ocr-with-confidence",
 		type: "ocr",
 		label: "REPLICATE / mind-ware/dots-ocr-with-confidence",
+		decisionAdapter: null,
 	},
 ];
 

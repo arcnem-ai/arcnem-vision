@@ -42,29 +42,10 @@ func buildHumanInputMessage(ctx context.Context, input string, cfg nodeInputConf
 	if mode == "image_url" || (mode == "" && looksLikeImageURL(input)) {
 		parts := make([]llms.ContentPart, 0, 2)
 		if rawInput := strings.TrimSpace(input); rawInput != "" {
-			prepared, err := imageutil.PrepareImageForService(ctx, rawInput, imageutil.PrepareOptions{
-				MaxBytes:         serviceImageMaxBytes,
-				MaxDimension:     serviceImageMaxDimension,
-				MaxDownloadBytes: serviceImageMaxDownloadBytes,
-			})
+			dataURL, err := prepareImageDataURL(ctx, rawInput)
 			if err != nil {
-				return llms.MessageContent{}, fmt.Errorf("failed to optimize image input: %w", err)
+				return llms.MessageContent{}, err
 			}
-			dataURL := prepared.DataURL()
-			if dataURL == "" {
-				return llms.MessageContent{}, fmt.Errorf("optimized image data url is empty")
-			}
-			log.Printf(
-				"graph image optimized original_bytes=%d final_bytes=%d original_size=%dx%d final_size=%dx%d reencoded=%t original_content_type=%q",
-				prepared.OriginalBytes,
-				prepared.FinalBytes,
-				prepared.OriginalWidth,
-				prepared.OriginalHeight,
-				prepared.FinalWidth,
-				prepared.FinalHeight,
-				prepared.Reencoded,
-				prepared.OriginalContentType,
-			)
 			parts = append(parts, llms.ImageURLPart(dataURL))
 		}
 		if prompt != "" {
@@ -93,6 +74,35 @@ func buildHumanInputMessage(ctx context.Context, input string, cfg nodeInputConf
 		Role:  llms.ChatMessageTypeHuman,
 		Parts: parts,
 	}, nil
+}
+
+// prepareImageDataURL downloads, resizes and encodes an image URL with the
+// service limits, because presigned and local storage URLs are not public.
+func prepareImageDataURL(ctx context.Context, rawInput string) (string, error) {
+	prepared, err := imageutil.PrepareImageForService(ctx, rawInput, imageutil.PrepareOptions{
+		MaxBytes:         serviceImageMaxBytes,
+		MaxDimension:     serviceImageMaxDimension,
+		MaxDownloadBytes: serviceImageMaxDownloadBytes,
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to optimize image input: %w", err)
+	}
+	dataURL := prepared.DataURL()
+	if dataURL == "" {
+		return "", fmt.Errorf("optimized image data url is empty")
+	}
+	log.Printf(
+		"graph image optimized original_bytes=%d final_bytes=%d original_size=%dx%d final_size=%dx%d reencoded=%t original_content_type=%q",
+		prepared.OriginalBytes,
+		prepared.FinalBytes,
+		prepared.OriginalWidth,
+		prepared.OriginalHeight,
+		prepared.FinalWidth,
+		prepared.FinalHeight,
+		prepared.Reencoded,
+		prepared.OriginalContentType,
+	)
+	return dataURL, nil
 }
 
 func looksLikeImageURL(value string) bool {

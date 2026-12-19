@@ -159,6 +159,13 @@ export const CATALOG_MODELS = {
 		type: "chat",
 		config: {},
 	},
+	gpt6LunaDecisions: {
+		provider: "OPENAI",
+		name: "gpt-6-luna",
+		version: "",
+		type: "decision",
+		config: { decision_adapter: "openai_decisions" },
+	},
 	semanticSegmentation: {
 		provider: "REPLICATE",
 		name: "cjwbw/semantic-segment-anything",

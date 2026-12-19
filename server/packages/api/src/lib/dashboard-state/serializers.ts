@@ -72,6 +72,7 @@ export function countNodeTypes(
 		supervisor: 0,
 		condition: 0,
 		tool: 0,
+		decision: 0,
 		other: 0,
 	};
 
@@ -88,6 +89,9 @@ export function countNodeTypes(
 				break;
 			case "tool":
 				nodeTypeCounts.tool += 1;
+				break;
+			case "decision":
+				nodeTypeCounts.decision += 1;
 				break;
 			default:
 				nodeTypeCounts.other += 1;

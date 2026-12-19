@@ -45,7 +45,12 @@ function readConditionSummary(node: EditorNode) {
 	if (!sourceKey || !operator || !value) {
 		return "Configure rule";
 	}
-	return `${sourceKey} ${operator} ${value}`;
+	const sourcePath =
+		typeof node.config.source_path === "string"
+			? node.config.source_path.trim()
+			: "";
+	const source = sourcePath ? `${sourceKey}.${sourcePath}` : sourceKey;
+	return `${source} ${operator} ${value}`;
 }
 
 export function WorkflowCanvasStage({

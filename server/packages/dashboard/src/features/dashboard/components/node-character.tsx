@@ -2,6 +2,7 @@ import {
 	Bot,
 	CircleDotDashed,
 	GitBranch,
+	ListChecks,
 	ShieldUser,
 	Sparkles,
 	Wrench,
@@ -28,6 +29,11 @@ const nodeStyle = {
 		label: "Tool",
 		icon: Wrench,
 		className: "bg-emerald-100 text-emerald-900 border-emerald-300",
+	},
+	decision: {
+		label: "Decision",
+		icon: ListChecks,
+		className: "bg-rose-100 text-rose-900 border-rose-300",
 	},
 	other: {
 		label: "Node",

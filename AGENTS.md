@@ -18,7 +18,7 @@ The API, configurable agent graphs, and operator dashboard are the core service.
 
 Workflow-key ingestion follows presign, upload to S3, and acknowledgement. The API verifies the object and emits an Inngest event; Go agents load the graph, invoke workers/tools, and persist results and run history. Dashboard operators can upload documents and select workflows independently. The service API provides scoped uploads, explicit execution, status, search, and publication.
 
-Graphs use template/version and instance records. Worker, tool, supervisor, and condition nodes have distinct model/tool/routing requirements. Preserve graph validation and provenance; execution history lives in `agent_graph_runs` and `agent_graph_run_steps`.
+Graphs use template/version and instance records. Worker, tool, supervisor, decision, and condition nodes have distinct model/tool/routing requirements. Preserve graph validation and provenance; execution history lives in `agent_graph_runs` and `agent_graph_run_steps`.
 
 ## Authorization and data
 

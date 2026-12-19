@@ -5,6 +5,7 @@ import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getAgentGraphRunSteps } from "@/features/runs/server/runs-data";
 import type { RunStepsResponse } from "@/features/runs/types";
+import { DecisionAnswers, extractDecisionSummary } from "./decision-answers";
 
 function formatDuration(start: string, end: string | null): string {
 	if (!end) return "in progress";
@@ -88,33 +89,39 @@ export function RunStepsDetail({
 			<Separator />
 
 			<div className="space-y-2">
-				{data.steps.map((step) => (
-					<div
-						key={step.id}
-						className="min-w-0 overflow-hidden rounded-lg border border-slate-200/70 bg-white/60 p-3"
-					>
-						<div className="flex items-center gap-2">
-							<Badge
-								variant="outline"
-								className="rounded-full text-[11px] tabular-nums"
-							>
-								#{step.stepOrder}
-							</Badge>
-							<span className="text-sm font-medium text-slate-700">
-								{step.nodeKey}
-							</span>
-							<span className="ml-auto text-xs text-slate-400">
-								{formatDuration(step.startedAt, step.finishedAt)}
-							</span>
-						</div>
-						{step.stateDelta !== null && step.stateDelta !== undefined ? (
-							<div className="mt-2">
-								<p className="mb-1 text-[11px] text-slate-400">State Delta</p>
-								<JsonBlock data={step.stateDelta} />
+				{data.steps.map((step) => {
+					const decisionSummary = extractDecisionSummary(step.stateDelta);
+					return (
+						<div
+							key={step.id}
+							className="min-w-0 overflow-hidden rounded-lg border border-slate-200/70 bg-white/60 p-3"
+						>
+							<div className="flex items-center gap-2">
+								<Badge
+									variant="outline"
+									className="rounded-full text-[11px] tabular-nums"
+								>
+									#{step.stepOrder}
+								</Badge>
+								<span className="text-sm font-medium text-slate-700">
+									{step.nodeKey}
+								</span>
+								<span className="ml-auto text-xs text-slate-400">
+									{formatDuration(step.startedAt, step.finishedAt)}
+								</span>
 							</div>
-						) : null}
-					</div>
-				))}
+							{step.stateDelta !== null && step.stateDelta !== undefined ? (
+								<div className="mt-2">
+									<p className="mb-1 text-[11px] text-slate-400">State Delta</p>
+									{decisionSummary ? (
+										<DecisionAnswers summary={decisionSummary} />
+									) : null}
+									<JsonBlock data={step.stateDelta} />
+								</div>
+							) : null}
+						</div>
+					);
+				})}
 			</div>
 
 			{data.finalState !== null && data.finalState !== undefined ? (

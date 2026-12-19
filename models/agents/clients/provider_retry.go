@@ -23,11 +23,15 @@ const (
 
 type executionIDContextKey struct{}
 
-type retryingModel struct {
-	model     llms.Model
+type providerCallMetadata struct {
 	node      string
 	provider  string
 	modelName string
+}
+
+type retryingModel struct {
+	model llms.Model
+	providerCallMetadata
 }
 
 type providerCallError struct {
@@ -46,10 +50,8 @@ func ContextWithExecutionID(ctx context.Context, executionID string) context.Con
 // WithProviderRetry adds bounded transient retries and content-safe diagnostics to a model.
 func WithProviderRetry(model llms.Model, node string, provider string, modelName string) llms.Model {
 	return &retryingModel{
-		model:     model,
-		node:      node,
-		provider:  provider,
-		modelName: modelName,
+		model:                model,
+		providerCallMetadata: providerCallMetadata{node: node, provider: provider, modelName: modelName},
 	}
 }
 
@@ -59,7 +61,7 @@ func (m *retryingModel) GenerateContent(
 	options ...llms.CallOption,
 ) (*llms.ContentResponse, error) {
 	requestBytes, requestHash := messageFingerprint(messages)
-	return runProviderCall(ctx, m, requestBytes, requestHash, func() (*llms.ContentResponse, error) {
+	return runProviderCall(ctx, m.providerCallMetadata, requestBytes, requestHash, func() (*llms.ContentResponse, error) {
 		return m.model.GenerateContent(ctx, messages, options...)
 	})
 }
@@ -70,7 +72,7 @@ func (m *retryingModel) Call(
 	options ...llms.CallOption,
 ) (string, error) {
 	hash := sha256.Sum256([]byte(prompt))
-	return runProviderCall(ctx, m, len(prompt), fmt.Sprintf("%x", hash), func() (string, error) {
+	return runProviderCall(ctx, m.providerCallMetadata, len(prompt), fmt.Sprintf("%x", hash), func() (string, error) {
 		return m.model.Call(ctx, prompt, options...)
 	})
 }
@@ -82,7 +84,7 @@ func (m *retryingModel) SupportsReasoning() bool {
 
 func runProviderCall[T any](
 	ctx context.Context,
-	model *retryingModel,
+	model providerCallMetadata,
 	requestBytes int,
 	requestHash string,
 	call func() (T, error),
@@ -125,6 +127,48 @@ func runProviderCall[T any](
 	}
 }
 
+type retryingDecider struct {
+	decider Decider
+	providerCallMetadata
+}
+
+// WithDeciderRetry adds the same bounded retries and content-safe diagnostics
+// as WithProviderRetry. A response mapping failure stays readable; every other
+// final failure is reduced to its status.
+func WithDeciderRetry(decider Decider, node string, provider string, modelName string) Decider {
+	return &retryingDecider{
+		decider:              decider,
+		providerCallMetadata: providerCallMetadata{node: node, provider: provider, modelName: modelName},
+	}
+}
+
+func (d *retryingDecider) Decide(ctx context.Context, request DecisionRequest) (*DecisionResult, error) {
+	requestBytes, requestHash := decisionFingerprint(request)
+	var lastErr error
+	result, err := runProviderCall(ctx, d.providerCallMetadata, requestBytes, requestHash, func() (*DecisionResult, error) {
+		result, err := d.decider.Decide(ctx, request)
+		lastErr = err
+		return result, err
+	})
+	if err != nil {
+		var responseErr *DecisionResponseError
+		if errors.As(lastErr, &responseErr) {
+			return nil, responseErr
+		}
+		return nil, err
+	}
+	return result, nil
+}
+
+func decisionFingerprint(request DecisionRequest) (int, string) {
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return 0, "unavailable"
+	}
+	hash := sha256.Sum256(payload)
+	return len(payload), fmt.Sprintf("%x", hash)
+}
+
 func classifyProviderError(ctx context.Context, err error) (string, bool) {
 	if err == nil {
 		return "ok", false
@@ -155,6 +199,10 @@ func providerHTTPStatus(err error) int {
 	var requestErr *openai.RequestError
 	if errors.As(err, &requestErr) {
 		return requestErr.HTTPStatusCode
+	}
+	var decisionErr *DecisionAPIError
+	if errors.As(err, &decisionErr) {
+		return decisionErr.HTTPStatusCode
 	}
 	return 0
 }

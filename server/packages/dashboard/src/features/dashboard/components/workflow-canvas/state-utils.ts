@@ -1,9 +1,27 @@
+import {
+	CONDITION_OPERATORS,
+	DECISION_INPUT_MODES,
+	getCompatibleDecisionModels,
+	getCompatibleWorkerModels,
+	isNumericConditionOperator,
+	normalizeConditionSourcePath,
+	normalizeDecisionQuestions,
+	parseConditionNumber,
+} from "@arcnem-vision/shared";
 import type {
 	WorkflowDraft,
 	WorkflowModelOption,
 	WorkflowToolOption,
 } from "@/features/dashboard/types";
 import type { EditorNode } from "./shared";
+
+const CANVAS_NODE_TYPES = [
+	"worker",
+	"supervisor",
+	"condition",
+	"tool",
+	"decision",
+];
 
 const KEY_PATTERN = /^[a-zA-Z0-9._:-]+$/;
 
@@ -50,7 +68,12 @@ export function validateCanvasGraph({
 }) {
 	if (nodes.length === 0) return "Add at least one node to the canvas.";
 
-	const modelIds = new Set(modelCatalog.map((model) => model.id));
+	const workerModelIds = new Set(
+		getCompatibleWorkerModels(modelCatalog).map((model) => model.id),
+	);
+	const decisionModelIds = new Set(
+		getCompatibleDecisionModels(modelCatalog).map((model) => model.id),
+	);
 	const toolIds = new Set(toolCatalog.map((tool) => tool.id));
 	const seenNodeKeys = new Set<string>();
 	const nodeTypeByKey = new Map<string, string>();
@@ -69,10 +92,8 @@ export function validateCanvasGraph({
 		seenNodeKeys.add(normalized);
 		nodeTypeByKey.set(normalized, node.nodeType);
 
-		if (
-			!["worker", "supervisor", "condition", "tool"].includes(node.nodeType)
-		) {
-			return `Node ${normalized} must be worker, supervisor, condition, or tool.`;
+		if (!CANVAS_NODE_TYPES.includes(node.nodeType)) {
+			return `Node ${normalized} must be worker, supervisor, condition, tool, or decision.`;
 		}
 
 		for (const stateKey of [node.inputKey, node.outputKey]) {
@@ -86,12 +107,41 @@ export function validateCanvasGraph({
 			if (!node.modelId) {
 				return `Node ${normalized} requires a model.`;
 			}
-			if (!modelIds.has(node.modelId)) {
-				return `Node ${normalized} references an unknown model.`;
+			if (!workerModelIds.has(node.modelId)) {
+				return `Node ${normalized} must use a worker model.`;
 			}
 		}
 
 		const config = isRecord(node.config) ? node.config : {};
+		if (node.nodeType === "decision") {
+			if (!node.modelId) {
+				return `Decision node ${normalized} requires a model.`;
+			}
+			if (!decisionModelIds.has(node.modelId)) {
+				return `Decision node ${normalized} must use a decision model.`;
+			}
+			if (node.toolIds.length > 0) {
+				return `Decision node ${normalized} cannot have tools assigned.`;
+			}
+			if (!node.inputKey?.trim()) {
+				return `Decision node ${normalized} needs an input key.`;
+			}
+			if (!node.outputKey?.trim()) {
+				return `Decision node ${normalized} needs an output key.`;
+			}
+			const inputMode =
+				typeof config.input_mode === "string" ? config.input_mode.trim() : "";
+			if (!(DECISION_INPUT_MODES as readonly string[]).includes(inputMode)) {
+				return `Decision node ${normalized} input mode must be image_url, text or json.`;
+			}
+			try {
+				normalizeDecisionQuestions(config.questions, normalized);
+			} catch (error) {
+				return error instanceof Error
+					? error.message
+					: `Decision node ${normalized} has invalid questions.`;
+			}
+		}
 		if (node.nodeType === "worker") {
 			const uniqueToolIds = new Set(node.toolIds);
 			if (uniqueToolIds.size !== node.toolIds.length) {
@@ -152,11 +202,24 @@ export function validateCanvasGraph({
 				typeof config.operator === "string"
 					? config.operator.trim().toLowerCase()
 					: "";
-			if (!["contains", "equals"].includes(operator)) {
-				return `Condition node ${normalized} operator must be contains or equals.`;
+			if (!(CONDITION_OPERATORS as readonly string[]).includes(operator)) {
+				return `Condition node ${normalized} operator must be contains, equals, gt, gte, lt, or lte.`;
 			}
 			if (typeof config.value !== "string") {
 				return `Condition node ${normalized} must compare against a string value.`;
+			}
+			if (
+				isNumericConditionOperator(operator) &&
+				parseConditionNumber(config.value) === null
+			) {
+				return `Condition node ${normalized} value must be a finite number for ${operator}.`;
+			}
+			try {
+				normalizeConditionSourcePath(config.source_path, normalized);
+			} catch (error) {
+				return error instanceof Error
+					? error.message
+					: `Condition node ${normalized} has an invalid source path.`;
 			}
 			if (
 				config.case_sensitive != null &&

@@ -43,6 +43,8 @@ export function getNodeTypeTone(nodeType: string) {
 			return "border-violet-400 bg-violet-50 text-violet-900";
 		case "tool":
 			return "border-emerald-400 bg-emerald-50 text-emerald-900";
+		case "decision":
+			return "border-rose-400 bg-rose-50 text-rose-900";
 		default:
 			return "border-slate-400 bg-slate-100 text-slate-900";
 	}

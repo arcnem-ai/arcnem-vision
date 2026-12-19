@@ -34,7 +34,22 @@ func validateSnapshot(snapshot *Snapshot) error {
 	if !snapshotEntryNodeReachesEnd(entryNode, adjacency, len(snapshot.Nodes)) {
 		return errors.New("entry node must have a path to END")
 	}
+	if err := validateDecisionNodes(snapshot); err != nil {
+		return err
+	}
 
+	return nil
+}
+
+func validateDecisionNodes(snapshot *Snapshot) error {
+	for _, node := range snapshot.Nodes {
+		if node == nil || !isDecisionNode(node) {
+			continue
+		}
+		if err := validateDecisionNode(node); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

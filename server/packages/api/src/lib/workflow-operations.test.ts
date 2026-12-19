@@ -13,6 +13,7 @@ import {
 const organizationId = "019f0400-0000-7000-8000-000000000001";
 const workflowId = "019f0400-0000-7000-8000-000000000002";
 const modelId = "019f0400-0000-7000-8000-000000000003";
+const decisionModelId = "019f0400-0000-7000-8000-000000000004";
 const access = { userId: "user-1", organizationId };
 const definition = {
 	name: "Experiment",
@@ -76,6 +77,15 @@ function database({ member = true, revision = oldRevision } = {}) {
 						name: "test-model",
 						version: null,
 						type: "chat",
+						config: {},
+					},
+					{
+						id: decisionModelId,
+						provider: "OPENAI",
+						name: "gpt-6-luna",
+						version: null,
+						type: "decision",
+						config: { decision_adapter: "openai_decisions" },
 					},
 				],
 			},
@@ -268,7 +278,15 @@ describe("workflow operations", () => {
 			"supervisor",
 			"condition",
 			"tool",
+			"decision",
 		]);
+		expect(catalog.models.map((model) => model.id)).toEqual([modelId]);
+		expect(catalog.decisionModels.map((model) => model.id)).toEqual([
+			decisionModelId,
+		]);
+		expect(
+			catalog.nodeTypes.find((node) => node.nodeType === "decision"),
+		).toMatchObject({ requiresModel: true, requiresTools: false });
 		expect(catalog.nodeTypes[0]?.configSchema).toHaveProperty(
 			"properties.reasoning_effort",
 		);
@@ -285,4 +303,256 @@ describe("workflow operations", () => {
 			"Validate the worker's final JSON output against this schema.",
 		);
 	});
+
+	test("accepts decision nodes and rejects each broken question rule", async () => {
+		const fake = database();
+		await expect(
+			createWorkflow(fake.db, access, decisionDefinition()),
+		).resolves.toMatchObject({ id: workflowId });
+		const writesAfterCreate = fake.writes();
+
+		const broken: Array<[string, unknown[], RegExp]> = [
+			["no questions", [], /1 to 400 entries/],
+			[
+				"too many questions",
+				Array.from({ length: 401 }, (_, index) => ({
+					...predicate,
+					name: `q${index}`,
+				})),
+				/1 to 400 entries/,
+			],
+			[
+				"bad name",
+				[{ ...predicate, name: "1sharp" }],
+				/must start with a letter/,
+			],
+			[
+				"long name",
+				[{ ...predicate, name: `a${"b".repeat(64)}` }],
+				/must start with a letter/,
+			],
+			["duplicate name", [predicate, predicate], /more than once/],
+			[
+				"bad type",
+				[{ ...predicate, type: "rank" }],
+				/predicate, choice or score/,
+			],
+			[
+				"blank instructions",
+				[{ ...predicate, instructions: "  " }],
+				/needs instructions/,
+			],
+			[
+				"predicate with choices",
+				[{ ...predicate, choices: choice.choices }],
+				/cannot have choices or levels/,
+			],
+			[
+				"choice with levels",
+				[{ ...choice, levels: score.levels }],
+				/cannot have levels/,
+			],
+			[
+				"one choice",
+				[{ ...choice, choices: [{ value: "receipt" }] }],
+				/2 to 255 choices/,
+			],
+			[
+				"too many choices",
+				[
+					{
+						...choice,
+						choices: Array.from({ length: 256 }, (_, index) => ({
+							value: `v${index}`,
+						})),
+					},
+				],
+				/2 to 255 choices/,
+			],
+			[
+				"duplicate choice",
+				[{ ...choice, choices: [{ value: "a" }, { value: " a " }] }],
+				/more than once/,
+			],
+			[
+				"empty choice",
+				[{ ...choice, choices: [{ value: "a" }, { value: " " }] }],
+				/empty value/,
+			],
+			[
+				"score with choices",
+				[{ ...score, choices: choice.choices }],
+				/cannot have choices/,
+			],
+			[
+				"one level",
+				[{ ...score, levels: [{ value: "low" }] }],
+				/2 to 10 levels/,
+			],
+			[
+				"too many levels",
+				[
+					{
+						...score,
+						levels: Array.from({ length: 11 }, (_, index) => ({
+							value: `l${index}`,
+						})),
+					},
+				],
+				/2 to 10 levels/,
+			],
+			[
+				"duplicate level",
+				[{ ...score, levels: [{ value: "low" }, { value: "low" }] }],
+				/more than once/,
+			],
+		];
+		for (const [label, questions, message] of broken) {
+			await expect(
+				createWorkflow(fake.db, access, decisionDefinition({ questions })),
+				label,
+			).rejects.toMatchObject({
+				status: 400,
+				message: expect.stringMatching(message),
+			});
+		}
+		await expect(
+			createWorkflow(
+				fake.db,
+				access,
+				decisionDefinition({ input_mode: "audio" }),
+			),
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			createWorkflow(fake.db, access, {
+				...decisionDefinition(),
+				nodes: [{ ...decisionDefinition().nodes[0], outputKey: null }],
+			}),
+		).rejects.toMatchObject({ status: 400 });
+		await expect(
+			createWorkflow(fake.db, access, {
+				...decisionDefinition(),
+				nodes: [{ ...decisionDefinition().nodes[0], toolIds: ["tool-1"] }],
+			}),
+		).rejects.toMatchObject({ status: 400 });
+		expect(fake.writes()).toBe(writesAfterCreate);
+	});
+
+	test("matches decision nodes to decision models and other nodes to worker models", async () => {
+		const fake = database();
+		await expect(
+			createWorkflow(fake.db, access, {
+				...decisionDefinition(),
+				nodes: [{ ...decisionDefinition().nodes[0], modelId }],
+			}),
+		).rejects.toMatchObject({
+			status: 400,
+			message: expect.stringContaining("compatible decision model"),
+		});
+		await expect(
+			createWorkflow(fake.db, access, {
+				...definition,
+				nodes: [{ ...definition.nodes[0], modelId: decisionModelId }],
+			}),
+		).rejects.toMatchObject({
+			status: 400,
+			message: expect.stringContaining("compatible worker model"),
+		});
+		expect(fake.writes()).toBe(0);
+	});
+
+	test("accepts condition source paths and numeric operators", async () => {
+		const fake = database();
+		const condition = (config: Record<string, unknown>) => ({
+			...definition,
+			entryNode: "route",
+			nodes: [
+				{
+					nodeKey: "route",
+					nodeType: "condition",
+					x: 0,
+					y: 0,
+					config: {
+						source_key: "answers",
+						source_path: "sharp.probability",
+						operator: "gte",
+						value: "0.8",
+						true_target: "review",
+						false_target: "END",
+						...config,
+					},
+				},
+				definition.nodes[0],
+			],
+			edges: [
+				{ fromNode: "route", toNode: "review" },
+				{ fromNode: "route", toNode: "END" },
+				...definition.edges,
+			],
+		});
+		await expect(
+			createWorkflow(fake.db, access, condition({})),
+		).resolves.toMatchObject({ id: workflowId });
+		await expect(
+			createWorkflow(fake.db, access, condition({ value: "high" })),
+		).rejects.toMatchObject({
+			status: 400,
+			message: expect.stringContaining("finite number"),
+		});
+		await expect(
+			createWorkflow(fake.db, access, condition({ source_path: "a..b" })),
+		).rejects.toMatchObject({
+			status: 400,
+			message: expect.stringContaining("invalid segment"),
+		});
+		await expect(
+			createWorkflow(fake.db, access, condition({ operator: "between" })),
+		).rejects.toMatchObject({ status: 400 });
+	});
 });
+
+const predicate = {
+	name: "sharp",
+	type: "predicate",
+	instructions: "Is the image in focus?",
+};
+const choice = {
+	name: "doc_type",
+	type: "choice",
+	instructions: "What kind of document is this?",
+	choices: [
+		{ value: "receipt" },
+		{ value: "other", description: "Anything else" },
+	],
+};
+const score = {
+	name: "legibility",
+	type: "score",
+	instructions: "How legible is the text?",
+	levels: [{ value: "unreadable" }, { value: "clear" }],
+};
+
+function decisionDefinition(config: Record<string, unknown> = {}) {
+	return {
+		...definition,
+		entryNode: "inspect",
+		nodes: [
+			{
+				nodeKey: "inspect",
+				nodeType: "decision",
+				modelId: decisionModelId,
+				inputKey: "temp_url",
+				outputKey: "answers",
+				x: 0,
+				y: 0,
+				toolIds: [] as string[],
+				config: {
+					input_mode: "image_url",
+					questions: [predicate, choice, score],
+					...config,
+				},
+			},
+		],
+		edges: [{ fromNode: "inspect", toNode: "END" }],
+	};
+}
