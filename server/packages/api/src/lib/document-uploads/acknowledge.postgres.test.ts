@@ -181,6 +181,10 @@ describePostgres("workflow-key upload acknowledgement", () => {
 			expect(sent.map((event) => event.id)).toEqual([
 				`document-process-upload-${first.documentId}`,
 			]);
+			expect(sent[0]?.data).toEqual({
+				document_id: first.documentId,
+				organization_id: upload.organizationId,
+			});
 
 			// Once queued, later acknowledgements never send again, even after
 			// Inngest's deduplication window.

@@ -9,6 +9,10 @@ import {
 	toOCRResultItem,
 	toSegmentedResultItem,
 } from "@/lib/dashboard-documents";
+import {
+	buildDocumentProcessUploadEventData,
+	DOCUMENT_PROCESS_UPLOAD_EVENT,
+} from "@/lib/document-uploads/processing-event";
 import { findActiveWorkflowById } from "@/lib/workflow-run-availability";
 import { requireSession } from "@/middleware/requireSession";
 import type { HonoServerContext } from "@/types/serverContext";
@@ -90,11 +94,12 @@ export function registerDashboardDocumentDetailRoutes(
 
 		try {
 			await inngestClient.send({
-				name: "document/process.upload",
-				data: {
-					document_id: targetDocument.id,
-					agent_graph_id: workflow.id,
-				},
+				name: DOCUMENT_PROCESS_UPLOAD_EVENT,
+				data: buildDocumentProcessUploadEventData({
+					documentId: targetDocument.id,
+					organizationId: targetDocument.organizationId,
+					agentGraphId: workflow.id,
+				}),
 			});
 		} catch {
 			return c.json({ message: "Failed to enqueue workflow execution" }, 502);
