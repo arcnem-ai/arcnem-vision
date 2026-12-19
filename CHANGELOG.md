@@ -2,14 +2,14 @@
 
 Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, minor releases may include breaking changes, which are called out here.
 
-## Unreleased
+## 0.3.0 (2026-12-19)
 
 Graph runs are limited per organization, so one busy organization cannot use every worker and slow down the others. Runs over the limit wait in the queue; nothing is dropped. Decision nodes: ask a decision model typed questions about one state value and route on the probabilities it returns.
 
 ### Upgrading from 0.2.1
 
-- Set `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. The agents refuse to start without it. Deploy the previous release first.
-- The previous release adds `organization_id` to upload events and lets the agents start `queued` runs. An upload event sent before it has no `organization_id` and fails without retry; run that document again from the dashboard document page.
+- Set `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. The agents refuse to start without it.
+- Deploy the API and the agents together. 0.3.0 agents reject upload events without `organization_id`, and 0.2.1 agents cannot start the `queued` runs a 0.3.0 API creates. An upload event sent by a 0.2.1 API and still pending when the 0.3.0 agents start fails without retry; run that document again from the dashboard document page.
 - A Railway deployment from the published template needs `AGENTS_ORG_CONCURRENCY_LIMIT` on `vision-agents`.
 - No migration. The catalog gains an `OPENAI` / `gpt-6-luna` model of type `decision` with `config.decision_adapter` set to `openai_decisions`; the local seed and `bun run bootstrap` add it. The local seed also adds the **Image Quality Gate** workflow and its public template.
 - Decision nodes use the agents service's existing `OPENAI_API_KEY`.
@@ -29,6 +29,7 @@ Graph runs are limited per organization, so one busy organization cannot use eve
 - The agents reject an upload event without `organization_id`, and an upload or execution event whose organization is not the document's or workflow's organization.
 - **Numeric and nested condition rules.** Condition nodes accept `gt`, `gte`, `lt` and `lte`, whose value must be a finite number, and an optional `source_path` that reads a dot path inside the value at `source_key` (a JSON string is parsed first). A missing path or a non-numeric source for a numeric operator fails the node.
 - **Model compatibility.** Worker and supervisor nodes require OpenAI chat models, so decision models do not appear in their model lists. Decision nodes require a model with a known decision adapter for its provider.
+- **Bootstrap settings only for the first owner.** `bun run bootstrap` (and `deploy:prepare`) always installs the model and tool catalog, but creates the owner, organization and starter workflow only while no organization owner exists. `BOOTSTRAP_OWNER_EMAIL` and `BOOTSTRAP_ORGANIZATION_NAME` are needed only for that first run; later runs succeed without them, and a changed email is logged as ignored instead of creating a second owner.
 
 ## 0.2.1 (2026-10-01)
 
