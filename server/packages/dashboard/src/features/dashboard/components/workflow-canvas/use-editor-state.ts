@@ -1,3 +1,7 @@
+import {
+	getCompatibleDecisionModels,
+	getCompatibleWorkerModels,
+} from "@arcnem-vision/shared";
 import type {
 	PointerEvent as ReactPointerEvent,
 	WheelEvent as ReactWheelEvent,
@@ -160,6 +164,14 @@ export function useWorkflowCanvasEditorState({
 		() => new Map(toolCatalog.map((tool) => [tool.id, tool])),
 		[toolCatalog],
 	);
+	const workerModels = useMemo(
+		() => getCompatibleWorkerModels(modelCatalog),
+		[modelCatalog],
+	);
+	const decisionModels = useMemo(
+		() => getCompatibleDecisionModels(modelCatalog),
+		[modelCatalog],
+	);
 
 	const hydrateNode = useCallback(
 		(node: EditorNode): EditorNode => {
@@ -167,10 +179,39 @@ export function useWorkflowCanvasEditorState({
 			const config = asRecord(node.config);
 			let modelId = node.modelId ?? null;
 			let toolIds = Array.from(new Set((node.toolIds ?? []).filter(Boolean)));
+			let inputKey = node.inputKey;
+			let outputKey = node.outputKey;
+			const isDecisionModel = (id: string) =>
+				decisionModels.some((model) => model.id === id);
+			const isWorkerModel = (id: string) =>
+				workerModels.some((model) => model.id === id);
 
 			if (normalizedType === "worker" || normalizedType === "supervisor") {
-				if (!modelId && modelCatalog[0]) {
-					modelId = modelCatalog[0].id;
+				// Switching from a decision node leaves a model this node cannot run.
+				if (!modelId || isDecisionModel(modelId)) {
+					modelId = workerModels[0]?.id ?? null;
+				}
+				// Workers only read image_url; text and json are decision input modes.
+				if (config.input_mode === "text" || config.input_mode === "json") {
+					delete config.input_mode;
+				}
+			}
+
+			if (normalizedType === "decision") {
+				if (!modelId || isWorkerModel(modelId)) {
+					modelId = decisionModels[0]?.id ?? null;
+				}
+				toolIds = [];
+				inputKey = inputKey?.trim() ? inputKey : "temp_url";
+				outputKey = outputKey?.trim() ? outputKey : "decisions";
+				config.input_mode =
+					typeof config.input_mode === "string" && config.input_mode
+						? config.input_mode
+						: "image_url";
+				if (!Array.isArray(config.questions)) {
+					config.questions = [
+						{ name: "", type: "predicate", instructions: "" },
+					];
 				}
 			}
 
@@ -202,6 +243,8 @@ export function useWorkflowCanvasEditorState({
 						? config.operator.trim().toLowerCase() || "contains"
 						: "contains";
 				config.value = typeof config.value === "string" ? config.value : "";
+				config.source_path =
+					typeof config.source_path === "string" ? config.source_path : "";
 				config.case_sensitive = Boolean(config.case_sensitive);
 				config.true_target =
 					typeof config.true_target === "string" ? config.true_target : "";
@@ -225,6 +268,8 @@ export function useWorkflowCanvasEditorState({
 
 			return {
 				...node,
+				inputKey,
+				outputKey,
 				modelId,
 				toolIds,
 				tools,
@@ -233,7 +278,7 @@ export function useWorkflowCanvasEditorState({
 				config,
 			};
 		},
-		[modelById, modelCatalog, toolById, toolCatalog],
+		[decisionModels, modelById, toolById, toolCatalog, workerModels],
 	);
 
 	useEffect(() => {
@@ -421,6 +466,7 @@ export function useWorkflowCanvasEditorState({
 				normalizedType === "condition"
 					? {
 							source_key: "",
+							source_path: "",
 							operator: "contains",
 							value: "",
 							case_sensitive: false,

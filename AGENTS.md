@@ -18,7 +18,7 @@ The API, configurable agent graphs, and operator dashboard are the core service.
 
 Workflow-key ingestion follows presign, upload to S3, and acknowledgement. The API verifies the object and emits an Inngest event; Go agents load the graph, invoke workers/tools, and persist results and run history. Dashboard operators can upload documents and select workflows independently. The service API provides scoped uploads, explicit execution, status, search, and publication.
 
-Graphs use template/version and instance records. Worker, tool, supervisor, and condition nodes have distinct model/tool/routing requirements. Preserve graph validation and provenance; execution history lives in `agent_graph_runs` and `agent_graph_run_steps`.
+Graphs use template/version and instance records. Worker, tool, supervisor, decision, and condition nodes have distinct model/tool/routing requirements. Preserve graph validation and provenance; execution history lives in `agent_graph_runs` and `agent_graph_run_steps`.
 
 ## Authorization and data
 
@@ -56,7 +56,7 @@ Each API, dashboard, database, agents, MCP, and introspection service reads its 
 - TypeScript uses `server/biome.json`: tabs, double quotes, and organized imports. Run `cd server && bun run lint` and `bun run typecheck`.
 - Prefer canonical Tailwind utilities, including v4 variable syntax such as `text-(--ink)`.
 - Go uses `gofmt`, lowercase package names, and feature-oriented packages.
-- Run `cd server && bun test` for deterministic TypeScript tests, including service contracts, authorization, and OpenAPI generation. Run `go test ./...` in each affected Go module; CI covers agents, db, MCP, and shared. Database-backed tests run when `TEST_DATABASE_URL` points at a disposable, migrated pgvector database, and Redis-backed tests when `TEST_REDIS_URL` points at a disposable Redis; never point either at shared data.
+- Run `cd server && bun test` for deterministic TypeScript tests, including service contracts, authorization, and OpenAPI generation. Run `go test ./...` in each affected Go module; CI covers agents, db, MCP, and shared. Database-backed tests run when `TEST_DATABASE_URL` points at a disposable, migrated pgvector database, Redis-backed tests when `TEST_REDIS_URL` points at a disposable Redis, and the agents' per-organization concurrency test when `TEST_INNGEST_DEV_URL` points at a local Inngest dev server (with Inngest in Docker, set `TEST_INNGEST_SERVE_HOST=host.docker.internal`); never point any of them at shared data.
 - For dashboard changes, also build the dashboard.
 - Add focused colocated tests (`*.test.ts`, `*_test.go`) for changed behavior. Keep external providers and live infrastructure out of the default suite.
 - `make live-service-test` runs the fuller upload/acknowledge/execute/publish probe. It uses the existing `.env.docker` files but starts isolated Postgres/Redis/MinIO and dedicated service containers. Use it when changing that lifecycle; `make live-service-stack-down` removes only that isolated stack and its volumes.

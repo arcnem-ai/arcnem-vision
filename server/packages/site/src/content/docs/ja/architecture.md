@@ -73,12 +73,27 @@ Arcnem Vision の中心にあるのは、画像解析のためのサーバーサ
 
 ダッシュボードのキャンバスは、これらのレコードを直接編集します。実行時にはエージェントサービスがグラフのスナップショットを読み込み、LangGraph の状態機械を組み立てます。
 
-使えるノードタイプは4種類です。
+使えるノードタイプは5種類です。
 
 - **worker**: モデル設定、プロンプト、任意の MCP ツールを持つ LLM ワーカー
 - **tool**: 入出力マッピング付きの単一 MCP ツール呼び出し
 - **supervisor**: 複数 worker を振り分ける LLM ベースの制御ノード
-- **condition**: `contains` または `equals` で分岐する決定論的ノード
+- **decision**: 1つの state 値について、decision モデルに型付きの質問（predicate / choice / score）を投げ、確率を state に書き込むノード
+- **condition**: `contains` / `equals`、または数値比較の `gt` / `gte` / `lt` / `lte` で分岐する決定論的ノード。`source_path` で構造化された値の中のフィールドも判定できる
+
+### decision ノードと Decider 契約
+
+decision ノードは `input_key` の値を画像URL・テキスト・JSON のいずれか（`config.input_mode`）として読み、質問と一緒に decision モデルへ送ります。回答は質問名をキーにしたオブジェクトとして `output_key` に入り、プロバイダー、モデル、アダプター、質問、トークン使用量、レイテンシを記録した来歴が `__decision:<node_key>` に入ります。来歴に入力そのものは含まれません。どちらのキーもステップの state 差分と実行の最終 state に残ります。プロバイダーが回答を拒否した場合や、質問に合わない回答が返った場合は、ノードと実行が失敗します。
+
+グラフのコードはプロバイダーを直接呼びません。`models/agents/clients/decider.go` の `Decider` インターフェースを呼びます。
+
+```go
+type Decider interface {
+	Decide(ctx context.Context, request DecisionRequest) (*DecisionResult, error)
+}
+```
+
+どのアダプターを使うかはモデルレコードの `config.decision_adapter` で決まり、フォールバックはありません。最初のアダプター `openai_decisions` は、`gpt-6-luna` で OpenAI の `POST /v1/decisions` を呼びます。どのアダプターの結果も、state に入る前に同じ検証を通ります。worker と supervisor には OpenAI のチャットモデルが必要で、decision ノードにはプロバイダーに対応した既知のアダプターを持つモデルが必要です。質問の種類、ルーティング、アダプターの追加方法は [decision ノード](/ja/guides/decision-nodes/) を参照してください。
 
 状態 reducer もグラフ定義に含められるため、実行中に各 state key を追記するのか上書きするのかも制御できます。
 
@@ -109,6 +124,7 @@ MCP サーバーは、ワークフロー実行とダッシュボードの検索�
 - `Semantic Document Segmentation Showcase`
 - `OCR Keyword Condition Router`
 - `OCR Review Supervisor`
+- `Image Quality Gate`
 
 ## 元画像も派生結果も保存する
 
@@ -137,6 +153,12 @@ Arcnem Vision は「一回推論して終わり」の仕組みではありませ
 - エラー
 
 ダッシュボードは Server-Sent Events を購読しているため、ドキュメント作成、OCR保存、説明文更新、セグメンテーション作成、実行の作成、ステップ更新、完了をリアルタイムで確認できます。
+
+### 組織ごとの同時実行数
+
+組織ごとに、同時に実行できるグラフ実行ステップの枠が1つあり、エージェントの `AGENTS_ORG_CONCURRENCY_LIMIT` で設定します。アップロード処理（`document/process.upload`）と明示的な実行（`workflow/execute`）はこの枠を共有します。両方のInngest関数が、環境スコープで同じステップ同時実行キー `"org:" + event.data.organization_id` を登録するためです。グラフは1つの `run-graph` ステップの中で実行されるので、この上限は組織が同時に実行するグラフの数を制限します。短い読み込み・確定のステップも、実行中は枠を1つ使います。ドキュメントの署名付きURL（有効期間15分）は枠を確保した後に `run-graph` の中で作成されるため、待機した実行でも期限切れでないURLを受け取ります。上限を超えた処理はInngestのキューで待ち、破棄されません。そのため、1つの組織が忙しくても他の組織は遅くなりません。
+
+サービス実行は `run-graph` ステップが始まるまで `queued` として保存され、その後 `running` になります。ダッシュボードの実行履歴には `queued` の実行が表示されます。サービスAPIとMCPツールは待機中の実行を `running` として返すため、ステータスが `running` でなくなるまでポーリングするクライアントはそのまま動きます。待機中のアップロードには、グラフが始まるまで実行の行がありません。
 
 ## 検索と根拠付きチャット
 

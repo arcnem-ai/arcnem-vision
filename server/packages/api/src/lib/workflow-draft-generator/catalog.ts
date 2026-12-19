@@ -16,16 +16,6 @@ export type WorkflowGenerationCatalog = {
 	executionModelCatalog: WorkflowExecutionModel[];
 };
 
-const WORKER_MODEL_TYPE = new Set(["chat", ""]);
-
-export function getCompatibleWorkerModels(modelCatalog: WorkflowModelOption[]) {
-	return modelCatalog.filter((model) => {
-		const provider = model.provider.trim().toUpperCase();
-		const type = (model.type ?? "").trim().toLowerCase();
-		return provider === "OPENAI" && WORKER_MODEL_TYPE.has(type);
-	});
-}
-
 function normalizeLookupToken(value: string | null | undefined) {
 	return value?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
 }

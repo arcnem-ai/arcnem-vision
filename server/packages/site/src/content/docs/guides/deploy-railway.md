@@ -34,8 +34,8 @@ Open the [Arcnem Vision template](https://railway.com/deploy/arcnem-vision) (als
 
 | Variable | Service | Value |
 | --- | --- | --- |
-| `BOOTSTRAP_OWNER_EMAIL` | `vision-api` | Your email. This account becomes the first owner. |
-| `BOOTSTRAP_ORGANIZATION_NAME` | `vision-api` | The name of your organization. |
+| `BOOTSTRAP_OWNER_EMAIL` | `vision-api` | Your email. This account becomes the first owner. Needed only for the first deploy. |
+| `BOOTSTRAP_ORGANIZATION_NAME` | `vision-api` | The name of your organization. Needed only for the first deploy. |
 | `AUTH_EMAIL_DELIVERY` | `vision-api` | `log` to read sign-in codes from the deploy logs, or `resend` to email them (also set `RESEND_API_KEY` and `TRANSACTIONAL_EMAIL_ADDRESS`). |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | `vision-api` | Your bucket. The other services use the same values. |
 | `S3_USE_PATH_STYLE` | `vision-api` | `true` for R2 and most S3-compatible stores. |
@@ -44,7 +44,7 @@ Open the [Arcnem Vision template](https://railway.com/deploy/arcnem-vision) (als
 
 Secrets such as the auth secret, database password, webhook encryption key and Inngest keys are generated for you.
 
-When the deploy finishes, the API has created your owner account, an organization, a **Default Project** and a starter workflow, **Describe and index images**. Redeploys run the same steps and skip whatever already exists.
+When the deploy finishes, the API has created your owner account, an organization, a **Default Project** and a starter workflow, **Describe and index images**. Redeploys keep the model and tool catalog up to date and skip the owner step, because an owner exists. After the first deploy you can remove both `BOOTSTRAP_` variables. Changing `BOOTSTRAP_OWNER_EMAIL` later does not create a second owner: the deploy log says it is ignored. Invite other people from the dashboard instead.
 
 ## Allow uploads from the dashboard
 
@@ -80,4 +80,5 @@ Each run's steps are shown under **Runs**.
 
 - Railway builds the application services from the Arcnem Vision repository. Pinning or updating them follows Railway's usual source settings.
 - The pgvector, Redis and Inngest data live on Railway volumes. Back up `pgvector` like any production database.
+- `vision-agents` needs `AGENTS_ORG_CONCURRENCY_LIMIT`, the number of graph runs one organization can execute at the same time (the template sets `4`). Runs over the limit wait in the queue. The agents refuse to start without it, and a change takes effect when the agents restart.
 - Leave `INNGEST_DEV` unset on every deployed service. The Go SDK treats any value, even `0`, as dev mode, so the agents refuse to start with `0` or `false`.

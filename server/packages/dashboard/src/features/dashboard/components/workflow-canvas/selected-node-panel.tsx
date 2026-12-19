@@ -1,3 +1,7 @@
+import {
+	getCompatibleDecisionModels,
+	getCompatibleWorkerModels,
+} from "@arcnem-vision/shared";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +17,10 @@ import type {
 	WorkflowNodeConfig,
 	WorkflowToolOption,
 } from "@/features/dashboard/types";
+import {
+	DecisionQuestionsEditor,
+	readDecisionQuestions,
+} from "./decision-questions-editor";
 import type { EditorNode } from "./shared";
 
 function isRecord(value: unknown): value is WorkflowNodeConfig {
@@ -73,6 +81,14 @@ export function SelectedNodePanel({
 		.filter((node) => node.localId !== selectedNode.localId)
 		.map((node) => node.nodeKey);
 	const supervisorMembers = asStringArray(config.members);
+	const isDecisionNode = selectedNode.nodeType === "decision";
+	const selectableModels = useMemo(
+		() =>
+			isDecisionNode
+				? getCompatibleDecisionModels(modelCatalog)
+				: getCompatibleWorkerModels(modelCatalog),
+		[isDecisionNode, modelCatalog],
+	);
 
 	const updateConfig = (patch: WorkflowNodeConfig) => {
 		onChangeSelectedNode({
@@ -210,6 +226,7 @@ export function SelectedNodePanel({
 						<SelectItem value="supervisor">supervisor</SelectItem>
 						<SelectItem value="condition">condition</SelectItem>
 						<SelectItem value="tool">tool</SelectItem>
+						<SelectItem value="decision">decision</SelectItem>
 					</SelectContent>
 				</Select>
 			</div>
@@ -256,7 +273,8 @@ export function SelectedNodePanel({
 			</div>
 
 			{selectedNode.nodeType === "worker" ||
-			selectedNode.nodeType === "supervisor" ? (
+			selectedNode.nodeType === "supervisor" ||
+			isDecisionNode ? (
 				<div>
 					<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
 						Model
@@ -270,17 +288,91 @@ export function SelectedNodePanel({
 						}
 					>
 						<SelectTrigger>
-							<SelectValue placeholder="Select model" />
+							<SelectValue
+								placeholder={
+									isDecisionNode ? "Select decision model" : "Select model"
+								}
+							/>
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="__none">No model</SelectItem>
-							{modelCatalog.map((model) => (
+							{selectableModels.map((model) => (
 								<SelectItem key={model.id} value={model.id}>
 									{model.label}
 								</SelectItem>
 							))}
 						</SelectContent>
 					</Select>
+					{isDecisionNode && selectableModels.length === 0 ? (
+						<p className="mt-1 text-[11px] text-slate-500">
+							No decision models are in the catalog yet.
+						</p>
+					) : null}
+				</div>
+			) : null}
+
+			{isDecisionNode ? (
+				<div className="space-y-2 rounded-md border border-slate-200 bg-white p-2">
+					<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+						Decision config
+					</p>
+					<div>
+						<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+							Input mode
+						</p>
+						<Select
+							value={
+								typeof config.input_mode === "string" && config.input_mode
+									? config.input_mode
+									: "image_url"
+							}
+							onValueChange={(value) => updateConfig({ input_mode: value })}
+						>
+							<SelectTrigger className="w-full min-w-0">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="image_url">image_url</SelectItem>
+								<SelectItem value="text">text</SelectItem>
+								<SelectItem value="json">json</SelectItem>
+							</SelectContent>
+						</Select>
+					</div>
+					<div>
+						<label
+							htmlFor="canvas-node-decision-input-prompt"
+							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+						>
+							Input prompt (optional)
+						</label>
+						<textarea
+							id="canvas-node-decision-input-prompt"
+							rows={2}
+							value={
+								typeof config.input_prompt === "string"
+									? config.input_prompt
+									: ""
+							}
+							onChange={(event) =>
+								updateConfig({ input_prompt: event.target.value })
+							}
+							className="w-full rounded-md border border-slate-900/15 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-900/40 focus:ring-2 focus:ring-sky-200"
+						/>
+					</div>
+					<DecisionQuestionsEditor
+						questions={readDecisionQuestions(config.questions)}
+						onChange={(questions) => updateConfig({ questions })}
+					/>
+					<p className="text-[11px] text-slate-500">
+						Answers are written to the output key, keyed by question name.
+					</p>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() => onAddEdgeToEnd(selectedNode.nodeKey)}
+					>
+						Add edge to END
+					</Button>
 				</div>
 			) : null}
 
@@ -433,6 +525,24 @@ export function SelectedNodePanel({
 							placeholder="ocr_text"
 						/>
 					</div>
+					<div>
+						<label
+							htmlFor="canvas-node-condition-source-path"
+							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
+						>
+							Source path (optional)
+						</label>
+						<Input
+							id="canvas-node-condition-source-path"
+							value={
+								typeof config.source_path === "string" ? config.source_path : ""
+							}
+							onChange={(event) =>
+								updateConfig({ source_path: event.target.value })
+							}
+							placeholder="doc_type.choice"
+						/>
+					</div>
 					<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						<div>
 							<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -452,6 +562,10 @@ export function SelectedNodePanel({
 								<SelectContent>
 									<SelectItem value="contains">contains</SelectItem>
 									<SelectItem value="equals">equals</SelectItem>
+									<SelectItem value="gt">gt (&gt;)</SelectItem>
+									<SelectItem value="gte">gte (&ge;)</SelectItem>
+									<SelectItem value="lt">lt (&lt;)</SelectItem>
+									<SelectItem value="lte">lte (&le;)</SelectItem>
 								</SelectContent>
 							</Select>
 						</div>
@@ -486,7 +600,11 @@ export function SelectedNodePanel({
 							id="canvas-node-condition-value"
 							value={typeof config.value === "string" ? config.value : ""}
 							onChange={(event) => updateConfig({ value: event.target.value })}
-							placeholder="URGENT"
+							placeholder={
+								["gt", "gte", "lt", "lte"].includes(String(config.operator))
+									? "0.8"
+									: "URGENT"
+							}
 						/>
 					</div>
 					<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

@@ -1,0 +1,50 @@
+import { describe, expect, test } from "bun:test";
+import type { WorkflowModelOption } from "../contracts/dashboard";
+import {
+	DECISION_ADAPTERS,
+	getCompatibleDecisionModels,
+	getCompatibleWorkerModels,
+} from "./workflow-model-compatibility";
+
+function model(
+	id: string,
+	provider: string,
+	type: string | null,
+	decisionAdapter: string | null = null,
+): WorkflowModelOption {
+	return {
+		id,
+		provider,
+		name: id,
+		type,
+		label: `${provider} / ${id}`,
+		decisionAdapter,
+	};
+}
+
+const catalog = [
+	model("chat", "OPENAI", "chat"),
+	model("untyped", "openai ", null),
+	model("embedding", "OPENAI", "embedding"),
+	model("other-chat", "ANTHROPIC", "chat"),
+	model("luna", "OPENAI", "decision", "openai_decisions"),
+	model("wrong-provider", "ANTHROPIC", "decision", "openai_decisions"),
+	model("unknown-adapter", "OPENAI", "decision", "mystery"),
+	model("prototype-key", "OPENAI", "decision", "toString"),
+];
+
+describe("workflow model compatibility", () => {
+	test("worker models are OpenAI chat or untyped models", () => {
+		expect(getCompatibleWorkerModels(catalog).map((row) => row.id)).toEqual([
+			"chat",
+			"untyped",
+		]);
+	});
+
+	test("decision models need a known adapter for their provider", () => {
+		expect(DECISION_ADAPTERS).toEqual({ openai_decisions: "OPENAI" });
+		expect(getCompatibleDecisionModels(catalog).map((row) => row.id)).toEqual([
+			"luna",
+		]);
+	});
+});

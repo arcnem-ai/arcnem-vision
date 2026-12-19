@@ -2,10 +2,12 @@ package graphs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
 	"github.com/smallnest/langgraphgo/graph"
@@ -114,5 +116,68 @@ func TestTerminalRunUpdatesCompletesWithoutEncodableFinalState(t *testing.T) {
 	}
 	if _, ok := updates["final_state"]; ok {
 		t.Fatalf("unencodable final state was persisted: %#v", updates)
+	}
+}
+
+func TestNodeEndRecordsDecisionAnswersAndProvenance(t *testing.T) {
+	db, err := gorm.Open(gormtests.DummyDialector{}, &gorm.Config{DryRun: true})
+	if err != nil {
+		t.Fatalf("open dry-run db: %v", err)
+	}
+	var updates []map[string]any
+	if err := db.Callback().Update().Replace("gorm:update", func(tx *gorm.DB) {
+		if values, ok := tx.Statement.Dest.(map[string]any); ok {
+			updates = append(updates, values)
+		}
+		tx.RowsAffected = 1
+	}); err != nil {
+		t.Fatalf("replace dry-run update callback: %v", err)
+	}
+	previousPublisher := publishDashboardEvent
+	publishDashboardEvent = func(_ context.Context, _ realtime.DashboardEvent) error { return nil }
+	t.Cleanup(func() { publishDashboardEvent = previousPublisher })
+
+	decider := &fakeDecider{decide: func(ctx context.Context, request clients.DecisionRequest) (*clients.DecisionResult, error) {
+		return threeAnswerResult(), nil
+	}}
+	built, err := BuildDecisionNode(decisionSnapshotNode(threeQuestionDecisionConfig), decider)
+	if err != nil {
+		t.Fatalf("BuildDecisionNode returned error: %v", err)
+	}
+	delta, err := built.Fn(context.Background(), map[string]any{"ocr_text": "text"})
+	if err != nil {
+		t.Fatalf("decision node returned error: %v", err)
+	}
+
+	tracker := &RunTracker{
+		db:             db,
+		run:            &dbmodels.AgentGraphRun{ID: "run-1"},
+		organizationID: "org-1",
+		steps: map[string]*dbmodels.AgentGraphRunStep{
+			"span-1": {RunID: "run-1", NodeKey: "quality_gate", StepOrder: 1},
+		},
+	}
+	tracker.OnEvent(context.Background(), &graph.TraceSpan{
+		ID:       "span-1",
+		Event:    graph.TraceEventNodeEnd,
+		NodeName: "quality_gate",
+		EndTime:  time.Now(),
+		State:    delta,
+	})
+
+	if len(updates) != 1 {
+		t.Fatalf("expected one step update, got %#v", updates)
+	}
+	stateDelta, _ := updates[0]["state_delta"].(string)
+	var decoded map[string]map[string]any
+	if err := json.Unmarshal([]byte(stateDelta), &decoded); err != nil {
+		t.Fatalf("state_delta is not JSON: %v", err)
+	}
+	if _, ok := decoded["quality"]["sharp"]; !ok {
+		t.Fatalf("state_delta has no answers: %s", stateDelta)
+	}
+	provenance := decoded["__decision:quality_gate"]
+	if provenance["model"] != "gpt-6-luna" || provenance["usage"] == nil || provenance["latency_ms"] == nil {
+		t.Fatalf("state_delta has no provenance: %s", stateDelta)
 	}
 }

@@ -1,5 +1,6 @@
 import {
 	generatedWorkflowDraftResponseSchema,
+	getCompatibleWorkerModels,
 	normalizeGraphData,
 	normalizeWorkflowFields,
 	type WorkflowDraft,
@@ -18,7 +19,6 @@ import {
 	buildExecutionModelLookup,
 	buildModelLookup,
 	buildToolLookup,
-	getCompatibleWorkerModels,
 	hasExecutionModel,
 	resolveModelId,
 	resolveToolIds,
@@ -625,5 +625,3 @@ export function draftFromModelResponse(
 		);
 	}
 }
-
-export { getCompatibleWorkerModels } from "./catalog";

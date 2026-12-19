@@ -1,6 +1,8 @@
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import {
+	createDashboardRealtimeEvent,
+	DASHBOARD_REALTIME_REASON,
 	type ServiceWorkflowExecutionAccepted,
 	type ServiceWorkflowExecutionRequest,
 	serviceWorkflowExecutionAcceptedSchema,
@@ -16,6 +18,8 @@ import {
 } from "drizzle-orm";
 import type { Inngest } from "inngest";
 import { MAX_WORKFLOW_EVENT_BYTES } from "@/constants/requests";
+import { publishDashboardRealtimeEvent } from "@/lib/dashboard-realtime";
+import { isActiveRunStatus } from "@/lib/run-status";
 import {
 	buildExecutionScope,
 	buildSeededInitialState,
@@ -170,7 +174,8 @@ async function dispatchServiceWorkflowExecution(input: {
 }) {
 	const { inngestClient, projectId, request, response, run } = input;
 
-	if (run.status !== "running") {
+	// A queued or running run has not finished, so its event may still be missing.
+	if (!isActiveRunStatus(run.status)) {
 		return true;
 	}
 
@@ -393,7 +398,9 @@ export async function executeServiceWorkflow(
 			id: executionId,
 			agentGraphId: workflow.id,
 			projectId: scope.projectId,
-			status: "running",
+			// The agents claim the run as running when its graph starts. Until
+			// then it waits for its organization's concurrency budget.
+			status: "queued",
 			graphSnapshot,
 			graphSnapshotHash,
 			initialState: seededState,
@@ -424,13 +431,21 @@ export async function executeServiceWorkflow(
 		return replayExecution(racedRun);
 	}
 
+	await publishDashboardRealtimeEvent(
+		createDashboardRealtimeEvent({
+			reason: DASHBOARD_REALTIME_REASON.runCreated,
+			organizationId: scope.organizationId,
+			runId: executionId,
+		}),
+	);
+
 	const enqueued = await dispatchServiceWorkflowExecution({
 		inngestClient,
 		organizationId: scope.organizationId,
 		projectId: scope.projectId,
 		request: body,
 		response,
-		run: { status: "running" },
+		run: { status: "queued" },
 	});
 	return enqueued
 		? executionResult(response, 202)

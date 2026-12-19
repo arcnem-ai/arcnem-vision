@@ -67,7 +67,8 @@ Open **Workflow Library** to create a blank workflow, generate a first draft wit
 |---|---|---|
 | `worker` | ReAct-style worker agent | Model, optional system message, optional tools |
 | `supervisor` | Orchestrates worker members | Model, `config.members` (worker node keys) |
-| `condition` | Deterministic branch on state | `config.source_key`, `operator`, `value`, `true_target`, `false_target`, optional `case_sensitive` |
+| `decision` | Typed questions about one state value, answered with probabilities | Decision model, `inputKey`, `outputKey`, `config.input_mode`, `config.questions`, optional `config.input_prompt`; no tools |
+| `condition` | Deterministic branch on state | `config.source_key`, `operator`, `value`, `true_target`, `false_target`, optional `source_path` and `case_sensitive` |
 | `tool` | Single tool invocation node | Exactly one tool, optional IO mapping |
 
 ### Assigning tools to workers
@@ -87,14 +88,26 @@ For `tool` nodes, map tool schema fields to graph state keys:
 
 Literal input values can be passed with `_const:` (for example `_const:image/png`).
 
+### Decision nodes
+
+Click **+ Decision node** in the canvas sidebar to place a `decision` node. In the inspector:
+
+1. Pick a model. The list only shows decision models, meaning models whose `config.decision_adapter` names a known adapter for their provider, such as `gpt-6-luna` with `openai_decisions`.
+2. Set `inputKey` to the state value to judge and choose the input mode: `image_url`, `text`, or `json`.
+3. Set `outputKey`, where the answers will be written.
+4. Add questions in the questions editor. Each question has a name, a type (`predicate`, `choice`, or `score`), and instructions. Choice questions need 2 to 255 unique values; score questions need 2 to 10 unique levels ordered from low to high.
+
+The answers are an object keyed by question name, for example `quality.sharp.probability`. Route on them with a condition node that uses `source_path` and a numeric operator. The [Decision Nodes](/guides/decision-nodes/) guide covers the question types, output shape, provenance, and cost.
+
 ### Condition node routing
 
 Use a `condition` node when the branch can be expressed as a simple state check
 instead of an LLM decision.
 
 - `source_key`: the state key to inspect, such as `ocr_text`
-- `operator`: `contains` or `equals`
-- `value`: the string to compare against
+- `source_path`: optional dot path into the value at `source_key`, such as `sharp.probability`. A JSON string is parsed first. Each segment may use letters, digits, `_`, `-`, and spaces. A path that does not resolve fails the node.
+- `operator`: `contains` or `equals` for text; `gt`, `gte`, `lt`, or `lte` for numbers
+- `value`: the string to compare against. For numeric operators it must be a finite number such as `0.8`; a source that is missing or not numeric fails the node.
 - `true_target` / `false_target`: target node keys or `END`
 - `case_sensitive`: optional boolean
 - `outputKey`: optional place to store the boolean match result for later steps
@@ -103,7 +116,11 @@ Condition nodes do not select a model or tools. Their outgoing edges are
 managed: the canvas expects exactly two edges, and they must match the
 configured `true_target` and `false_target`.
 
-Before save, the canvas enforces unique node keys, model requirements, one tool per tool node, valid supervisor membership, valid condition routing targets, exactly two managed edges for each condition node, and entry-to-`END` reachability.
+Before save, the canvas enforces unique node keys, model requirements, one tool per tool node, valid supervisor membership, valid condition routing targets, exactly two managed edges for each condition node, and entry-to-`END` reachability. It also checks that:
+
+- worker and supervisor nodes use an OpenAI chat model, and decision nodes use a decision model
+- decision nodes set `inputKey`, `outputKey`, a valid `input_mode`, and 1 to 400 questions with unique names matching `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`
+- condition nodes with `gt`, `gte`, `lt`, or `lte` have a numeric `value`, and any `source_path` has valid segments
 
 Segmentation flows are ordinary workflows. The difference is the tool they call: versioned segmentation models are registered in the database and invoked through MCP. OCR flows work the same way, except the tool is `create_document_ocr` and the result stays attached to the source document as persisted text plus metadata.
 
@@ -136,12 +153,14 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 - **Docs** refresh when documents are created, OCR results are written, descriptions are written, or segmentation results are persisted.
 - **Runs** refresh when a run is created, when steps change, and when the run finishes.
 - Expand a run to inspect initial state, per-step state deltas, final state, timing, and errors.
+- Decision steps show a table of answers with token usage and latency, read from the step's `__decision:<node_key>` provenance.
 
 ## OCR and segmentation workflows
 
 - `create_document_ocr` persists normalized text, the raw OCR payload, and optional average confidence for a document.
 - Use a `condition` node when OCR routing can be handled with a deterministic rule like "contains URGENT".
 - Use a `supervisor` when OCR needs semantic judgment, such as routing to billing vs operations specialists.
+- Use a `decision` node followed by a numeric `condition` to gate OCR on image quality, as `Image Quality Gate` does.
 - Versioned models in the `models` table can be marked as segmentation models and called from MCP.
 - `create_document_segmentation` stores both the raw result payload and any derived segmented image.
-- The seed includes `OCR Keyword Condition Router`, `OCR Review Supervisor`, language segmentation, and semantic segmentation showcase workflows plus matching reusable templates, so you can test both blank-canvas editing and template-based starts immediately.
+- The seed includes `OCR Keyword Condition Router`, `OCR Review Supervisor`, `Image Quality Gate`, language segmentation, and semantic segmentation showcase workflows plus matching reusable templates, so you can test both blank-canvas editing and template-based starts immediately.

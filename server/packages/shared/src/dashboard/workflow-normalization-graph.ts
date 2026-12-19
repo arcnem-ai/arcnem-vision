@@ -1,10 +1,16 @@
 import {
 	appendAdjacency,
+	CONDITION_OPERATORS,
+	DECISION_INPUT_MODES,
+	isNumericConditionOperator,
 	NODE_KEY_PATTERN,
+	normalizeConditionSourcePath,
 	normalizeConditionTarget,
+	normalizeDecisionQuestions,
 	normalizeNodeConfig,
 	normalizeOptionalStateKey,
 	normalizeOptionalUuid,
+	parseConditionNumber,
 	validateToolMapping,
 	WORKFLOW_NODE_TYPES,
 	type WorkflowEdgeInput,
@@ -57,7 +63,11 @@ export function normalizeGraphData(input: {
 		);
 		const config = normalizeNodeConfig(node.config);
 
-		if (nodeType === "worker" || nodeType === "supervisor") {
+		if (
+			nodeType === "worker" ||
+			nodeType === "supervisor" ||
+			nodeType === "decision"
+		) {
 			if (!modelId) {
 				throw new Error(`Node "${nodeKey}" must select a model.`);
 			}
@@ -75,6 +85,35 @@ export function normalizeGraphData(input: {
 			validateToolMapping(config.output_mapping, "output_mapping", nodeKey);
 		}
 
+		if (nodeType === "decision") {
+			if (!inputKey) {
+				throw new Error(`Decision node "${nodeKey}" must set an input key.`);
+			}
+			if (!outputKey) {
+				throw new Error(`Decision node "${nodeKey}" must set an output key.`);
+			}
+			const inputMode =
+				typeof config.input_mode === "string" ? config.input_mode.trim() : "";
+			if (!(DECISION_INPUT_MODES as readonly string[]).includes(inputMode)) {
+				throw new Error(
+					`Decision node "${nodeKey}" input_mode must be image_url, text or json.`,
+				);
+			}
+			if (
+				config.input_prompt != null &&
+				typeof config.input_prompt !== "string"
+			) {
+				throw new Error(
+					`Decision node "${nodeKey}" input_prompt must be a string.`,
+				);
+			}
+			config.input_mode = inputMode;
+			if (typeof config.input_prompt === "string") {
+				config.input_prompt = config.input_prompt.trim();
+			}
+			config.questions = normalizeDecisionQuestions(config.questions, nodeKey);
+		}
+
 		if (nodeType === "condition") {
 			const sourceKey = normalizeOptionalStateKey(
 				typeof config.source_key === "string" ? config.source_key : null,
@@ -87,9 +126,9 @@ export function normalizeGraphData(input: {
 				typeof config.operator === "string"
 					? config.operator.trim().toLowerCase()
 					: "";
-			if (!["equals", "contains"].includes(operator)) {
+			if (!(CONDITION_OPERATORS as readonly string[]).includes(operator)) {
 				throw new Error(
-					`Condition node "${nodeKey}" must use operator equals or contains.`,
+					`Condition node "${nodeKey}" must use operator equals, contains, gt, gte, lt or lte.`,
 				);
 			}
 			if (
@@ -99,6 +138,23 @@ export function normalizeGraphData(input: {
 				throw new Error(
 					`Condition node "${nodeKey}" must set a non-empty value for operator ${operator}.`,
 				);
+			}
+			if (
+				isNumericConditionOperator(operator) &&
+				parseConditionNumber(config.value) === null
+			) {
+				throw new Error(
+					`Condition node "${nodeKey}" value must be a finite number for operator ${operator}.`,
+				);
+			}
+			const sourcePath = normalizeConditionSourcePath(
+				config.source_path,
+				nodeKey,
+			);
+			if (sourcePath) {
+				config.source_path = sourcePath;
+			} else {
+				delete config.source_path;
 			}
 
 			config.true_target = normalizeConditionTarget(

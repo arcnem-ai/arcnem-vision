@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/tmc/langchaingo/llms"
 )
@@ -52,7 +53,7 @@ func TestBuildGraphConditionRouteExecutesExpectedBranch(t *testing.T) {
 		default:
 			return nil, fmt.Errorf("unexpected model request %s/%s@%s", provider, modelName, modelVersion)
 		}
-	})
+	}, unexpectedDeciderFactory)
 	if err != nil {
 		t.Fatalf("buildGraphWithModelFactory returned error: %v", err)
 	}
@@ -109,7 +110,7 @@ func TestBuildGraphSupervisorRoutesWorkerAndFinishTarget(t *testing.T) {
 		default:
 			return nil, fmt.Errorf("unexpected model request %s/%s@%s", provider, modelName, modelVersion)
 		}
-	})
+	}, unexpectedDeciderFactory)
 	if err != nil {
 		t.Fatalf("buildGraphWithModelFactory returned error: %v", err)
 	}
@@ -152,7 +153,7 @@ func TestBuildGraphSupervisorMemberFailsInvalidStructuredOutputWithoutRetry(t *t
 		default:
 			return nil, fmt.Errorf("unexpected model request %s/%s@%s", provider, modelName, modelVersion)
 		}
-	})
+	}, unexpectedDeciderFactory)
 	if err != nil {
 		t.Fatalf("buildGraphWithModelFactory returned error: %v", err)
 	}
@@ -177,7 +178,7 @@ func TestBuildGraphWorkerFailsInvalidStructuredOutputWithoutRetry(t *testing.T) 
 				return textResponse("```json\n{\"inspection_photo_status\":\"retake required\"}\n```"), nil
 			},
 		}, nil
-	})
+	}, unexpectedDeciderFactory)
 	if err != nil {
 		t.Fatalf("buildGraphWithModelFactory returned error: %v", err)
 	}
@@ -442,4 +443,112 @@ func lastHumanInput(messages []llms.MessageContent) string {
 		}
 	}
 	return ""
+}
+
+func decisionGateSnapshot() *Snapshot {
+	return &Snapshot{
+		AgentGraph: &dbmodels.AgentGraph{EntryNode: "quality_gate"},
+		Nodes: []*SnapshotNode{
+			{
+				Node: &dbmodels.AgentGraphNode{
+					NodeKey:   "quality_gate",
+					NodeType:  "decision",
+					InputKey:  stringPtr("ocr_text"),
+					OutputKey: stringPtr("quality"),
+					Config:    `{"input_mode":"text","questions":[{"name":"sharp","type":"predicate","instructions":"The text is sharp enough to read."}]}`,
+				},
+				Model: decisionModel(),
+			},
+			{
+				Node: &dbmodels.AgentGraphNode{
+					NodeKey:  "route_quality",
+					NodeType: "condition",
+					Config:   `{"source_key":"quality","source_path":"sharp.probability","operator":"gte","value":"0.8","true_target":"summarize","false_target":"END"}`,
+				},
+			},
+			{
+				Node: &dbmodels.AgentGraphNode{
+					NodeKey:   "summarize",
+					NodeType:  "worker",
+					InputKey:  stringPtr("ocr_text"),
+					OutputKey: stringPtr("summary"),
+					Config:    `{"system_message":"Summarize.","max_iterations":1}`,
+				},
+				Model: fakeModel("OPENAI", "summary-model"),
+			},
+		},
+		Edges: []*dbmodels.AgentGraphEdge{
+			{FromNode: "quality_gate", ToNode: "route_quality"},
+			{FromNode: "route_quality", ToNode: "summarize"},
+			{FromNode: "route_quality", ToNode: "END"},
+			{FromNode: "summarize", ToNode: "END"},
+		},
+	}
+}
+
+func TestBuildGraphDecisionRoutesThroughCondition(t *testing.T) {
+	for _, tc := range []struct {
+		probability float64
+		wantSummary bool
+	}{
+		{0.93, true},
+		{0.41, false},
+	} {
+		var requestedModels []string
+		workerCalls := 0
+		runnable, err := buildGraphWithModelFactory(decisionGateSnapshot(), nil, func(provider string, modelName string, modelVersion string) (any, error) {
+			requestedModels = append(requestedModels, modelName)
+			return &scriptedLLM{
+				generate: func(ctx context.Context, messages []llms.MessageContent, options ...llms.CallOption) (*llms.ContentResponse, error) {
+					workerCalls++
+					return textResponse("sharp summary"), nil
+				},
+			}, nil
+		}, func(model *dbmodels.Model) (clients.Decider, error) {
+			return &fakeDecider{decide: func(ctx context.Context, request clients.DecisionRequest) (*clients.DecisionResult, error) {
+				return &clients.DecisionResult{Answers: []clients.DecisionAnswer{
+					{Name: "sharp", Type: "predicate", Probability: floatPtr(tc.probability)},
+				}}, nil
+			}}, nil
+		})
+		if err != nil {
+			t.Fatalf("buildGraphWithModelFactory returned error: %v", err)
+		}
+		if len(requestedModels) != 1 || requestedModels[0] != "summary-model" {
+			t.Fatalf("model factory should be called for the worker only, got %v", requestedModels)
+		}
+
+		result, err := runnable.Invoke(context.Background(), map[string]any{"ocr_text": "Receipt total 12.00"})
+		if err != nil {
+			t.Fatalf("probability %v: Invoke returned error: %v", tc.probability, err)
+		}
+		if tc.wantSummary {
+			if result["summary"] != "sharp summary" || workerCalls != 1 {
+				t.Fatalf("probability %v: expected worker to run, got summary=%#v calls=%d", tc.probability, result["summary"], workerCalls)
+			}
+		} else if _, ran := result["summary"]; ran || workerCalls != 0 {
+			t.Fatalf("probability %v: expected END without worker, got %#v", tc.probability, result)
+		}
+		if _, ok := result[decisionProvenanceStateKey("quality_gate")]; !ok {
+			t.Fatalf("expected provenance in final state, got %#v", result)
+		}
+	}
+}
+
+func TestBuildGraphRejectsInvalidDecisionNodes(t *testing.T) {
+	noModel := decisionGateSnapshot()
+	noModel.Nodes[0].Model = nil
+	chatModel := decisionGateSnapshot()
+	chatModel.Nodes[0].Model = fakeModel("OPENAI", "gpt-4.1-mini")
+	withTools := decisionGateSnapshot()
+	withTools.Nodes[0].Tools = []*dbmodels.Tool{{Name: "ocr"}}
+
+	for label, snapshot := range map[string]*Snapshot{"no model": noModel, "no decision_adapter": chatModel, "tools": withTools} {
+		_, err := buildGraphWithModelFactory(snapshot, nil, func(provider string, modelName string, modelVersion string) (any, error) {
+			return &scriptedLLM{}, nil
+		}, unexpectedDeciderFactory)
+		if err == nil || !strings.Contains(err.Error(), "quality_gate") {
+			t.Fatalf("%s: expected validation error naming the node, got %v", label, err)
+		}
+	}
 }

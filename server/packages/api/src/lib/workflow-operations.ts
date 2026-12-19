@@ -1,7 +1,12 @@
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import {
+	CONDITION_OPERATORS,
 	createWorkflowInputSchema,
+	DECISION_INPUT_MODES,
+	DECISION_QUESTION_TYPES,
+	getCompatibleDecisionModels,
+	getCompatibleWorkerModels,
 	normalizeGraphData,
 	normalizePersistedWorkflowNodeConfig,
 	normalizeWorkflowFields,
@@ -13,7 +18,6 @@ import { and, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { loadDashboardCatalog } from "./dashboard-state/catalog";
 import { ServiceError } from "./service-error";
-import { getCompatibleWorkerModels } from "./workflow-draft-generator/catalog";
 import {
 	buildNodeConfig,
 	insertWorkflowGraphFromSnapshot,
@@ -63,18 +67,23 @@ async function validateWorkflowCatalog(
 	>,
 ) {
 	const catalog = await loadDashboardCatalog(db);
-	const modelIds = new Set(
+	const workerModelIds = new Set(
 		getCompatibleWorkerModels(catalog.modelCatalog).map((model) => model.id),
+	);
+	const decisionModelIds = new Set(
+		getCompatibleDecisionModels(catalog.modelCatalog).map((model) => model.id),
 	);
 	const toolIds = new Set(catalog.toolCatalog.map((tool) => tool.id));
 	for (const node of nodes) {
 		workflowNodeConfigSchemas[
 			node.nodeType as keyof typeof workflowNodeConfigSchemas
 		].parse(node.config);
+		const isDecision = node.nodeType === "decision";
+		const modelIds = isDecision ? decisionModelIds : workerModelIds;
 		if (node.modelId && !modelIds.has(node.modelId)) {
 			throw new ServiceError(
 				400,
-				`Node "${node.nodeKey}" must select a compatible worker model from the model catalog.`,
+				`Node "${node.nodeKey}" must select a compatible ${isDecision ? "decision" : "worker"} model from the model catalog.`,
 			);
 		}
 		for (const toolId of node.toolIds) {
@@ -426,8 +435,18 @@ const workflowNodeConfigSchemas = {
 	}),
 	condition: z.looseObject({
 		source_key: z.string(),
-		operator: z.enum(["equals", "contains"]),
-		value: z.string(),
+		source_path: z
+			.string()
+			.optional()
+			.describe(
+				"Dot path inside source_key's object (or JSON string), such as doc_type.choice.",
+			),
+		operator: z
+			.enum(CONDITION_OPERATORS)
+			.describe("gt, gte, lt and lte compare numbers."),
+		value: z
+			.string()
+			.describe("For gt, gte, lt and lte this must be a finite number."),
 		case_sensitive: z.boolean().optional(),
 		true_target: z.string(),
 		false_target: z.string(),
@@ -436,18 +455,59 @@ const workflowNodeConfigSchemas = {
 		input_mapping: z.record(z.string(), z.unknown()).optional(),
 		output_mapping: z.record(z.string(), z.string()).optional(),
 	}),
+	decision: z.looseObject({
+		input_mode: z.enum(DECISION_INPUT_MODES),
+		input_prompt: z.string().optional(),
+		questions: z
+			.array(
+				z.looseObject({
+					name: z.string(),
+					type: z.enum(DECISION_QUESTION_TYPES),
+					instructions: z.string(),
+					choices: z
+						.array(
+							z.looseObject({
+								value: z.string(),
+								description: z.string().optional(),
+							}),
+						)
+						.optional()
+						.describe("Choice questions only: 2 to 255 unique values."),
+					levels: z
+						.array(
+							z.looseObject({
+								value: z.string(),
+								description: z.string().optional(),
+							}),
+						)
+						.optional()
+						.describe(
+							"Score questions only: 2 to 10 unique levels, lowest first.",
+						),
+				}),
+			)
+			.min(1)
+			.max(400)
+			.describe(
+				"Typed questions answered about the input_key value. Names are unique and match ^[a-zA-Z][a-zA-Z0-9_]{0,63}$.",
+			),
+	}),
 };
 
 export async function getWorkflowCatalog(db: PGDB) {
 	const catalog = await loadDashboardCatalog(db);
 	return {
 		models: getCompatibleWorkerModels(catalog.modelCatalog),
+		decisionModels: getCompatibleDecisionModels(catalog.modelCatalog),
 		processingModels: catalog.executionModelCatalog,
 		tools: catalog.toolCatalog,
 		nodeTypes: Object.entries(workflowNodeConfigSchemas).map(
 			([nodeType, configSchema]) => ({
 				nodeType,
-				requiresModel: nodeType === "worker" || nodeType === "supervisor",
+				requiresModel:
+					nodeType === "worker" ||
+					nodeType === "supervisor" ||
+					nodeType === "decision",
 				requiresTools: nodeType === "tool",
 				toolCount: nodeType === "tool" ? 1 : 0,
 				configSchema: z.toJSONSchema(configSchema),

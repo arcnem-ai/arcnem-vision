@@ -20,6 +20,10 @@ import type {
 	WorkflowUploadProcessing,
 } from "./acknowledge.types";
 import {
+	buildDocumentProcessUploadEventData,
+	DOCUMENT_PROCESS_UPLOAD_EVENT,
+} from "./processing-event";
+import {
 	DatabaseFailed,
 	queryDatabase,
 	UploadDatabase,
@@ -182,7 +186,7 @@ const createDocumentAndVerifyUpload = Effect.fn(
 const enqueueDocumentProcessing = Effect.fn("enqueueDocumentProcessing")(
 	function* (
 		queueProcessing: QueueProcessing,
-		upload: { id: string; objectKey: string },
+		upload: { id: string; objectKey: string; organizationId: string },
 		documentId: string,
 	) {
 		if (!queueProcessing.enabled) {
@@ -197,13 +201,12 @@ const enqueueDocumentProcessing = Effect.fn("enqueueDocumentProcessing")(
 		const enqueued = yield* events
 			.send({
 				id: `document-process-upload-${documentId}`,
-				name: "document/process.upload",
-				data: {
-					document_id: documentId,
-					...(queueProcessing.agentGraphId
-						? { agent_graph_id: queueProcessing.agentGraphId }
-						: {}),
-				},
+				name: DOCUMENT_PROCESS_UPLOAD_EVENT,
+				data: buildDocumentProcessUploadEventData({
+					documentId,
+					organizationId: upload.organizationId,
+					agentGraphId: queueProcessing.agentGraphId,
+				}),
 			})
 			.pipe(
 				Effect.as(true),

@@ -69,7 +69,8 @@ export default defineRailway(() => {
 			builder: "DOCKERFILE",
 			dockerfilePath: "/server/packages/api/Dockerfile",
 		},
-		// Waits for the database, migrates, then bootstraps (idempotent).
+		// Waits for the database, migrates, then bootstraps (idempotent; the
+		// BOOTSTRAP_ settings are needed only until the first owner exists).
 		preDeploy: "bun run --cwd /app/packages/api deploy:prepare",
 		healthcheck: "/health",
 		env: {
@@ -173,6 +174,8 @@ export default defineRailway(() => {
 			INNGEST_EVENT_KEY: inngest.env.INNGEST_EVENT_KEY,
 			INNGEST_SIGNING_KEY: inngest.env.INNGEST_SIGNING_KEY,
 			MCP_SERVER_URL: "http://${{vision-mcp.RAILWAY_PRIVATE_DOMAIN}}:3021",
+			// Required. Graph-run steps one organization may execute at once.
+			AGENTS_ORG_CONCURRENCY_LIMIT: "4",
 		},
 	});
 

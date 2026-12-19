@@ -63,6 +63,11 @@ export default defineConfig({
 							slug: "guides/dashboard-workflow-editor",
 						},
 						{
+							label: "Decision Nodes",
+							translations: { ja: "decisionノード" },
+							slug: "guides/decision-nodes",
+						},
+						{
 							label: "OAuth MCP",
 							translations: { ja: "OAuth MCP" },
 							slug: "guides/oauth-mcp",

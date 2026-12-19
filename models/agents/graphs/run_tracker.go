@@ -66,7 +66,7 @@ func NewRunTrackerWithOptions(
 	}
 	if options.RunID != "" {
 		run.ID = options.RunID
-		if err := db.Select("id").Where("id = ? AND status = ?", options.RunID, "running").Take(run).Error; err != nil {
+		if err := claimAcceptedRun(db, options.RunID); err != nil {
 			return nil, fmt.Errorf("failed to find accepted running run: %w", err)
 		}
 	} else {
@@ -91,6 +91,25 @@ func NewRunTrackerWithOptions(
 	tracker.publish(realtime.DashboardReasonRunCreated)
 
 	return tracker, nil
+}
+
+// activeRunStatuses are the statuses of a run that has not reached a terminal
+// status. An accepted service execution waits as queued until its graph starts.
+var activeRunStatuses = []string{"queued", "running"}
+
+// claimAcceptedRun marks an accepted run as running when its graph starts. A
+// replayed claim finds the run already running and succeeds.
+func claimAcceptedRun(db *gorm.DB, runID string) error {
+	claim := db.Model(&dbmodels.AgentGraphRun{}).
+		Where("id = ? AND status IN ?", runID, activeRunStatuses).
+		Update("status", "running")
+	if claim.Error != nil {
+		return claim.Error
+	}
+	if claim.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func toNullableString(value string) *string {
@@ -244,9 +263,9 @@ func terminalRunUpdates(outcome RunOutcome) (map[string]any, error) {
 	return updates, nil
 }
 
-func updateRunningRun(db *gorm.DB, runID string, updates map[string]any) *gorm.DB {
+func updateActiveRun(db *gorm.DB, runID string, updates map[string]any) *gorm.DB {
 	return db.Model(&dbmodels.AgentGraphRun{}).
-		Where("id = ? AND status = ?", runID, "running").
+		Where("id = ? AND status IN ?", runID, activeRunStatuses).
 		Updates(updates)
 }
 
@@ -257,7 +276,7 @@ type FinalizeResult struct {
 	Deliveries   []WebhookDispatch
 }
 
-// FinalizeRun atomically transitions a running run once, queues its webhook
+// FinalizeRun atomically transitions a queued or running run once, queues its webhook
 // deliveries in the same transaction, and publishes its terminal event.
 // A run that is already terminal keeps its first outcome.
 func FinalizeRun(db *gorm.DB, runID string, organizationID string, outcome RunOutcome) (FinalizeResult, error) {
@@ -269,7 +288,7 @@ func FinalizeRun(db *gorm.DB, runID string, organizationID string, outcome RunOu
 
 	var result FinalizeResult
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		update := updateRunningRun(tx, runID, updates)
+		update := updateActiveRun(tx, runID, updates)
 		if update.Error != nil {
 			return update.Error
 		}

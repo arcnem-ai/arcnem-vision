@@ -1,0 +1,176 @@
+---
+title: decision ノード
+description: 1つの state 値について型付きの質問を投げ、確率付きの回答を受け取り、condition ノードで分岐させます。
+---
+
+`decision` ノードは、1つの state 値（アップロード画像、OCR テキスト、前段のステップが書いた JSON など）について、decision モデルに1つ以上の型付きの質問を投げます。返ってくるのは自由文ではなく数値です。はい/いいえの質問なら確率、選択式なら選ばれた値と各値の確率、段階評価なら順序付きレベル上のスコアが返ります。後ろに `condition` ノードを置けば、LLM をもう一度呼ばずにその数値で分岐できます。
+
+「この画像は文字が読めるほどシャープか」「これはどの種類の書類か」のような、安く構造化された判定が欲しいときに decision ノードを使います。文章の生成、ツール呼び出し、複数ステップの推論が必要なら `worker` を使ってください。
+
+## ノードの設定
+
+decision ノードには次のものを設定します。
+
+- **モデル**: decision モデル。[モデルレコードとアダプター](#モデルレコードとアダプター)を参照してください。
+- **`inputKey`**: 判定対象の state キー
+- **`outputKey`**: 回答の書き込み先
+- **ツールは設定できません。**
+
+`config` の項目は次のとおりです。
+
+| 項目 | 必須 | 意味 |
+|---|---|---|
+| `input_mode` | はい | `inputKey` の値の読み方。`image_url`、`text`、`json` のいずれか。`image_url` では実行時に画像をダウンロードし、必要に応じて縮小してから data URL としてプロバイダーに送ります。`json` では値が正しい JSON である必要があります。 |
+| `input_prompt` | いいえ | すべての質問に共通して、入力の前に送る補足の指示 |
+| `questions` | はい | 1〜400個の質問 |
+
+各質問には `name`、`type`、`instructions` があります。名前はノード内で一意で、`^[a-zA-Z][a-zA-Z0-9_]{0,63}$` に合っている必要があります。`instructions` は必須です。
+
+```json
+{
+  "input_mode": "image_url",
+  "questions": [
+    {
+      "name": "sharp",
+      "type": "predicate",
+      "instructions": "The image is in focus and its text or main subject is sharp enough to read."
+    },
+    {
+      "name": "doc_type",
+      "type": "choice",
+      "instructions": "What kind of document is shown?",
+      "choices": [
+        { "value": "receipt" },
+        { "value": "other", "description": "Anything that is not a receipt." }
+      ]
+    },
+    {
+      "name": "legibility",
+      "type": "score",
+      "instructions": "How readable is the main text?",
+      "levels": [
+        { "value": "unreadable" },
+        { "value": "partly readable" },
+        { "value": "clear" }
+      ]
+    }
+  ]
+}
+```
+
+ダッシュボードでは **+ Decision node** をクリックし、一覧からモデルを選び（decision モデルだけが表示されます）、入出力キーと入力モードを設定してから、質問エディターで質問を追加します。
+
+## 質問の種類
+
+| 種類 | 追加の項目 | 回答 |
+|---|---|---|
+| `predicate` | なし | `probability`: 指示文の内容が正しい確率（0〜1） |
+| `choice` | `choices`: 重複のない値を2〜255個。各値に任意で `description` | `choice`: 選ばれた値、`confidence`、各値の `probabilities` |
+| `score` | `levels`: 重複のないレベルを低い順に2〜10個。各レベルに任意で `description` | `score`: 最初のレベルを0とした、レベル上の小数の位置。`confidence` と、各レベル名の `probabilities` |
+
+predicate には choices も levels も付けられません。choice には levels、score には choices を付けられません。
+
+## 出力
+
+ノードは、質問名をキーにしたオブジェクトを `outputKey` に書き込みます。上の設定で `outputKey` を `quality` にした場合は次のようになります。
+
+```json
+{
+  "sharp": { "type": "predicate", "probability": 0.93 },
+  "doc_type": {
+    "type": "choice",
+    "choice": "receipt",
+    "confidence": 0.88,
+    "probabilities": { "receipt": 0.88, "other": 0.12 }
+  },
+  "legibility": {
+    "type": "score",
+    "score": 1.7,
+    "confidence": 0.8,
+    "probabilities": { "unreadable": 0.05, "partly readable": 0.2, "clear": 0.75 }
+  }
+}
+```
+
+プロバイダーが質問への回答を拒否した場合や、回答が質問に合わない場合（確率がない、選択肢にない値が選ばれた、0〜1の範囲外の数値がある など）は、ノードが失敗し、実行も失敗します。一部だけが書き込まれることはありません。
+
+## 回答で分岐する
+
+decision ノードの後ろに `condition` ノードを置きます。`source_key` に decision の `outputKey` を指定し、`source_path` で数値までたどり、`gt`、`gte`、`lt`、`lte` で比較します。
+
+```json
+{
+  "source_key": "quality",
+  "source_path": "sharp.probability",
+  "operator": "gte",
+  "value": "0.8",
+  "case_sensitive": false,
+  "true_target": "extract_ocr",
+  "false_target": "END"
+}
+```
+
+`source_path` はドット区切りのパスです。`source_key` の値が JSON 文字列なら先にパースされます。パスが解決できない場合や値が数値でない場合、condition ノードは黙って false 側に進むのではなく失敗します。choice の結果で分岐したいときは、`source_path: "doc_type.choice"` と `equals` を使います。
+
+シードの **Image Quality Gate** ワークフローと、その公開テンプレートはこの形そのものです。`quality_gate`（decision）が画像がシャープかどうかを尋ね、`route_quality`（condition）は `sharp.probability` が `0.8` 以上なら `extract_ocr` へ進み、そうでなければ実行を終了します。シードには、ゲートを通過する実行と、ゲートで止まる実行が1件ずつ入っています。
+
+## 来歴と確認できる場所
+
+ノードは回答とあわせて、`__decision:<node_key>` に来歴を書き込みます。
+
+```json
+{
+  "provider": "OPENAI",
+  "model": "gpt-6-luna",
+  "adapter": "openai_decisions",
+  "input_mode": "image_url",
+  "questions": [ ... ],
+  "usage": { "input_tokens": 1234, "cached_input_tokens": 0, "cache_write_tokens": 0 },
+  "latency_ms": 412
+}
+```
+
+どのモデルとアダプターが回答したか、実際に投げた質問、トークン使用量、レイテンシが記録されます。入力そのものは含まれません。
+
+回答と来歴はどちらも、`agent_graph_run_steps` のステップの `state_delta` と、実行の `final_state` に保存されます。そのため次の場所で確認できます。
+
+- ダッシュボードの **Runs** タブでは、decision ステップごとに回答の表とトークン使用量、レイテンシが表示されます
+- サービス API のクライアントは、`GET /api/service/workflow-executions/:id` が返す実行の `finalState` で確認できます
+
+## モデルレコードとアダプター
+
+decision ノードには、`config.decision_adapter` にモデルのプロバイダーに対応した既知のアダプター名を持つモデルが必要です。既定値もフォールバックもなく、アダプターがない、または未知の場合は検証で失敗します。一方、worker と supervisor には OpenAI のチャットモデルが必要なので、decision モデルはそちらのモデル一覧には表示されません。
+
+カタログには decision モデルが1つ入っています。
+
+| プロバイダー | 名前 | 種類 | `config` |
+|---|---|---|---|
+| `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
+
+`openai_decisions` アダプターは OpenAI の `POST /v1/decisions` を呼び、エージェントサービスの環境変数 `OPENAI_API_KEY` を使います。
+
+グラフのコードが使うのは、`models/agents/clients/decider.go` の `Decider` インターフェースだけです。
+
+```go
+type Decider interface {
+	Decide(ctx context.Context, request DecisionRequest) (*DecisionResult, error)
+}
+```
+
+`clients.NewDecider` がモデルレコードからアダプターを選び、`clients.ValidateDecisionResult` がどのアダプターの結果も質問と照らし合わせて検証してから state に渡します。
+
+### アダプターを追加する
+
+1. `models/agents/clients` で、そのプロバイダー用に `Decider` を実装します。各回答を `DecisionAnswer` に変換し、拒否には `Refused` を設定し、`DecisionUsage` を埋めます。エラーメッセージに入力内容を含めないでください。
+2. `decider.go` にアダプター名の定数を追加し、対応するプロバイダーと一緒に `decisionAdapterProviders` に登録し（`DecisionAdapter` はここを参照します）、`NewDecider` に case を追加します。
+3. `server/packages/shared/src/dashboard/workflow-model-compatibility.ts` の `DECISION_ADAPTERS` に同じ名前とプロバイダーを追加し、ダッシュボードと API が decision ノード用にそのモデルを選べるようにします。
+4. `config.decision_adapter` に新しい名前を設定したモデルレコードを追加します（例: `server/packages/db/src/catalog.ts` の `CATALOG_MODELS`）。
+5. アダプターのリクエストとレスポンスの変換について、対象を絞ったテストを追加します。
+
+## コスト
+
+OpenAI の `gpt-6-luna` による decision の料金は、キャッシュされていない入力トークン100万あたり $0.10 で、出力には課金されません。来歴の `input_tokens` には `cached_input_tokens` と `cache_write_tokens` がすでに含まれています。1つのノードの質問はすべて1回のリクエストと1つの入力を共有するので、同じノードに質問を足すほうが、同じ画像をもう一度送る2つ目のノードを追加するより通常は安く済みます。処理量を見積もる前に、実際の実行でトークン数を確認してください。
+
+## キャリブレーション
+
+確率は較正済みのオッズではなく、比較のためのスコアとして扱ってください。較正されているとは限らず、同じ内容でも質問の種類によって値が食い違うことがあります。ある検証では、70%の確率で表が出るコインについて、choice の質問は98%、predicate はおよそ70%を返しました。`0.8` のようなしきい値は、自分の入力のサンプルで測定して決め、モデルや質問の文言を変えたら見直してください。

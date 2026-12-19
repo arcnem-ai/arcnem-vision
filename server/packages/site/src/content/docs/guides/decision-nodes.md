@@ -1,0 +1,176 @@
+---
+title: Decision Nodes
+description: Ask typed questions about one state value, get probabilities back, and route on them with a condition node.
+---
+
+A `decision` node asks a decision model one or more typed questions about a single state value, such as an uploaded image, OCR text, or a JSON object written by an earlier step. Instead of free text, it gets back numbers: a probability for a yes/no question, a choice with a probability for each value, or a score across ordered levels. A `condition` node can then branch on those numbers without another LLM call.
+
+Use a decision node when you want a cheap, structured judgment, such as "is this image sharp enough to read?" or "which kind of document is this?". Use a `worker` when you need prose, tool calls, or reasoning over several steps.
+
+## Configure a node
+
+A decision node has:
+
+- **Model**: a decision model. See [Model records and adapters](#model-records-and-adapters).
+- **`inputKey`**: the state key to judge.
+- **`outputKey`**: where the answers are written.
+- **No tools.**
+
+Its `config` holds:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `input_mode` | Yes | How to read the value at `inputKey`: `image_url`, `text`, or `json`. With `image_url` the runtime downloads the image, resizes it if needed, and sends it to the provider as a data URL; with `json` the value must be valid JSON. |
+| `input_prompt` | No | Shared context sent before the input for every question. |
+| `questions` | Yes | 1 to 400 questions. |
+
+Each question has a `name`, a `type`, and `instructions`. Names must be unique within the node and match `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`. Instructions are required.
+
+```json
+{
+  "input_mode": "image_url",
+  "questions": [
+    {
+      "name": "sharp",
+      "type": "predicate",
+      "instructions": "The image is in focus and its text or main subject is sharp enough to read."
+    },
+    {
+      "name": "doc_type",
+      "type": "choice",
+      "instructions": "What kind of document is shown?",
+      "choices": [
+        { "value": "receipt" },
+        { "value": "other", "description": "Anything that is not a receipt." }
+      ]
+    },
+    {
+      "name": "legibility",
+      "type": "score",
+      "instructions": "How readable is the main text?",
+      "levels": [
+        { "value": "unreadable" },
+        { "value": "partly readable" },
+        { "value": "clear" }
+      ]
+    }
+  ]
+}
+```
+
+In the dashboard, click **+ Decision node**, pick a model from the list (it only shows decision models), set the input and output keys and the input mode, then add questions in the questions editor.
+
+## Question types
+
+| Type | Extra fields | Answer |
+|---|---|---|
+| `predicate` | None | `probability`: how likely the statement in the instructions is true, from 0 to 1. |
+| `choice` | `choices`: 2 to 255 unique values, each with an optional `description` | `choice`: the chosen value, `confidence`, and `probabilities` for each value. |
+| `score` | `levels`: 2 to 10 unique levels ordered from low to high, each with an optional `description` | `score`: a fractional position on the level scale, where 0 is the first level; `confidence`; and `probabilities` for each level label. |
+
+A predicate takes no choices or levels, a choice takes no levels, and a score takes no choices.
+
+## Output
+
+The node writes an object keyed by question name to `outputKey`. For the config above, with `outputKey` set to `quality`:
+
+```json
+{
+  "sharp": { "type": "predicate", "probability": 0.93 },
+  "doc_type": {
+    "type": "choice",
+    "choice": "receipt",
+    "confidence": 0.88,
+    "probabilities": { "receipt": 0.88, "other": 0.12 }
+  },
+  "legibility": {
+    "type": "score",
+    "score": 1.7,
+    "confidence": 0.8,
+    "probabilities": { "unreadable": 0.05, "partly readable": 0.2, "clear": 0.75 }
+  }
+}
+```
+
+If the provider refuses a question, or an answer does not fit its question (a missing probability, a choice that is not one of the values, a number outside 0 to 1), the node fails and so does the run. Nothing partial is written.
+
+## Route on an answer
+
+Put a `condition` node after the decision node. Point `source_key` at the decision's `outputKey`, use `source_path` to reach the number, and compare it with `gt`, `gte`, `lt`, or `lte`:
+
+```json
+{
+  "source_key": "quality",
+  "source_path": "sharp.probability",
+  "operator": "gte",
+  "value": "0.8",
+  "case_sensitive": false,
+  "true_target": "extract_ocr",
+  "false_target": "END"
+}
+```
+
+`source_path` is a dot path. If the value at `source_key` is a JSON string, it is parsed first. A path that does not resolve, or a value that is not a number, fails the condition node instead of quietly taking the false branch. To branch on a choice, use `source_path: "doc_type.choice"` with `equals`.
+
+The seeded **Image Quality Gate** workflow, and its public template, use exactly this shape: `quality_gate` (decision) asks whether the image is sharp, `route_quality` (condition) sends it to `extract_ocr` when `sharp.probability` is at least `0.8`, and otherwise ends the run. The seed includes one run that passes the gate and one that stops at it.
+
+## Provenance and where to see it
+
+Next to the answers, the node writes a provenance record to `__decision:<node_key>`:
+
+```json
+{
+  "provider": "OPENAI",
+  "model": "gpt-6-luna",
+  "adapter": "openai_decisions",
+  "input_mode": "image_url",
+  "questions": [ ... ],
+  "usage": { "input_tokens": 1234, "cached_input_tokens": 0, "cache_write_tokens": 0 },
+  "latency_ms": 412
+}
+```
+
+It records which model and adapter answered, the questions as they were asked, token usage, and latency. It never holds the input itself.
+
+Both the answers and the provenance are stored in the step's `state_delta` in `agent_graph_run_steps` and in the run's `final_state`. That means:
+
+- the dashboard's **Runs** tab shows a table of answers with token usage and latency for each decision step
+- service API clients see them in the execution's `finalState` from `GET /api/service/workflow-executions/:id`
+
+## Model records and adapters
+
+A decision node needs a model whose `config.decision_adapter` names an adapter that is known for the model's provider. There is no default and no fallback: a missing or unknown adapter fails validation. Worker and supervisor nodes, by contrast, need OpenAI chat models, so a decision model does not appear in their model list.
+
+The catalog ships one decision model:
+
+| Provider | Name | Type | `config` |
+|---|---|---|---|
+| `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
+
+The `openai_decisions` adapter calls OpenAI's `POST /v1/decisions` and reads `OPENAI_API_KEY` from the agents service environment.
+
+Graph code only talks to the `Decider` interface in `models/agents/clients/decider.go`:
+
+```go
+type Decider interface {
+	Decide(ctx context.Context, request DecisionRequest) (*DecisionResult, error)
+}
+```
+
+`clients.NewDecider` picks the adapter from the model record, and `clients.ValidateDecisionResult` checks every adapter's result against the questions before anything reaches state.
+
+### Add an adapter
+
+1. In `models/agents/clients`, implement `Decider` for the provider. Map each answer to a `DecisionAnswer`, set `Refused` for refusals, and fill `DecisionUsage`. Keep input content out of error messages.
+2. In `decider.go`, add a constant for the adapter name, add it to `decisionAdapterProviders` with the provider it serves (this is what `DecisionAdapter` checks), and add a case to `NewDecider`.
+3. In `server/packages/shared/src/dashboard/workflow-model-compatibility.ts`, add the same name and provider to `DECISION_ADAPTERS`, so the dashboard and API offer the model for decision nodes.
+4. Add a model record with `config.decision_adapter` set to the new name, for example in `CATALOG_MODELS` in `server/packages/db/src/catalog.ts`.
+5. Add focused tests for the adapter's request and response mapping.
+
+## Cost
+
+OpenAI prices `gpt-6-luna` decisions at $0.10 per million uncached input tokens, with no charge for output. `input_tokens` in the provenance already includes `cached_input_tokens` and `cache_write_tokens`. All questions in one node share one request and one copy of the input, so asking another question in the same node usually costs less than adding a second node that sends the same image again. Check the token counts on real runs before estimating volume.
+
+## Calibration
+
+Treat the probabilities as scores to compare, not as calibrated odds. They may not be calibrated, and different question types can disagree about the same thing: one tester saw a choice question report 98% while a predicate reported about 70% for a coin that came up heads 70% of the time. Pick thresholds such as `0.8` from your own measurements, on a sample of your own inputs, and re-check them when you change the model or the question wording.

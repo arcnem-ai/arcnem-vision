@@ -71,12 +71,27 @@ The workflow engine is defined in Postgres:
 
 The dashboard edits those records directly through the workflow canvas. The agents service loads a graph snapshot at runtime and builds a LangGraph state machine from it.
 
-Four node types are supported:
+Five node types are supported:
 
 - **worker**: LLM-driven specialist with model settings, prompts, and optional MCP tools
 - **tool**: single MCP tool call with input/output mappings
 - **supervisor**: LLM router that coordinates a set of worker members
-- **condition**: deterministic branch using `contains` or `equals`
+- **decision**: asks typed questions (predicate, choice, or score) about one state value through a decision model and writes probabilities to state
+- **condition**: deterministic branch using `contains` or `equals`, or a numeric `gt`, `gte`, `lt`, or `lte` comparison, optionally on a field inside a structured value (`source_path`)
+
+### Decision nodes and the Decider contract
+
+A decision node reads the value at its `input_key` as an image URL, text, or JSON (`config.input_mode`) and sends it with its questions to a decision model. The answers land at `output_key` as an object keyed by question name, and a provenance record lands at `__decision:<node_key>` with the provider, model, adapter, questions, token usage, and latency. The provenance never holds the input. Both keys appear in the step's state delta and in the run's final state. A refusal or an answer that does not fit a question fails the node and the run.
+
+Graph code does not call a provider directly. It calls the `Decider` interface in `models/agents/clients/decider.go`:
+
+```go
+type Decider interface {
+	Decide(ctx context.Context, request DecisionRequest) (*DecisionResult, error)
+}
+```
+
+The model record's `config.decision_adapter` picks the adapter, and there is no fallback. The first adapter, `openai_decisions`, calls OpenAI's `POST /v1/decisions` with `gpt-6-luna`. Every adapter's result goes through the same checks before it reaches state. Worker and supervisor nodes need OpenAI chat models; decision nodes need a model whose adapter is known for its provider. See [Decision Nodes](/guides/decision-nodes/) for question types, routing, and adding an adapter.
 
 State reducers can also be defined in the graph schema so keys append or overwrite predictably during execution.
 
@@ -107,6 +122,7 @@ Those tools power the seeded showcase workflows:
 - `Semantic Document Segmentation Showcase`
 - `OCR Keyword Condition Router`
 - `OCR Review Supervisor`
+- `Image Quality Gate`
 
 ## Persistence Model
 
@@ -137,6 +153,12 @@ The run tracker records:
 - errors
 
 The dashboard subscribes to realtime events over Server-Sent Events so operators see document creation, OCR creation, description updates, segmentation creation, run creation, run step changes, and run completion as they happen.
+
+### Per-organization concurrency
+
+Each organization has one budget of concurrently executing graph-run steps, set by `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. Upload processing (`document/process.upload`) and explicit executions (`workflow/execute`) share it: both Inngest functions register the same step concurrency key, `"org:" + event.data.organization_id`, with environment scope. A graph executes inside one `run-graph` step, so the limit bounds how many graphs an organization executes at once; the short load and finalize steps also hold a slot while they execute. Presigned document URLs (valid for 15 minutes) are made inside `run-graph`, after the slot is acquired, so a run that waited still gets URLs that have not expired. Work over the limit waits in the Inngest queue and is never dropped, so one busy organization cannot slow the others down.
+
+A service execution is stored as `queued` until its `run-graph` step starts, then becomes `running`. The dashboard run history shows `queued` runs. The service API and MCP tools report a waiting run as `running`, so clients that poll until the status is no longer `running` keep working. An upload that waits has no run row until its graph starts.
 
 ## Retrieval And Grounded Chat
 

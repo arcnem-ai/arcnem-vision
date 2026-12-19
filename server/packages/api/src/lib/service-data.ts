@@ -198,6 +198,13 @@ export async function readServiceDocumentContext(
 	}
 }
 
+// The service API contract has no queued status: a run that waits for its
+// organization's concurrency budget is reported as running, so clients that
+// poll until the status is not running keep working.
+export function toServiceExecutionStatus(status: string) {
+	return status === "queued" ? "running" : status;
+}
+
 export async function listServiceExecutions(
 	db: PGDB,
 	scope: ProjectScope,
@@ -242,7 +249,10 @@ export async function listServiceExecutions(
 		.limit(limit + 1);
 	const page = rows.slice(0, limit);
 	return {
-		executions: page,
+		executions: page.map((row) => ({
+			...row,
+			status: toServiceExecutionStatus(row.status),
+		})),
 		nextCursor: rows.length > limit ? (page.at(-1)?.executionId ?? null) : null,
 	};
 }
@@ -276,6 +286,7 @@ export async function getServiceExecution(
 	if (!row) throw new ServiceError(404, "Execution not found");
 	return {
 		...row,
+		status: toServiceExecutionStatus(row.status),
 		startedAt: row.startedAt?.toISOString() ?? null,
 		finishedAt: row.finishedAt?.toISOString() ?? null,
 		finalState: row.finalState ?? null,

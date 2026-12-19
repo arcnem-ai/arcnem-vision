@@ -66,7 +66,8 @@ description: プロジェクト、ワークフローキー、サービスキー�
 |---|---|---|
 | `worker` | ReActスタイルのワーカーエージェント | モデル、任意のシステムメッセージ、任意のツール |
 | `supervisor` | 複数ワーカーのオーケストレーション | モデル、`config.members`（workerノードキー） |
-| `condition` | stateを見て分岐する決定論的ノード | `config.source_key`、`operator`、`value`、`true_target`、`false_target`、任意で`case_sensitive` |
+| `decision` | 1つのstate値について型付きの質問を投げ、確率付きで回答を得る | decisionモデル、`inputKey`、`outputKey`、`config.input_mode`、`config.questions`、任意で`config.input_prompt`。ツールは設定不可 |
+| `condition` | stateを見て分岐する決定論的ノード | `config.source_key`、`operator`、`value`、`true_target`、`false_target`、任意で`source_path`と`case_sensitive` |
 | `tool` | 単一ツール呼び出しノード | ツール1つ、任意で入出力マッピング |
 
 ### ワーカーへのツール割り当て
@@ -86,20 +87,36 @@ description: プロジェクト、ワークフローキー、サービスキー�
 
 固定値を渡す場合は `_const:` を使えます（例: `_const:image/png`）。
 
+### decision ノード
+
+キャンバスのサイドバーで **+ Decision node** をクリックすると `decision` ノードを配置できます。インスペクターでは次の順に設定します。
+
+1. モデルを選びます。一覧には decision モデル、つまり `config.decision_adapter` にプロバイダー対応の既知アダプターを持つモデル（例: `openai_decisions` の `gpt-6-luna`）だけが表示されます。
+2. 判定したい state 値を `inputKey` に指定し、入力モードを `image_url`、`text`、`json` から選びます。
+3. 回答の書き込み先を `outputKey` に指定します。
+4. 質問エディターで質問を追加します。各質問には名前、種類（`predicate`、`choice`、`score`）、指示文があります。choice は重複のない値が2〜255個、score は重複のないレベルが2〜10個必要で、レベルは低い順に並べます。
+
+回答は質問名をキーにしたオブジェクトになります（例: `quality.sharp.probability`）。分岐させるときは、`source_path` と数値演算子を使う condition ノードを後ろにつなぎます。質問の種類、出力の形、来歴、コストは [decision ノード](/ja/guides/decision-nodes/) ガイドを参照してください。
+
 ### condition ノードの分岐設定
 
 `condition` ノードは、LLM に判断させるほどではない単純な分岐に向いています。
 
 - `source_key`: 判定対象のstateキー。例: `ocr_text`
-- `operator`: `contains` または `equals`
-- `value`: 比較する文字列
+- `source_path`: 任意。`source_key` の値の中をたどるドット区切りのパス。例: `sharp.probability`。値がJSON文字列なら先にパースされます。各セグメントに使えるのは英数字、`_`、`-`、スペースです。パスが解決できない場合はノードが失敗します
+- `operator`: 文字列なら `contains` または `equals`、数値なら `gt`、`gte`、`lt`、`lte`
+- `value`: 比較する文字列。数値演算子では `0.8` のような有限の数値である必要があります。判定対象が存在しない、または数値でない場合はノードが失敗します
 - `true_target` / `false_target`: 遷移先ノードキー、または `END`
 - `case_sensitive`: 任意の真偽値
 - `outputKey`: 任意。判定結果の true / false を後続ステップに残したいときに使います
 
 condition ノードにはモデルやツールを設定しません。出力エッジも管理対象で、常に2本必要であり、`true_target` と `false_target` に対応している必要があります。
 
-保存前には、ノードキーの一意性、モデル必須条件、tool ノードの単一ツール制約、supervisor メンバーの整合性、condition ノードの遷移先整合性、condition ノードごとの2本の管理エッジ、エントリーノードから `END` へ到達できるかどうかが検証されます。
+保存前には、ノードキーの一意性、モデル必須条件、tool ノードの単一ツール制約、supervisor メンバーの整合性、condition ノードの遷移先整合性、condition ノードごとの2本の管理エッジ、エントリーノードから `END` へ到達できるかどうかが検証されます。あわせて次の点も確認されます。
+
+- worker と supervisor は OpenAI のチャットモデル、decision ノードは decision モデルを使っていること
+- decision ノードに `inputKey`、`outputKey`、有効な `input_mode`、1〜400個の質問があり、質問名が一意で `^[a-zA-Z][a-zA-Z0-9_]{0,63}$` に合っていること
+- `gt`、`gte`、`lt`、`lte` を使う condition ノードの `value` が数値であり、`source_path` の各セグメントが有効であること
 
 セグメンテーション用フローも、仕組みとしては通常のワークフローと同じです。違うのは呼び出すツールだけで、バージョン付きセグメンテーションモデルをデータベースに登録し、MCP 経由で実行します。OCR も同様で、`create_document_ocr` を呼ぶワークフローとして組み立てますが、結果は派生画像ではなく元ドキュメントにひもづく抽出テキストとして保存されます。
 
@@ -131,12 +148,14 @@ condition ノードにはモデルやツールを設定しません。出力エ�
 - **Docs** はドキュメント作成、OCR結果保存、説明文生成、セグメンテーション保存時に更新されます。
 - **Runs** は実行の作成、ステップ変化、完了に合わせて更新されます。
 - 実行を展開すると、初期状態、各ステップの state 差分、最終状態、実行時間、エラーを確認できます。
+- decision ステップでは、ステップの `__decision:<node_key>` 来歴をもとに、回答の表とトークン使用量、レイテンシが表示されます。
 
 ## OCRとセグメンテーションのワークフロー
 
 - `create_document_ocr` は、正規化済みテキスト、生の OCR ペイロード、平均信頼度をドキュメントに保存します。
 - OCR の振り分けが単純なルールで済むなら `condition` ノードが向いています。例: 「URGENT を含むか」。
 - OCR の振り分けに文脈判断が必要なら `supervisor` が向いています。例: 請求書系か運用メモ系か。
+- 画像品質を見てから OCR を実行したいなら、`Image Quality Gate` のように `decision` ノードの後ろに数値比較の `condition` をつなぎます。
 - `models` テーブル上のバージョン付きモデルをセグメンテーションモデルとして登録し、MCP から呼び出せます。
 - `create_document_segmentation` は生の結果ペイロードと派生セグメント画像の両方を保存します。
-- シードには、`OCR Keyword Condition Router`、`OCR Review Supervisor`、言語セグメンテーション、セマンティックセグメンテーションのショーケース用ワークフローと、それらを元にした再利用テンプレートが含まれます。空のキャンバスからの編集も、テンプレート起点の作成もすぐ試せます。
+- シードには、`OCR Keyword Condition Router`、`OCR Review Supervisor`、`Image Quality Gate`、言語セグメンテーション、セマンティックセグメンテーションのショーケース用ワークフローと、それらを元にした再利用テンプレートが含まれます。空のキャンバスからの編集も、テンプレート起点の作成もすぐ試せます。

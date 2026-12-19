@@ -3,7 +3,11 @@ import { expect, test } from "bun:test";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { listServiceExecutions } from "./service-data";
+import {
+	getServiceExecution,
+	listServiceExecutions,
+	toServiceExecutionStatus,
+} from "./service-data";
 
 test("execution history paginates mixed UUIDs by exact time, breaks ties, and scopes cursors", async () => {
 	const sqlite = new Database(":memory:");
@@ -103,6 +107,52 @@ test("execution history paginates mixed UUIDs by exact time, breaks ties, and sc
 			previousMicrosecond,
 			oldest,
 		]);
+	} finally {
+		sqlite.close();
+	}
+});
+
+test("toServiceExecutionStatus reports a queued run as running", () => {
+	expect(toServiceExecutionStatus("queued")).toBe("running");
+	for (const status of ["running", "completed", "failed"]) {
+		expect(toServiceExecutionStatus(status)).toBe(status);
+	}
+});
+
+test("the service API reports a queued run as running in the list and the detail", async () => {
+	const sqlite = new Database(":memory:");
+	try {
+		sqlite.exec(`
+			CREATE TABLE agent_graphs (id TEXT PRIMARY KEY, organization_id TEXT, name TEXT);
+			CREATE TABLE agent_graph_runs (
+				id TEXT PRIMARY KEY, agent_graph_id TEXT, project_id TEXT,
+				status TEXT, started_at TEXT, finished_at TEXT,
+				graph_snapshot_hash TEXT, error TEXT, final_state TEXT
+			);
+			INSERT INTO agent_graphs VALUES ('workflow', 'org', 'Workflow');
+			INSERT INTO agent_graph_runs (id, agent_graph_id, project_id, status, started_at) VALUES
+				('queued-run', 'workflow', 'project', 'queued', '2026-09-09 12:00:00.000002'),
+				('completed-run', 'workflow', 'project', 'completed', '2026-09-09 12:00:00.000001');
+		`);
+		const db = drizzle({
+			schema,
+			client: {
+				async query({ text }: { text: string }, params: SQLQueryBindings[]) {
+					return { rows: sqlite.query(text).values(...params) };
+				},
+			} as unknown as PGDB["$client"],
+		});
+		const scope = { organizationId: "org", projectId: "project" };
+
+		const list = await listServiceExecutions(db, scope, {});
+		expect(list.executions.map((run) => [run.executionId, run.status])).toEqual(
+			[
+				["queued-run", "running"],
+				["completed-run", "completed"],
+			],
+		);
+		const detail = await getServiceExecution(db, scope, "queued-run");
+		expect(detail.status).toBe("running");
 	} finally {
 		sqlite.close();
 	}

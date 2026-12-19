@@ -3,12 +3,12 @@ package jobs
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	"github.com/arcnem-ai/arcnem-vision/models/agents/graphs"
 	"github.com/arcnem-ai/arcnem-vision/models/agents/inputs"
 	"github.com/arcnem-ai/arcnem-vision/models/agents/load"
+	"github.com/google/uuid"
 	"github.com/inngest/inngestgo"
 	"github.com/inngest/inngestgo/step"
 	"github.com/smallnest/langgraphgo/graph"
@@ -31,6 +31,13 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 	mcpClient, ok := GetMCPClient(ctx)
 	if !ok {
 		return nil, inngestgo.NoRetryError(fmt.Errorf("mcp not found in context"))
+	}
+
+	if input.Event.Data.OrganizationID == uuid.Nil {
+		return nil, inngestgo.NoRetryError(fmt.Errorf(
+			"document %s upload event has no organization_id",
+			input.Event.Data.DocumentID,
+		))
 	}
 
 	result, err := step.Run(ctx, "load-document-and-agent-graph", func(ctx context.Context) (*load.DocumentAndAgentGraph, error) {
@@ -69,17 +76,9 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 		)
 	}
 
-	tempURL, err := step.Run(ctx, "get-doc-temp-link", func(ctx context.Context) (string, error) {
-		return s3Client.PresignDownload(
-			ctx,
-			result.Document.Bucket,
-			result.Document.ObjectKey,
-			15*time.Minute,
-		)
-	})
-	if err != nil {
+	if err := checkEventOrganization(input.Event.Data.OrganizationID, result.Document.OrganizationID); err != nil {
 		return nil, inngestgo.NoRetryError(
-			fmt.Errorf("failed to produce temp url for document: %w", err),
+			fmt.Errorf("document %s: %w", input.Event.Data.DocumentID, err),
 		)
 	}
 
@@ -92,9 +91,11 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 			return nil, inngestgo.NoRetryError(fmt.Errorf("built graph is nil"))
 		}
 
-		initialState := map[string]any{
-			"document_id": result.Document.ID,
-			"temp_url":    tempURL,
+		// Presign here, after the concurrency slot is acquired, so a run that
+		// waited for its slot still gets a URL that has not expired.
+		initialState, err := uploadInitialState(ctx, s3Client, result.Document)
+		if err != nil {
+			return nil, inngestgo.NoRetryError(err)
 		}
 
 		tracker, err := graphs.NewRunTrackerWithOptions(

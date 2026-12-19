@@ -2,6 +2,35 @@
 
 Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, minor releases may include breaking changes, which are called out here.
 
+## 0.3.0 (2026-12-19)
+
+Graph runs are limited per organization, so one busy organization cannot use every worker and slow down the others. Runs over the limit wait in the queue; nothing is dropped. Decision nodes: ask a decision model typed questions about one state value and route on the probabilities it returns.
+
+### Upgrading from 0.2.1
+
+- Set `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. The agents refuse to start without it.
+- Deploy the API and the agents together. 0.3.0 agents reject upload events without `organization_id`, and 0.2.1 agents cannot start the `queued` runs a 0.3.0 API creates. An upload event sent by a 0.2.1 API and still pending when the 0.3.0 agents start fails without retry; run that document again from the dashboard document page.
+- A Railway deployment from the published template needs `AGENTS_ORG_CONCURRENCY_LIMIT` on `vision-agents`.
+- No migration. The catalog gains an `OPENAI` / `gpt-6-luna` model of type `decision` with `config.decision_adapter` set to `openai_decisions`; the local seed and `bun run bootstrap` add it. The local seed also adds the **Image Quality Gate** workflow and its public template.
+- Decision nodes use the agents service's existing `OPENAI_API_KEY`.
+
+### Added
+
+- **Per-organization concurrency.** `AGENTS_ORG_CONCURRENCY_LIMIT` (an integer of 1 or more) caps the graph-run steps one organization executes at once. Upload processing and explicit executions share the budget through one Inngest step concurrency key, `"org:" + event.data.organization_id`, with environment scope.
+- **`queued` runs.** A service execution is stored as `queued` until its graph starts and shows as `queued` in the dashboard run history. The service API and MCP tools still report it as `running`.
+- **Decision nodes.** A new `decision` node type asks 1 to 400 typed questions about the value at its input key, read as an image URL, text or JSON. A `predicate` returns a probability, a `choice` returns the chosen value with a confidence and a probability per value, and a `score` returns a fractional score across 2 to 10 ordered levels with a confidence and a probability per level. Answers land at the node's output key, keyed by question name, and a provenance record with the model, adapter, questions, token usage and latency (never the input) lands at `__decision:<node_key>`. Both appear in step state deltas and in the run's final state, so service API clients see them too. A refusal or an invalid answer fails the node and the run.
+- **Decider contract.** Agents call decision models through the `Decider` interface. The model record's `config.decision_adapter` selects the adapter; the first, `openai_decisions`, calls OpenAI's `POST /v1/decisions` with `gpt-6-luna` ($0.10 per million uncached input tokens, no output charge).
+- **Dashboard support.** A **+ Decision node** button, a questions editor, a model list filtered to decision models, and a table of decision answers with tokens and latency in run details.
+- **Image Quality Gate example.** A seeded workflow and public template ask whether an image is sharp and run OCR only when `sharp.probability` is at least 0.8, with one seeded run that passes and one that stops.
+- **Decision Nodes guide** covering question types, output, routing, provenance, adapters, cost and calibration. Probabilities may not be calibrated, so pick thresholds from your own measurements.
+
+### Changed
+
+- The agents reject an upload event without `organization_id`, and an upload or execution event whose organization is not the document's or workflow's organization.
+- **Numeric and nested condition rules.** Condition nodes accept `gt`, `gte`, `lt` and `lte`, whose value must be a finite number, and an optional `source_path` that reads a dot path inside the value at `source_key` (a JSON string is parsed first). A missing path or a non-numeric source for a numeric operator fails the node.
+- **Model compatibility.** Worker and supervisor nodes require OpenAI chat models, so decision models do not appear in their model lists. Decision nodes require a model with a known decision adapter for its provider.
+- **Bootstrap settings only for the first owner.** `bun run bootstrap` (and `deploy:prepare`) always installs the model and tool catalog, but creates the owner, organization and starter workflow only while no organization owner exists. `BOOTSTRAP_OWNER_EMAIL` and `BOOTSTRAP_ORGANIZATION_NAME` are needed only for that first run; later runs succeed without them, and a changed email is logged as ignored instead of creating a second owner.
+
 ## 0.2.1 (2026-10-01)
 
 Accurate errors from upload acknowledgement and the dashboard workflow routes, and current dependencies, including the stable Effect 4.0 release.

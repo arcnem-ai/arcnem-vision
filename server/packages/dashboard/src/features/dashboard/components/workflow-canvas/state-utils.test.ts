@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { EditorNode } from "./shared";
 import { validateCanvasGraph } from "./state-utils";
 
 const baseModelCatalog = [
@@ -8,8 +9,71 @@ const baseModelCatalog = [
 		name: "gpt-4.1-mini",
 		type: "chat",
 		label: "openai / gpt-4.1-mini",
+		decisionAdapter: null,
+	},
+	{
+		id: "00000000-0000-4000-8000-000000000003",
+		provider: "OPENAI",
+		name: "gpt-6-luna",
+		type: "decision",
+		label: "OPENAI / gpt-6-luna",
+		decisionAdapter: "openai_decisions",
 	},
 ];
+
+const workerModelId = "00000000-0000-4000-8000-000000000001";
+const decisionModelId = "00000000-0000-4000-8000-000000000003";
+
+function editorNode(
+	node: Partial<EditorNode> & Pick<EditorNode, "nodeKey" | "nodeType">,
+): EditorNode {
+	return {
+		localId: node.nodeKey,
+		id: undefined,
+		x: 0,
+		y: 0,
+		inputKey: null,
+		outputKey: null,
+		modelId: null,
+		modelLabel: null,
+		toolIds: [],
+		tools: [],
+		toolNames: [],
+		config: {},
+		...node,
+	};
+}
+
+function decisionNode(
+	config: Record<string, unknown> = {},
+	node: Partial<EditorNode> = {},
+) {
+	return editorNode({
+		nodeKey: "inspect",
+		nodeType: "decision",
+		inputKey: "temp_url",
+		outputKey: "answers",
+		modelId: decisionModelId,
+		config: {
+			input_mode: "image_url",
+			questions: [
+				{ name: "sharp", type: "predicate", instructions: "Is it sharp?" },
+			],
+			...config,
+		},
+		...node,
+	});
+}
+
+function validateSingle(node: EditorNode) {
+	return validateCanvasGraph({
+		entryNode: node.nodeKey,
+		nodes: [node],
+		edges: [{ fromNode: node.nodeKey, toNode: "END" }],
+		modelCatalog: baseModelCatalog,
+		toolCatalog: [],
+	});
+}
 
 describe("validateCanvasGraph", () => {
 	test("returns null for a valid supervisor + worker graph", () => {
@@ -391,5 +455,136 @@ describe("validateCanvasGraph", () => {
 		});
 
 		expect(message).toBeNull();
+	});
+
+	test("accepts a decision node with a decision model", () => {
+		expect(validateSingle(decisionNode())).toBeNull();
+	});
+
+	test("matches decision and worker nodes to their kind of model", () => {
+		expect(
+			validateSingle(decisionNode({}, { modelId: workerModelId })),
+		).toMatch(/must use a decision model/);
+		expect(
+			validateSingle(
+				editorNode({
+					nodeKey: "worker",
+					nodeType: "worker",
+					modelId: decisionModelId,
+				}),
+			),
+		).toMatch(/must use a worker model/);
+	});
+
+	test("mirrors decision node rules", () => {
+		expect(validateSingle(decisionNode({}, { inputKey: null }))).toMatch(
+			/input key/,
+		);
+		expect(validateSingle(decisionNode({}, { outputKey: null }))).toMatch(
+			/output key/,
+		);
+		expect(validateSingle(decisionNode({ input_mode: "audio" }))).toMatch(
+			/input mode/,
+		);
+		expect(validateSingle(decisionNode({ questions: [] }))).toMatch(
+			/1 to 400 entries/,
+		);
+		expect(
+			validateSingle(
+				decisionNode({
+					questions: [
+						{ name: "doc type", type: "predicate", instructions: "x" },
+					],
+				}),
+			),
+		).toMatch(/must start with a letter/);
+		expect(
+			validateSingle(
+				decisionNode({
+					questions: [
+						{
+							name: "doc_type",
+							type: "choice",
+							instructions: "Kind?",
+							choices: [{ value: "receipt" }],
+						},
+					],
+				}),
+			),
+		).toMatch(/2 to 255 choices/);
+		expect(
+			validateSingle(
+				decisionNode({
+					questions: [
+						{
+							name: "legibility",
+							type: "score",
+							instructions: "Legible?",
+							levels: [{ value: "low" }, { value: "low" }],
+						},
+					],
+				}),
+			),
+		).toMatch(/more than once/);
+		expect(validateSingle(decisionNode({}, { toolIds: ["tool-1"] }))).toMatch(
+			/cannot have tools/,
+		);
+	});
+
+	test("rejects a decision node as a supervisor member", () => {
+		const message = validateCanvasGraph({
+			entryNode: "lead",
+			nodes: [
+				editorNode({
+					nodeKey: "lead",
+					nodeType: "supervisor",
+					modelId: workerModelId,
+					config: { members: ["inspect"] },
+				}),
+				decisionNode(),
+			],
+			edges: [],
+			modelCatalog: baseModelCatalog,
+			toolCatalog: [],
+		});
+		expect(message).toMatch(/must be a worker/);
+	});
+
+	test("validates condition numeric operators and source paths", () => {
+		const graph = (config: Record<string, unknown>) =>
+			validateCanvasGraph({
+				entryNode: "route",
+				nodes: [
+					editorNode({
+						nodeKey: "route",
+						nodeType: "condition",
+						config: {
+							source_key: "answers",
+							source_path: "sharp.probability",
+							operator: "gte",
+							value: "0.8",
+							true_target: "worker",
+							false_target: "END",
+							...config,
+						},
+					}),
+					editorNode({
+						nodeKey: "worker",
+						nodeType: "worker",
+						modelId: workerModelId,
+					}),
+				],
+				edges: [
+					{ fromNode: "route", toNode: "worker" },
+					{ fromNode: "route", toNode: "END" },
+					{ fromNode: "worker", toNode: "END" },
+				],
+				modelCatalog: baseModelCatalog,
+				toolCatalog: [],
+			});
+		expect(graph({})).toBeNull();
+		expect(graph({ value: "high" })).toMatch(/finite number/);
+		expect(graph({ source_path: "a..b" })).toMatch(/invalid segment/);
+		expect(graph({ operator: "between" })).toMatch(/operator must be/);
 	});
 });

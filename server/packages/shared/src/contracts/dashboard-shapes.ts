@@ -77,6 +77,7 @@ export const workflowNodeTypeCountsSchema = z.object({
 	supervisor: z.number().int().nonnegative(),
 	condition: z.number().int().nonnegative(),
 	tool: z.number().int().nonnegative(),
+	decision: z.number().int().nonnegative(),
 	other: z.number().int().nonnegative(),
 });
 
@@ -156,6 +157,7 @@ export const workflowModelOptionSchema = z.object({
 	name: z.string().min(1),
 	type: z.string().nullable(),
 	label: z.string().min(1),
+	decisionAdapter: z.string().nullable(),
 });
 
 export type WorkflowModelOption = z.infer<typeof workflowModelOptionSchema>;

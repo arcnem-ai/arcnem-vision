@@ -798,6 +798,9 @@ const seed = async () => {
 		const clipModel = { id: catalog.models.clip };
 		const gpt41MiniModel = { id: catalog.models.gpt41Mini };
 		const gpt56LunaModel = { id: catalog.models.gpt56Luna };
+		const gpt6LunaDecisionsModel = {
+			id: catalog.models.gpt6LunaDecisions,
+		};
 		const semanticSegmentationModel = {
 			id: catalog.models.semanticSegmentation,
 		};
@@ -2890,6 +2893,288 @@ const seed = async () => {
 			},
 		]);
 
+		// ── Agent Graph (workflow 7: decision quality gate before OCR) ──
+
+		const [imageQualityGateGraph] = await tx
+			.insert(agentGraphs)
+			.values({
+				name: "Image Quality Gate",
+				description:
+					"Asks a decision model whether an uploaded image is sharp, then runs OCR only when the sharpness probability clears the threshold.",
+				entryNode: "quality_gate",
+				organizationId: organization.id,
+			})
+			.returning({ id: agentGraphs.id });
+		if (!imageQualityGateGraph) {
+			throw new Error("Failed to create image quality gate graph");
+		}
+
+		const imageQualityGateQuestions = [
+			{
+				name: "sharp",
+				type: "predicate",
+				instructions:
+					"The image is in focus and its text or main subject is sharp enough to read.",
+			},
+		];
+
+		const [qualityGateNode] = await tx
+			.insert(agentGraphNodes)
+			.values({
+				nodeKey: "quality_gate",
+				nodeType: "decision",
+				inputKey: "temp_url",
+				outputKey: "quality",
+				config: {
+					input_mode: "image_url",
+					questions: imageQualityGateQuestions,
+				},
+				agentGraphId: imageQualityGateGraph.id,
+				modelId: gpt6LunaDecisionsModel.id,
+			})
+			.returning({ id: agentGraphNodes.id });
+		if (!qualityGateNode) {
+			throw new Error("Failed to create quality_gate node");
+		}
+
+		const [routeQualityNode] = await tx
+			.insert(agentGraphNodes)
+			.values({
+				nodeKey: "route_quality",
+				nodeType: "condition",
+				config: {
+					source_key: "quality",
+					source_path: "sharp.probability",
+					operator: "gte",
+					value: "0.8",
+					case_sensitive: false,
+					true_target: "extract_ocr",
+					false_target: "END",
+				},
+				agentGraphId: imageQualityGateGraph.id,
+			})
+			.returning({ id: agentGraphNodes.id });
+		if (!routeQualityNode) {
+			throw new Error("Failed to create route_quality node");
+		}
+
+		const [gatedExtractOCRNode] = await tx
+			.insert(agentGraphNodes)
+			.values({
+				nodeKey: "extract_ocr",
+				nodeType: "tool",
+				config: {
+					input_mapping: {
+						model_provider: "_const:REPLICATE",
+						model_name: "_const:lucataco/deepseek-ocr",
+						model_version: `_const:${deepseekOCRVersion}`,
+						input_params: {
+							task_type: "_const:Convert to Markdown",
+						},
+					},
+					output_mapping: {
+						ocr_result_id: "ocr_result_id",
+						text: "ocr_text",
+						result: "ocr_raw_result",
+					},
+				},
+				agentGraphId: imageQualityGateGraph.id,
+			})
+			.returning({ id: agentGraphNodes.id });
+		if (!gatedExtractOCRNode) {
+			throw new Error("Failed to create image quality gate extract_ocr node");
+		}
+
+		await tx.insert(agentGraphNodeTools).values({
+			agentGraphNodeId: gatedExtractOCRNode.id,
+			toolId: createDocOCRTool.id,
+		});
+
+		await tx.insert(agentGraphEdges).values([
+			{
+				fromNode: "quality_gate",
+				toNode: "route_quality",
+				agentGraphId: imageQualityGateGraph.id,
+			},
+			{
+				fromNode: "route_quality",
+				toNode: "extract_ocr",
+				agentGraphId: imageQualityGateGraph.id,
+			},
+			{
+				fromNode: "route_quality",
+				toNode: "END",
+				agentGraphId: imageQualityGateGraph.id,
+			},
+			{
+				fromNode: "extract_ocr",
+				toNode: "END",
+				agentGraphId: imageQualityGateGraph.id,
+			},
+		]);
+
+		// ── Example Agent Graph Runs (image quality gate workflow) ──
+
+		const qualityGateRunBaseTime = new Date(runBaseTime.getTime() + 1000 * 240);
+		const qualityGateProvenance = (inputTokens: number, latencyMs: number) => ({
+			provider: "OPENAI",
+			model: "gpt-6-luna",
+			adapter: "openai_decisions",
+			input_mode: "image_url",
+			questions: imageQualityGateQuestions,
+			usage: {
+				input_tokens: inputTokens,
+				cached_input_tokens: 0,
+				cache_write_tokens: 0,
+			},
+			latency_ms: latencyMs,
+		});
+
+		const sharpPuppyOCRText =
+			"No printed text found. Photo of a black puppy sitting on weathered wooden planks.";
+		const [sharpPuppyOCRResult] = await tx
+			.insert(documentOCRResults)
+			.values({
+				documentId: sharpPuppyDoc.documentId,
+				modelId: deepseekOCRModel.id,
+				input: {
+					task_type: "Convert to Markdown",
+				},
+				text: sharpPuppyOCRText,
+				result: {
+					markdown: sharpPuppyOCRText,
+				},
+			})
+			.returning({ id: documentOCRResults.id });
+		if (!sharpPuppyOCRResult) {
+			throw new Error("Failed to create image quality gate OCR result");
+		}
+
+		// Run 1: sharp-puppy → sharp enough, continues to OCR (completed)
+		const passedGateQuality = {
+			sharp: { type: "predicate", probability: 0.94 },
+		};
+		const passedGateProvenance = qualityGateProvenance(1184, 412);
+		const passedGateStarted = new Date(qualityGateRunBaseTime.getTime());
+
+		const [passedGateRun] = await tx
+			.insert(agentGraphRuns)
+			.values({
+				agentGraphId: imageQualityGateGraph.id,
+				status: "completed",
+				initialState: {
+					temp_url: `https://s3.example.com/${sharpPuppyDoc.objectKey}`,
+					document_id: sharpPuppyDoc.documentId,
+				},
+				finalState: {
+					temp_url: `https://s3.example.com/${sharpPuppyDoc.objectKey}`,
+					document_id: sharpPuppyDoc.documentId,
+					quality: passedGateQuality,
+					"__decision:quality_gate": passedGateProvenance,
+					"__condition_next:route_quality": "extract_ocr",
+					ocr_result_id: sharpPuppyOCRResult.id,
+					ocr_text: sharpPuppyOCRText,
+				},
+				startedAt: passedGateStarted,
+				finishedAt: new Date(passedGateStarted.getTime() + 1000 * 5),
+			})
+			.returning({ id: agentGraphRuns.id });
+		if (!passedGateRun) {
+			throw new Error("Failed to create passed image quality gate run");
+		}
+
+		await tx.insert(agentGraphRunSteps).values([
+			{
+				runId: passedGateRun.id,
+				nodeKey: "quality_gate",
+				stepOrder: 1,
+				stateDelta: {
+					quality: passedGateQuality,
+					"__decision:quality_gate": passedGateProvenance,
+				},
+				startedAt: new Date(passedGateStarted.getTime()),
+				finishedAt: new Date(passedGateStarted.getTime() + 500),
+			},
+			{
+				runId: passedGateRun.id,
+				nodeKey: "route_quality",
+				stepOrder: 2,
+				stateDelta: {
+					"__condition_next:route_quality": "extract_ocr",
+				},
+				startedAt: new Date(passedGateStarted.getTime() + 500),
+				finishedAt: new Date(passedGateStarted.getTime() + 600),
+			},
+			{
+				runId: passedGateRun.id,
+				nodeKey: "extract_ocr",
+				stepOrder: 3,
+				stateDelta: {
+					ocr_result_id: sharpPuppyOCRResult.id,
+					ocr_text: sharpPuppyOCRText,
+				},
+				startedAt: new Date(passedGateStarted.getTime() + 600),
+				finishedAt: new Date(passedGateStarted.getTime() + 1000 * 5),
+			},
+		]);
+
+		// Run 2: soft-focus-cat → below the threshold, stops at END (completed)
+		const stoppedGateQuality = {
+			sharp: { type: "predicate", probability: 0.31 },
+		};
+		const stoppedGateProvenance = qualityGateProvenance(1176, 388);
+		const stoppedGateStarted = new Date(
+			qualityGateRunBaseTime.getTime() + 1000 * 20,
+		);
+
+		const [stoppedGateRun] = await tx
+			.insert(agentGraphRuns)
+			.values({
+				agentGraphId: imageQualityGateGraph.id,
+				status: "completed",
+				initialState: {
+					temp_url: `https://s3.example.com/${softFocusCatDoc.objectKey}`,
+					document_id: softFocusCatDoc.documentId,
+				},
+				finalState: {
+					temp_url: `https://s3.example.com/${softFocusCatDoc.objectKey}`,
+					document_id: softFocusCatDoc.documentId,
+					quality: stoppedGateQuality,
+					"__decision:quality_gate": stoppedGateProvenance,
+					"__condition_next:route_quality": "END",
+				},
+				startedAt: stoppedGateStarted,
+				finishedAt: new Date(stoppedGateStarted.getTime() + 600),
+			})
+			.returning({ id: agentGraphRuns.id });
+		if (!stoppedGateRun) {
+			throw new Error("Failed to create stopped image quality gate run");
+		}
+
+		await tx.insert(agentGraphRunSteps).values([
+			{
+				runId: stoppedGateRun.id,
+				nodeKey: "quality_gate",
+				stepOrder: 1,
+				stateDelta: {
+					quality: stoppedGateQuality,
+					"__decision:quality_gate": stoppedGateProvenance,
+				},
+				startedAt: new Date(stoppedGateStarted.getTime()),
+				finishedAt: new Date(stoppedGateStarted.getTime() + 500),
+			},
+			{
+				runId: stoppedGateRun.id,
+				nodeKey: "route_quality",
+				stepOrder: 2,
+				stateDelta: {
+					"__condition_next:route_quality": "END",
+				},
+				startedAt: new Date(stoppedGateStarted.getTime() + 500),
+				finishedAt: new Date(stoppedGateStarted.getTime() + 600),
+			},
+		]);
+
 		// Seed a mix of organization-only and organization-owned public templates.
 		// Public templates remain owned by Seed Organization so the data matches
 		// the intended sharing model in the dashboard.
@@ -2919,6 +3204,11 @@ const seed = async () => {
 			}),
 			await cloneWorkflowToTemplate(tx, {
 				workflowId: ocrSupervisorGraph.id,
+				organizationId: organization.id,
+				visibility: "public",
+			}),
+			await cloneWorkflowToTemplate(tx, {
+				workflowId: imageQualityGateGraph.id,
 				organizationId: organization.id,
 				visibility: "public",
 			}),
@@ -3067,9 +3357,11 @@ const seed = async () => {
 			ocrConditionGraph,
 			ocrSupervisorApiKey,
 			ocrSupervisorGraph,
+			imageQualityGateGraph,
 			clipModel,
 			gpt41MiniModel,
 			gpt56LunaModel,
+			gpt6LunaDecisionsModel,
 			semanticSegmentationModel,
 			langSegmentationModel,
 			deepseekOCRModel,
@@ -3115,6 +3407,16 @@ const seed = async () => {
 					id: operationsSupervisorRun.id,
 					document: "ocr-operations-review",
 					verdict: "OPERATIONS",
+				},
+				passedQualityGateRun: {
+					id: passedGateRun.id,
+					document: "sharp-puppy",
+					verdict: "SHARP",
+				},
+				stoppedQualityGateRun: {
+					id: stoppedGateRun.id,
+					document: "soft-focus-cat",
+					verdict: "NOT_SHARP",
 				},
 			},
 		};
@@ -3191,6 +3493,9 @@ const seed = async () => {
 	console.log(
 		`Agent Graph (workflow 6, OCR supervisor): ${result.ocrSupervisorGraph.id}`,
 	);
+	console.log(
+		`Agent Graph (workflow 7, image quality gate): ${result.imageQualityGateGraph.id}`,
+	);
 	console.log("\nSeeded workflow templates:");
 	for (const workflowTemplate of result.workflowTemplates) {
 		console.log(
@@ -3200,6 +3505,9 @@ const seed = async () => {
 	console.log(`CLIP Model: ${result.clipModel.id}`);
 	console.log(`GPT-4.1 Mini Model: ${result.gpt41MiniModel.id}`);
 	console.log(`GPT-5.6 Luna Model: ${result.gpt56LunaModel.id}`);
+	console.log(
+		`GPT-6 Luna Decisions Model: ${result.gpt6LunaDecisionsModel.id}`,
+	);
 	console.log(
 		`Semantic segmentation model: ${result.semanticSegmentationModel.id}`,
 	);

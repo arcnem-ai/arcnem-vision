@@ -145,6 +145,28 @@ func TestFinalizeRunQueuesWebhookDeliveriesPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("a queued run is finalized like a running run", func(t *testing.T) {
+		for _, outcome := range []RunOutcome{CompletedRun(map[string]any{"summary": "ok"}), FailedRun(errors.New("load failed"))} {
+			run := newRun(newTestRunID(t, tx), key)
+			mustExec("UPDATE agent_graph_runs SET status = 'queued' WHERE id = ?", run)
+			published = nil
+
+			result, err := FinalizeRun(tx, run, "org", outcome)
+			if err != nil || !result.Transitioned || len(result.Deliveries) != 1 {
+				t.Fatalf("FinalizeRun(%s) = %#v, %v", outcome.Status, result, err)
+			}
+			rows := deliveries(run)
+			if status(run) != outcome.Status || len(rows) != 1 || rows[0]["event_type"] != "workflow."+outcome.Status {
+				t.Fatalf("queued run: status %s deliveries %#v", status(run), rows)
+			}
+			if len(published) != 1 || published[0] != run {
+				t.Fatalf("expected one finished event, got %#v", published)
+			}
+			// A later subtest rejects failed deliveries with a table constraint.
+			mustExec("DELETE FROM webhook_deliveries WHERE run_id = ?", run)
+		}
+	})
+
 	t.Run("a terminal run keeps its first outcome and publishes nothing", func(t *testing.T) {
 		run := newRun(newTestRunID(t, tx), key)
 		mustExec("UPDATE agent_graph_runs SET status = 'failed', error = 'first' WHERE id = ?", run)

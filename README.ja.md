@@ -35,7 +35,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 - **取り込み経路は2つ**: ワークフローAPIキー経由の自動処理と、ダッシュボードからの単発アップロードに対応
 - **ワークフローはデータとして管理**: グラフはデータベースに保存され、作成・編集・テンプレート化・複製・割り当てを再デプロイなしで行える
 - **解析方法を組み合わせられる**: OCR、説明文生成、画像埋め込み、説明文埋め込み、プロンプト駆動セグメンテーション、セマンティックセグメンテーション、類似検索、根拠付きコレクションチャット
-- **オーケストレーションを混在できる**: LLMワーカー、MCPツールノード、supervisor、conditionを同じグラフに混ぜて構成できる
+- **オーケストレーションを混在できる**: LLMワーカー、MCPツールノード、supervisor、decision、conditionを同じグラフに混ぜて構成できる
 - **実行履歴を細かく追える**: `agent_graph_runs` と `agent_graph_run_steps` に初期状態、最終状態、各ステップの差分、所要時間、エラーを保存
 - **運用の中心はダッシュボード**: プロジェクト、ワークフローキー、サービスキー、ワークフロー、アップロード、検索、チャット、実行状況を1つの画面で扱える
 
@@ -44,7 +44,8 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 - **workerノード**: モデル、プロンプト、入力モード、利用ツールを選べる
 - **toolノード**: 1つのMCPツールを入出力マッピング付きで呼び出せる
 - **supervisorノード**: 担当ワーカー、反復回数の上限、終了先を設定できる
-- **conditionノード**: `contains` / `equals` で状態を判定し、分岐先を明示できる
+- **decisionノード**: 1つの状態値について型付きの質問（predicate / choice / score）を投げ、確率付きの回答を構造化された状態として受け取れる。詳しくは[decisionノードガイド](server/packages/site/src/content/docs/ja/guides/decision-nodes.md)を参照
+- **conditionノード**: `contains` / `equals` で状態を判定するか、`gt` / `gte` / `lt` / `lte` で数値を比較して分岐先を明示できる。`source_path` を使うと `sharp.probability` のように構造化された値の中のフィールドを読める
 - **state reducer**: キーごとに追記するか上書きするかを制御できる
 - **テンプレートライブラリ**: 再利用可能な版付きワークフローを保存し、ダッシュボードから編集可能なコピーを起動できる
 - **AIによるワークフロー下書き生成**: やりたい処理を自然文で書くと、ライブのモデル/ツールカタログを使った未保存のグラフ下書きから始められる
@@ -59,6 +60,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 - **`Semantic Document Segmentation Showcase`**: セマンティックセグメンテーションを直接実行し、その結果を説明する
 - **`OCR Keyword Condition Router`**: OCR抽出後、キーワードで決定論的に分岐して要約を保存する
 - **`OCR Review Supervisor`**: 信頼度付きOCRを取り、専門ワーカーに振り分けてレビュー結果を保存する
+- **`Image Quality Gate`**: decisionモデルに画像がシャープかどうかを尋ね、確率が `0.8` 以上のときだけOCRを実行する
 
 これらを支えるMCP層では、説明文生成、画像埋め込み、OCR、セグメンテーション、説明文埋め込み、類似検索、範囲を絞った検索・一覧取得、文脈付きドキュメント取得を提供しています。
 
@@ -68,7 +70,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 | --- | --- | --- |
 | **API** | Bun, Hono, better-auth, Inngest, Pino | 署名付きアップロード、認証、実行トリガー、リアルタイム通知 |
 | **ダッシュボード** | React 19, TanStack Router, Tailwind, shadcn/ui | プロジェクト/ワークフローキー/サービスキー管理、ワークフロー編集、AI下書き生成、ドキュメント閲覧、検索、チャット、実行確認 |
-| **エージェント** | Go, Gin, LangGraph, LangChain, inngestgo | DBからグラフを読み込み、worker/tool/supervisor/conditionを実行 |
+| **エージェント** | Go, Gin, LangGraph, LangChain, inngestgo | DBからグラフを読み込み、worker/tool/supervisor/decision/conditionを実行 |
 | **MCP** | Go, MCP go-sdk, replicate-go, GORM | OCR、説明文生成、埋め込み、セグメンテーション、取得系ツール |
 | **ストレージ** | Postgres 18 + pgvector, S3互換ストレージ, Redis | ドキュメント、派生データ、ベクター検索、セッション、リアルタイム配信 |
 
@@ -150,6 +152,8 @@ cp models/mcp/.env.example          models/mcp/.env
 - **同じOpenAIキー** → 意味検索（MCP、サービスAPI、コレクションチャット）用に `models/mcp/.env` の `OPENAI_API_KEY`
 - **[Replicate APIトークン](https://replicate.com/account/api-tokens)** → `models/mcp/.env` の `REPLICATE_API_TOKEN`
 
+`models/agents/.env` では `AGENTS_ORG_CONCURRENCY_LIMIT`（サンプルの値は `4`）も設定します。1つの組織が同時に実行できるグラフ実行の数です。上限を超えた実行はキューで待ち、空きができると開始します。破棄されることはありません。この設定がないとエージェントは起動しません。
+
 それ以外はローカル開発向けに初期設定済みです。Postgres、Redis、MinIO は `docker-compose.yaml` 側で起動します。
 
 ### 2. スタックを起動
@@ -209,7 +213,7 @@ curl -X POST http://localhost:3000/api/uploads/ack \
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/arcnem-vision)
 
-Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、OpenAIとReplicateのキーを用意してください。最初のデプロイでオーナーのアカウント、組織、スターターワークフローが作成されます。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
+Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、OpenAIとReplicateのキーを用意してください。最初のデプロイで `BOOTSTRAP_OWNER_EMAIL` と `BOOTSTRAP_ORGANIZATION_NAME` からオーナーのアカウント、組織、スターターワークフローが作成されます。以降のデプロイではこの手順はスキップされ、これらの設定は不要です。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
 
 ## 必要条件
 

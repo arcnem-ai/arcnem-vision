@@ -16,6 +16,10 @@ func StartServer() error {
 	if err := env.LoadEnv(); err != nil {
 		return fmt.Errorf("load env: %w", err)
 	}
+	orgConcurrencyLimit, err := jobs.ReadOrgConcurrencyLimit()
+	if err != nil {
+		return err
+	}
 
 	router := gin.Default()
 
@@ -44,7 +48,9 @@ func StartServer() error {
 		return err
 	}
 
-	jobs.RegisterJobs(inngestClient, dbClient, s3Client, mcpClient)
+	if err := jobs.RegisterJobs(inngestClient, dbClient, s3Client, mcpClient, orgConcurrencyLimit); err != nil {
+		return err
+	}
 
 	inngestHandler, err := clients.NewInngestHandler(inngestClient)
 	if err != nil {

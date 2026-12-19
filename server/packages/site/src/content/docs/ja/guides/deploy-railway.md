@@ -32,8 +32,8 @@ Cloudflare R2の場合、エンドポイントは `https://<account-id>.r2.cloud
 
 | 変数 | サービス | 値 |
 | --- | --- | --- |
-| `BOOTSTRAP_OWNER_EMAIL` | `vision-api` | 自分のメールアドレス。このアカウントが最初のオーナーになります。 |
-| `BOOTSTRAP_ORGANIZATION_NAME` | `vision-api` | 組織の名前。 |
+| `BOOTSTRAP_OWNER_EMAIL` | `vision-api` | 自分のメールアドレス。このアカウントが最初のオーナーになります。最初のデプロイでのみ必要です。 |
+| `BOOTSTRAP_ORGANIZATION_NAME` | `vision-api` | 組織の名前。最初のデプロイでのみ必要です。 |
 | `AUTH_EMAIL_DELIVERY` | `vision-api` | デプロイログでサインインコードを確認するなら `log`、メールで送るなら `resend`（`RESEND_API_KEY` と `TRANSACTIONAL_EMAIL_ADDRESS` も設定）。 |
 | `S3_ENDPOINT`、`S3_REGION`、`S3_BUCKET`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY`、`S3_PUBLIC_BASE_URL` | `vision-api` | バケットの設定。ほかのサービスも同じ値を使います。 |
 | `S3_USE_PATH_STYLE` | `vision-api` | R2や多くのS3互換ストレージでは `true`。 |
@@ -42,7 +42,7 @@ Cloudflare R2の場合、エンドポイントは `https://<account-id>.r2.cloud
 
 認証シークレット、データベースのパスワード、Webhookの暗号化キー、Inngestのキーなどのシークレットは自動で生成されます。
 
-デプロイが終わると、APIがオーナーのアカウント、組織、**Default Project**、スターターワークフロー **Describe and index images** を作成しています。再デプロイでも同じ手順が実行され、既にあるものはスキップされます。
+デプロイが終わると、APIがオーナーのアカウント、組織、**Default Project**、スターターワークフロー **Describe and index images** を作成しています。再デプロイではモデルとツールのカタログを最新に保ち、オーナーが既にいるためオーナーの手順はスキップします。最初のデプロイの後は、2つの `BOOTSTRAP_` 変数を削除しても構いません。後から `BOOTSTRAP_OWNER_EMAIL` を変えても2人目のオーナーは作成されず、無視されたことがデプロイログに出力されます。ほかの人はダッシュボードから招待してください。
 
 ## ダッシュボードからのアップロードを許可する
 
@@ -78,4 +78,5 @@ Cloudflare R2の場合、エンドポイントは `https://<account-id>.r2.cloud
 
 - アプリケーションのサービスはArcnem Visionのリポジトリからビルドされます。バージョンの固定や更新は、Railwayの通常のソース設定に従います。
 - pgvector、Redis、InngestのデータはRailwayのボリュームにあります。`pgvector` は他の本番データベースと同じようにバックアップしてください。
+- `vision-agents` には `AGENTS_ORG_CONCURRENCY_LIMIT` が必要です。1つの組織が同時に実行できるグラフ実行の数です（テンプレートでは `4`）。上限を超えた実行はキューで待ちます。この設定がないとエージェントは起動せず、変更はエージェントの再起動後に反映されます。
 - デプロイするサービスでは `INNGEST_DEV` を設定しないでください。Go SDKは `0` を含むどんな値でも開発モードとして扱うため、エージェントは `0` や `false` が設定されていると起動しません。
