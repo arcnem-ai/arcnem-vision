@@ -106,10 +106,16 @@ func TestRegisterJobsSharesOrgConcurrency(t *testing.T) {
 	for _, item := range functions {
 		function, _ := item.(map[string]any)
 		id, _ := function["id"].(string)
-		for _, suffix := range []string{"seed-initial", "process-document-upload", "workflow-execute"} {
+		for _, suffix := range []string{"process-document-upload", "workflow-execute"} {
 			if strings.HasSuffix(id, suffix) {
 				concurrency[suffix] = function["concurrency"]
 			}
+		}
+	}
+
+	for _, id := range []string{"process-document-upload", "workflow-execute"} {
+		if _, ok := concurrency[id]; !ok {
+			t.Fatalf("%s was not registered", id)
 		}
 	}
 
@@ -142,9 +148,6 @@ func TestRegisterJobsSharesOrgConcurrency(t *testing.T) {
 	}
 	if len(registeredLimits.Step) != 1 || registeredLimits.Step[0].Limit != 3 || registeredLimits.Step[0].Key != `"org:" + event.data.organization_id` {
 		t.Fatalf("unexpected step limit: %s", upload)
-	}
-	if seed, ok := concurrency["seed-initial"]; !ok || seed != nil {
-		t.Fatalf("seed-initial must have no concurrency, got %#v (registered: %v)", seed, ok)
 	}
 }
 

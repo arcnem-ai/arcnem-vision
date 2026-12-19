@@ -11,7 +11,7 @@ Graph runs are limited per organization, so one busy organization cannot use eve
 - Set `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. The agents refuse to start without it. Deploy the previous release first.
 - The previous release adds `organization_id` to upload events and lets the agents start `queued` runs. An upload event sent before it has no `organization_id` and fails without retry; run that document again from the dashboard document page.
 - A Railway deployment from the published template needs `AGENTS_ORG_CONCURRENCY_LIMIT` on `vision-agents`.
-- No migration. The catalog gains an `OPENAI` / `gpt-6-luna` model of type `decision` with `config.decision_adapter` set to `openai_decisions`; the local seed, `bun run bootstrap` and the Live `seed/initial` event add it. The local seed and the Live `seed/initial` event also add the **Image Quality Gate** workflow and its public template.
+- No migration. The catalog gains an `OPENAI` / `gpt-6-luna` model of type `decision` with `config.decision_adapter` set to `openai_decisions`; the local seed and `bun run bootstrap` add it. The local seed also adds the **Image Quality Gate** workflow and its public template.
 - Decision nodes use the agents service's existing `OPENAI_API_KEY`.
 
 ### Added
