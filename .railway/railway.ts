@@ -69,7 +69,8 @@ export default defineRailway(() => {
 			builder: "DOCKERFILE",
 			dockerfilePath: "/server/packages/api/Dockerfile",
 		},
-		// Waits for the database, migrates, then bootstraps (idempotent).
+		// Waits for the database, migrates, then bootstraps (idempotent; the
+		// BOOTSTRAP_ settings are needed only until the first owner exists).
 		preDeploy: "bun run --cwd /app/packages/api deploy:prepare",
 		healthcheck: "/health",
 		env: {

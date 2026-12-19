@@ -5,21 +5,68 @@ import { createUniqueSlug, type WorkflowDraft } from "@arcnem-vision/shared";
 import { eq, sql } from "drizzle-orm";
 import { createWorkflow } from "@/lib/workflow-operations";
 
-// Prepares a fresh deployment: the model and tool catalog, the first owner with
-// an organization and project, and one starter workflow. Every step skips what
-// already exists, so it is safe to run on each deploy.
+// Prepares a deployment: the model and tool catalog on every run, and, while the
+// database has no owner, the first owner with an organization, project and one
+// starter workflow. Once any owner exists the owner step is skipped, so the
+// settings are needed only for the first deploy and changing them never creates
+// a second owner.
 
-export type BootstrapInput = {
+export type BootstrapSettings = {
+	ownerEmail?: string | null;
+	organizationName?: string | null;
+};
+
+type BootstrapInput = {
 	ownerEmail: string;
 	organizationName: string;
 };
 
-export type BootstrapResult = {
-	ownerCreated: boolean;
-	organizationCreated: boolean;
-	organizationId: string;
-	starterWorkflowId: string | null;
-};
+export type BootstrapResult =
+	| {
+			owner: "created";
+			ownerCreated: boolean;
+			organizationCreated: boolean;
+			organizationId: string;
+			starterWorkflowId: string | null;
+	  }
+	| {
+			// An owner already existed, so nothing but the catalog was touched.
+			owner: "skipped";
+			// The configured email when it names none of the existing owners.
+			ignoredOwnerEmail: string | null;
+	  };
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizedEmail(value: string | null | undefined) {
+	const email = value?.trim().toLowerCase();
+	return email ? email : null;
+}
+
+// The settings the first owner needs. Missing or invalid settings fail with a
+// message that says they are needed only while the database has no owner.
+export function requireFirstOwnerSettings(
+	settings: BootstrapSettings,
+): BootstrapInput {
+	const ownerEmail = normalizedEmail(settings.ownerEmail);
+	const organizationName = settings.organizationName?.trim();
+	const missing = [
+		ownerEmail ? null : "BOOTSTRAP_OWNER_EMAIL",
+		organizationName ? null : "BOOTSTRAP_ORGANIZATION_NAME",
+	].filter((name): name is string => name !== null);
+	if (missing.length > 0) {
+		throw new Error(
+			`${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} required: the database has no owner yet, and the first deploy creates one from these settings.`,
+		);
+	}
+	if (!EMAIL_PATTERN.test(ownerEmail as string)) {
+		throw new Error("BOOTSTRAP_OWNER_EMAIL must be an email address");
+	}
+	return {
+		ownerEmail: ownerEmail as string,
+		organizationName: organizationName as string,
+	};
+}
 
 function starterWorkflow(
 	catalog: Awaited<ReturnType<typeof ensureCatalog>>,
@@ -99,7 +146,7 @@ function starterWorkflow(
 // Finds or creates the owner, then gives them an organization with a default
 // project unless they already belong to one.
 async function ensureOwner(db: PGDB, input: BootstrapInput) {
-	const email = input.ownerEmail.trim().toLowerCase();
+	const email = input.ownerEmail;
 	return db.transaction(async (tx) => {
 		let ownerCreated = false;
 		let user = await tx.query.users.findFirst({
@@ -169,7 +216,7 @@ async function ensureOwner(db: PGDB, input: BootstrapInput) {
 
 export async function bootstrapInstallation(
 	db: PGDB,
-	input: BootstrapInput,
+	settings: BootstrapSettings,
 ): Promise<BootstrapResult> {
 	// Overlapping deploys may run this at the same time. The lock makes the
 	// second run wait and then find everything the first one created. The
@@ -179,17 +226,40 @@ export async function bootstrapInstallation(
 		await tx.execute(
 			sql`select pg_advisory_xact_lock(hashtextextended('arcnem-vision:bootstrap', 0))`,
 		);
-		return bootstrapSerialized(tx as unknown as PGDB, input);
+		return bootstrapSerialized(tx as unknown as PGDB, settings);
 	});
+}
+
+// The emails of every organization owner, empty while the database has none.
+async function existingOwnerEmails(db: PGDB) {
+	const rows = await db
+		.select({ email: schema.users.email })
+		.from(schema.members)
+		.innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
+		.where(eq(schema.members.role, "owner"));
+	return rows.map((row) => row.email.toLowerCase());
 }
 
 async function bootstrapSerialized(
 	db: PGDB,
-	input: BootstrapInput,
+	settings: BootstrapSettings,
 ): Promise<BootstrapResult> {
 	const catalog = await ensureCatalog(db);
+
+	const ownerEmails = await existingOwnerEmails(db);
+	if (ownerEmails.length > 0) {
+		const configured = normalizedEmail(settings.ownerEmail);
+		return {
+			owner: "skipped",
+			ignoredOwnerEmail:
+				configured && !ownerEmails.includes(configured) ? configured : null,
+		};
+	}
+
+	const input = requireFirstOwnerSettings(settings);
 	const owner = await ensureOwner(db, input);
 	const result = {
+		owner: "created" as const,
 		ownerCreated: owner.ownerCreated,
 		organizationCreated: owner.organizationCreated,
 		organizationId: owner.organizationId,

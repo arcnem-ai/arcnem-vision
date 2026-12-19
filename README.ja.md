@@ -211,7 +211,7 @@ curl -X POST http://localhost:3000/api/uploads/ack \
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/arcnem-vision)
 
-Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、OpenAIとReplicateのキーを用意してください。最初のデプロイでオーナーのアカウント、組織、スターターワークフローが作成されます。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
+Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、OpenAIとReplicateのキーを用意してください。最初のデプロイで `BOOTSTRAP_OWNER_EMAIL` と `BOOTSTRAP_ORGANIZATION_NAME` からオーナーのアカウント、組織、スターターワークフローが作成されます。以降のデプロイではこの手順はスキップされ、これらの設定は不要です。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
 
 ## 必要条件
 

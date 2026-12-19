@@ -25,11 +25,11 @@ Tilt runs `db:generate` and `db:migrate` automatically on startup. Seed and intr
 ### Production bootstrap
 
 ```bash
-cd server/packages/api && bun run bootstrap    # Prepare a fresh deployment
+cd server/packages/api && bun run bootstrap    # Install the catalog; create the first owner if none exists
 cd server/packages/api && bun run deploy:prepare # Wait for the database, migrate, then bootstrap
 ```
 
-`db:seed` fills a disposable local database with demo data. A deployment runs `bootstrap` after migrations instead. It installs the model and tool catalog, creates the first owner (`BOOTSTRAP_OWNER_EMAIL`) with an organization (`BOOTSTRAP_ORGANIZATION_NAME`) and a default project, and adds a starter workflow if that organization has never had a workflow, so an archived starter stays archived. Each step skips what already exists, so it is safe to run on every deploy. The owner signs in with an email code, so sign-up can stay disabled.
+`db:seed` fills a disposable local database with demo data. A deployment runs `bootstrap` after migrations instead. It installs the model and tool catalog, and, while the database has no owner, creates the first owner (`BOOTSTRAP_OWNER_EMAIL`) with an organization (`BOOTSTRAP_ORGANIZATION_NAME`), a default project and a starter workflow. The two settings are required only for that first deploy. Once any owner exists the owner step is skipped, the settings may be unset, and a different `BOOTSTRAP_OWNER_EMAIL` is logged as ignored rather than creating a second owner. The catalog step skips what already exists, so it is safe to run on every deploy. The owner signs in with an email code, so sign-up can stay disabled.
 
 The API sends sign-in codes as `AUTH_EMAIL_DELIVERY` says: `resend` emails them (set `RESEND_API_KEY` and `TRANSACTIONAL_EMAIL_ADDRESS`), and `log` writes them to the API log. Anyone who can read the log can sign in as anyone, so use `log` only locally or when you are the only person with access to the deployment's logs.
 
