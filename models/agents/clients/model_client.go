@@ -14,6 +14,7 @@ const providerCallTimeout = 5 * time.Minute
 var apiKeySettings = map[string]string{
 	enums.ModelProviderOpenAI:    "OPENAI_API_KEY",
 	enums.ModelProviderAnthropic: "ANTHROPIC_API_KEY",
+	enums.ModelProviderTypeSafe:  "TYPESAFE_API_KEY",
 }
 
 func requireAPIKey(provider string) (string, error) {

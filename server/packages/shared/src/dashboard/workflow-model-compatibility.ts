@@ -3,6 +3,7 @@ import type { WorkflowModelOption } from "../contracts/dashboard";
 /** Decision adapters the Go runtime can run, keyed by adapter name with the provider each one serves. */
 export const DECISION_ADAPTERS: Readonly<Record<string, string>> = {
 	openai_decisions: "OPENAI",
+	typesafe_systemone: "TYPESAFE",
 };
 
 /** Providers whose chat models the Go runtime can run in worker and supervisor nodes. */
@@ -26,4 +27,9 @@ export function getCompatibleDecisionModels(
 		if (!Object.hasOwn(DECISION_ADAPTERS, adapter)) return false;
 		return DECISION_ADAPTERS[adapter] === model.provider.trim().toUpperCase();
 	});
+}
+
+/** Whether a decision model is one of TypeSafe's Jev models, which need extra guidance. */
+export function isJevDecisionModel(model: WorkflowModelOption) {
+	return model.decisionAdapter?.trim() === "typesafe_systemone";
 }

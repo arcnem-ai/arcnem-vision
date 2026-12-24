@@ -93,7 +93,7 @@ type Decider interface {
 }
 ```
 
-どのアダプターを使うかはモデルレコードの `config.decision_adapter` で決まり、フォールバックはありません。最初のアダプター `openai_decisions` は、`gpt-6-luna` で OpenAI の `POST /v1/decisions` を呼びます。どのアダプターの結果も、state に入る前に同じ検証を通ります。worker と supervisor には OpenAI または Anthropic のチャットモデルが必要で、decision ノードにはプロバイダーに対応した既知のアダプターを持つモデルが必要です。質問の種類、ルーティング、アダプターの追加方法は [decision ノード](/ja/guides/decision-nodes/) を参照してください。
+どのアダプターを使うかはモデルレコードの `config.decision_adapter` で決まり、フォールバックはありません。`openai_decisions` は `gpt-6-luna` で OpenAI の `POST /v1/decisions` を、`typesafe_systemone` は `jev-1.16.0` で TypeSafe の `POST /v1/systemone` を呼びます。どのアダプターの結果も、state に入る前に同じ検証を通ります。worker と supervisor には OpenAI または Anthropic のチャットモデルが必要で、decision ノードにはプロバイダーに対応した既知のアダプターを持つモデルが必要です。質問の種類、ルーティング、アダプターの追加方法は [decision ノード](/ja/guides/decision-nodes/) を参照してください。
 
 状態 reducer もグラフ定義に含められるため、実行中に各 state key を追記するのか上書きするのかも制御できます。
 

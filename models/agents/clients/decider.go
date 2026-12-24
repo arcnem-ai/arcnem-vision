@@ -23,8 +23,12 @@ const (
 	DecisionQuestionScore     = "score"
 )
 
-// DecisionAdapterOpenAI selects the OpenAI Decisions API adapter.
-const DecisionAdapterOpenAI = "openai_decisions"
+const (
+	// DecisionAdapterOpenAI selects the OpenAI Decisions API adapter.
+	DecisionAdapterOpenAI = "openai_decisions"
+	// DecisionAdapterTypeSafe selects the TypeSafe System One adapter (Jev).
+	DecisionAdapterTypeSafe = "typesafe_systemone"
+)
 
 type DecisionRequest struct {
 	// Instructions is optional shared context for every question.
@@ -73,12 +77,16 @@ type DecisionUsage struct {
 }
 
 type DecisionResult struct {
+	// Model is the version that the provider says answered. It can differ from
+	// the requested name, and is empty when the provider does not say.
+	Model   string
 	Answers []DecisionAnswer
 	Usage   DecisionUsage
 }
 
 var decisionAdapterProviders = map[string]string{
-	DecisionAdapterOpenAI: enums.ModelProviderOpenAI,
+	DecisionAdapterOpenAI:   enums.ModelProviderOpenAI,
+	DecisionAdapterTypeSafe: enums.ModelProviderTypeSafe,
 }
 
 // DecisionAdapter returns the adapter named by a model record's
@@ -113,13 +121,21 @@ func DecisionAdapter(provider string, modelConfigJSON string) (string, error) {
 
 // NewDecider builds the adapter named by the model record.
 func NewDecider(provider string, modelName string, modelConfigJSON string) (Decider, error) {
+	return NewDeciderAt(provider, modelName, modelConfigJSON, "")
+}
+
+// NewDeciderAt sends requests to baseURL instead of the provider's public API,
+// so tests can use a fake server. An empty baseURL means the public API.
+func NewDeciderAt(provider string, modelName string, modelConfigJSON string, baseURL string) (Decider, error) {
 	adapter, err := DecisionAdapter(provider, modelConfigJSON)
 	if err != nil {
 		return nil, err
 	}
 	switch adapter {
 	case DecisionAdapterOpenAI:
-		return NewOpenAIDecider(modelName)
+		return newOpenAIDecider(modelName, baseURL)
+	case DecisionAdapterTypeSafe:
+		return newTypeSafeDecider(modelName, baseURL)
 	default:
 		return nil, fmt.Errorf("unknown decision adapter %q", adapter)
 	}

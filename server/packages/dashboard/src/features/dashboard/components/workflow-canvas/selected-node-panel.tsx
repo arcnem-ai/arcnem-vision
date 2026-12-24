@@ -1,6 +1,7 @@
 import {
 	getCompatibleDecisionModels,
 	getCompatibleWorkerModels,
+	isJevDecisionModel,
 } from "@arcnem-vision/shared";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
 	DecisionQuestionsEditor,
 	readDecisionQuestions,
 } from "./decision-questions-editor";
+import { JevGuidance } from "./jev-guidance";
 import type { EditorNode } from "./shared";
 
 function isRecord(value: unknown): value is WorkflowNodeConfig {
@@ -89,6 +91,13 @@ export function SelectedNodePanel({
 				: getCompatibleWorkerModels(modelCatalog),
 		[isDecisionNode, modelCatalog],
 	);
+	const selectedModel = selectableModels.find(
+		(model) => model.id === selectedNode.modelId,
+	);
+	const inputMode =
+		typeof config.input_mode === "string" && config.input_mode
+			? config.input_mode
+			: "image_url";
 
 	const updateConfig = (patch: WorkflowNodeConfig) => {
 		onChangeSelectedNode({
@@ -308,6 +317,11 @@ export function SelectedNodePanel({
 							No decision models are in the catalog yet.
 						</p>
 					) : null}
+					{isDecisionNode &&
+					selectedModel &&
+					isJevDecisionModel(selectedModel) ? (
+						<JevGuidance readsImage={inputMode === "image_url"} />
+					) : null}
 				</div>
 			) : null}
 
@@ -321,11 +335,7 @@ export function SelectedNodePanel({
 							Input mode
 						</p>
 						<Select
-							value={
-								typeof config.input_mode === "string" && config.input_mode
-									? config.input_mode
-									: "image_url"
-							}
+							value={inputMode}
 							onValueChange={(value) => updateConfig({ input_mode: value })}
 						>
 							<SelectTrigger className="w-full min-w-0">

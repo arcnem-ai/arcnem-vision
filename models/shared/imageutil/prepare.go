@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -34,11 +35,14 @@ type PrepareOptions struct {
 	// PassthroughMaxDimension resizes an image with a longer side even when it
 	// is under MaxBytes. Zero keeps every image under MaxBytes unchanged.
 	PassthroughMaxDimension int
-	MaxDownloadBytes        int
-	MinDimension            int
-	ScaleStep               float64
-	JPEGQualities           []int
-	HTTPClient              *http.Client
+	// Reencode writes a new JPEG even when the image is within the limits, for a
+	// service that does not accept its format or ignores its EXIF orientation.
+	Reencode         bool
+	MaxDownloadBytes int
+	MinDimension     int
+	ScaleStep        float64
+	JPEGQualities    []int
+	HTTPClient       *http.Client
 }
 
 type PreparedImage struct {
@@ -99,7 +103,7 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 	originalWidth, originalHeight := decodeDimensions(data)
 
 	oversized := opts.PassthroughMaxDimension > 0 && max(originalWidth, originalHeight) > opts.PassthroughMaxDimension
-	if len(data) <= opts.MaxBytes && !oversized {
+	if len(data) <= opts.MaxBytes && !oversized && !opts.Reencode {
 		return &PreparedImage{
 			Data:                cloneBytes(data),
 			MIMEType:            mimeType,
@@ -117,15 +121,19 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf(
-			"image exceeds the limits (max_bytes=%d, got %d bytes) and decode failed: %w",
+			"image must be re-encoded (max_bytes=%d, got %d bytes) and decode failed: %w",
 			opts.MaxBytes,
 			len(data),
 			err,
 		)
 	}
 
+	// The new JPEG has no EXIF, so the pixels themselves must be upright. All
+	// sizes below are upright ones; the pixels are turned after they are scaled,
+	// because a full-size RGBA copy of a phone photo takes hundreds of megabytes.
+	orientation := JPEGOrientation(data)
 	bounds := img.Bounds()
-	srcW, srcH := bounds.Dx(), bounds.Dy()
+	srcW, srcH := uprightSize(bounds.Dx(), bounds.Dy(), orientation)
 	if srcW == 0 || srcH == 0 {
 		return nil, fmt.Errorf("image has invalid dimensions %dx%d", srcW, srcH)
 	}
@@ -137,7 +145,9 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 
 	currentW, currentH := targetW, targetH
 	for pass := 0; pass < maxScalePasses; pass++ {
-		resized := resizeNearest(img, currentW, currentH)
+		// Swapping the sides is its own inverse, so this gives the stored size.
+		storedW, storedH := uprightSize(currentW, currentH, orientation)
+		resized := orientUpright(resizeOntoWhite(img, storedW, storedH), orientation)
 		for _, quality := range opts.JPEGQualities {
 			encoded, err := encodeJPEG(resized, quality)
 			if err != nil {
@@ -303,7 +313,9 @@ func scaleToMaxDimension(width int, height int, maxDimension int) (int, int) {
 	return scaledW, maxDimension
 }
 
-func resizeNearest(src image.Image, width int, height int) image.Image {
+// resizeOntoWhite scales with nearest neighbor and paints transparent pixels
+// onto white. JPEG has no transparency and would show them black.
+func resizeOntoWhite(src image.Image, width int, height int) *image.RGBA {
 	if width <= 0 {
 		width = 1
 	}
@@ -329,7 +341,14 @@ func resizeNearest(src image.Image, width int, height int) image.Image {
 			if srcX >= srcBounds.Max.X {
 				srcX = srcBounds.Max.X - 1
 			}
-			dst.Set(x, y, src.At(srcX, srcY))
+			r, g, b, a := src.At(srcX, srcY).RGBA()
+			white := 0xFFFF - a // the colors are already multiplied by alpha
+			dst.SetRGBA(x, y, color.RGBA{
+				R: uint8((r + white) >> 8),
+				G: uint8((g + white) >> 8),
+				B: uint8((b + white) >> 8),
+				A: 0xFF,
+			})
 		}
 	}
 	return dst

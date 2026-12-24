@@ -91,7 +91,7 @@ description: プロジェクト、ワークフローキー、サービスキー�
 
 キャンバスのサイドバーで **+ Decision node** をクリックすると `decision` ノードを配置できます。インスペクターでは次の順に設定します。
 
-1. モデルを選びます。一覧には decision モデル、つまり `config.decision_adapter` にプロバイダー対応の既知アダプターを持つモデル（例: `openai_decisions` の `gpt-6-luna`）だけが表示されます。
+1. モデルを選びます。一覧には decision モデル、つまり `config.decision_adapter` にプロバイダー対応の既知アダプターを持つモデル（例: `openai_decisions` の `gpt-6-luna`、`typesafe_systemone` の `jev-1.16.0`）だけが表示されます。Jev のモデルを選ぶと、既知の弱点と、画像の判定が実験的であることが一覧の下に表示されます。
 2. 判定したい state 値を `inputKey` に指定し、入力モードを `image_url`、`text`、`json` から選びます。
 3. 回答の書き込み先を `outputKey` に指定します。
 4. 質問エディターで質問を追加します。各質問には名前、種類（`predicate`、`choice`、`score`）、指示文があります。choice は重複のない値が2〜255個、score は重複のないレベルが2〜10個必要で、レベルは低い順に並べます。

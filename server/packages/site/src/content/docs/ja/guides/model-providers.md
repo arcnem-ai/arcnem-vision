@@ -1,18 +1,18 @@
 ---
 title: モデルプロバイダー
-description: OpenAI、Anthropic、Replicateがそれぞれ担当する機能、モデルを選ぶ設定、Anthropicだけで動かす方法。
+description: OpenAI、Anthropic、TypeSafe、Replicateがそれぞれ担当する機能、モデルを選ぶ設定、Anthropicだけで動かす方法。
 ---
 
-worker ノード、supervisor ノード、ドキュメントチャット、ワークフローの下書き生成は、OpenAI、またはAnthropic API経由のClaudeで動きます。そのほかのモデル機能は、それぞれ1つのプロバイダーに依存します。
+worker ノード、supervisor ノード、ドキュメントチャット、ワークフローの下書き生成は、OpenAI、またはAnthropic API経由のClaudeで動きます。decision ノードは、OpenAI、またはTypeSafe AIのJevで動きます。そのほかのモデル機能は、それぞれ1つのプロバイダーに依存します。
 
-| 機能 | OpenAI | Anthropic | Replicate |
-|---|---|---|---|
-| worker と supervisor ノード | 可 | 可 | 不可 |
-| ドキュメントチャットと下書き生成 | 可 | 可 | 不可 |
-| decision ノード | 可 | 不可 | 不可 |
-| ドキュメントの意味検索（テキスト埋め込み） | 可 | 不可 | 不可 |
-| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 可 |
-| OCRとセグメンテーション | 不可 | 不可 | 可 |
+| 機能 | OpenAI | Anthropic | TypeSafe（Jev） | Replicate |
+|---|---|---|---|---|
+| worker と supervisor ノード | 可 | 可 | 不可 | 不可 |
+| ドキュメントチャットと下書き生成 | 可 | 可 | 不可 | 不可 |
+| decision ノード | 可 | 不可 | 可（[画像は実験的](/ja/guides/decision-nodes/#画像の判定は実験的)） | 不可 |
+| ドキュメントの意味検索（テキスト埋め込み） | 可 | 不可 | 不可 | 不可 |
+| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 不可 | 可 |
+| OCRとセグメンテーション | 不可 | 不可 | 不可 | 可 |
 
 プロバイダー間のフォールバックはありません。必要なキーがない機能は、足りない設定名を示すエラーで停止します。
 
@@ -22,7 +22,7 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 
 | サービス | 設定 |
 |---|---|
-| エージェント（`models/agents/.env`） | ワークフローで使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` |
+| エージェント（`models/agents/.env`） | ワークフローで使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`TYPESAFE_API_KEY` |
 | API（`server/packages/api/.env`） | チャットと下書き生成で使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` |
 | MCPツール（`models/mcp/.env`） | 意味検索に `OPENAI_API_KEY`、埋め込み・OCR・セグメンテーションに `REPLICATE_API_TOKEN` |
 
