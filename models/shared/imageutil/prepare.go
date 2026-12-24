@@ -29,13 +29,16 @@ const (
 var defaultJPEGQualities = []int{85, 75, 65, 55, 45, 35}
 
 type PrepareOptions struct {
-	MaxBytes         int
-	MaxDimension     int
-	MaxDownloadBytes int
-	MinDimension     int
-	ScaleStep        float64
-	JPEGQualities    []int
-	HTTPClient       *http.Client
+	MaxBytes     int
+	MaxDimension int
+	// PassthroughMaxDimension resizes an image with a longer side even when it
+	// is under MaxBytes. Zero keeps every image under MaxBytes unchanged.
+	PassthroughMaxDimension int
+	MaxDownloadBytes        int
+	MinDimension            int
+	ScaleStep               float64
+	JPEGQualities           []int
+	HTTPClient              *http.Client
 }
 
 type PreparedImage struct {
@@ -95,7 +98,8 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 	mimeType := normalizeImageMIME(contentType, detectedContentType)
 	originalWidth, originalHeight := decodeDimensions(data)
 
-	if len(data) <= opts.MaxBytes {
+	oversized := opts.PassthroughMaxDimension > 0 && max(originalWidth, originalHeight) > opts.PassthroughMaxDimension
+	if len(data) <= opts.MaxBytes && !oversized {
 		return &PreparedImage{
 			Data:                cloneBytes(data),
 			MIMEType:            mimeType,
@@ -113,7 +117,7 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf(
-			"image exceeds max_bytes=%d (got %d bytes) and decode failed: %w",
+			"image exceeds the limits (max_bytes=%d, got %d bytes) and decode failed: %w",
 			opts.MaxBytes,
 			len(data),
 			err,

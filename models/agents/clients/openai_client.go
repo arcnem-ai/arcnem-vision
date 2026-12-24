@@ -6,10 +6,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"reflect"
-	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
 	"github.com/sashabaranov/go-openai"
 	"github.com/tmc/langchaingo/llms"
 )
@@ -21,53 +20,20 @@ type OpenAIClient struct {
 }
 
 func NewOpenAIClient(modelName string) (*OpenAIClient, error) {
-	key := os.Getenv("OPENAI_API_KEY")
-	if key == "" {
-		return nil, fmt.Errorf("OPENAI_API_KEY not set")
+	return newOpenAIClient(modelName, "")
+}
+
+func newOpenAIClient(modelName string, baseURL string) (*OpenAIClient, error) {
+	key, err := requireAPIKey(enums.ModelProviderOpenAI)
+	if err != nil {
+		return nil, err
 	}
 	cfg := openai.DefaultConfig(key)
-	cfg.HTTPClient = &http.Client{Timeout: 5 * time.Minute}
+	if baseURL != "" {
+		cfg.BaseURL = baseURL
+	}
+	cfg.HTTPClient = &http.Client{Timeout: providerCallTimeout}
 	return &OpenAIClient{client: openai.NewClientWithConfig(cfg), model: modelName}, nil
-}
-
-// GenerationConfig lives in worker/supervisor node config, not shared clients.
-type GenerationConfig struct {
-	ReasoningEffort  string                  `json:"reasoning_effort"`
-	MaxOutputTokens  int                     `json:"max_output_tokens"`
-	StructuredOutput *StructuredOutputConfig `json:"-"`
-}
-
-type StructuredOutputConfig struct {
-	Name   string
-	Schema any
-}
-
-func (c GenerationConfig) Validate() error {
-	switch c.ReasoningEffort {
-	case "", "none", "minimal", "low", "medium", "high", "xhigh", "max":
-	default:
-		return fmt.Errorf("invalid reasoning_effort %q", c.ReasoningEffort)
-	}
-	if c.MaxOutputTokens < 0 {
-		return fmt.Errorf("max_output_tokens must be positive when set")
-	}
-	if c.StructuredOutput != nil && (c.StructuredOutput.Name == "" || c.StructuredOutput.Schema == nil) {
-		return fmt.Errorf("structured output requires a name and schema")
-	}
-	return nil
-}
-
-type generationContextKey struct{}
-type responsesSession struct {
-	config   GenerationConfig
-	input    []any
-	messages []llms.MessageContent
-}
-
-// WithGeneration starts one sequential model/tool conversation. Each invocation
-// owns its encrypted reasoning; shared model clients never retain user content.
-func WithGeneration(ctx context.Context, config GenerationConfig) context.Context {
-	return context.WithValue(ctx, generationContextKey{}, &responsesSession{config: config})
 }
 
 func (m *OpenAIClient) Call(ctx context.Context, prompt string, options ...llms.CallOption) (string, error) {
@@ -81,9 +47,9 @@ func (m *OpenAIClient) Call(ctx context.Context, prompt string, options ...llms.
 func (m *OpenAIClient) SupportsReasoning() bool { return true }
 
 func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.MessageContent, options ...llms.CallOption) (*llms.ContentResponse, error) {
-	s, ok := ctx.Value(generationContextKey{}).(*responsesSession)
+	s, ok := ctx.Value(generationContextKey{}).(*generationSession)
 	if !ok {
-		s = &responsesSession{}
+		s = &generationSession{}
 	}
 	if err := s.config.Validate(); err != nil {
 		return nil, err
@@ -91,7 +57,7 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	if len(messages) < len(s.messages) || (len(s.messages) > 0 && !reflect.DeepEqual(messages[:len(s.messages)], s.messages)) {
 		return nil, fmt.Errorf("Responses conversation history changed during invocation")
 	}
-	input := append([]any{}, s.input...)
+	input := append([]any{}, s.openAIInput...)
 	for _, message := range messages[len(s.messages):] {
 		items, err := responsesInput(message)
 		if err != nil {
@@ -193,7 +159,7 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 				case "output_text":
 					choice.Content += part.Text
 				case "refusal":
-					return nil, fmt.Errorf("Responses refused the request")
+					return nil, &ModelResponseError{Status: modelResponseRefused, Message: "Responses refused the request"}
 				default:
 					return nil, fmt.Errorf("unsupported Responses output content %q", part.Type)
 				}
@@ -222,7 +188,7 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	for _, call := range choice.ToolCalls {
 		ai.Parts = append(ai.Parts, call)
 	}
-	s.input = append(input, response.Output...)
+	s.openAIInput = append(input, response.Output...)
 	s.messages = append(append([]llms.MessageContent{}, messages...), ai)
 	return &llms.ContentResponse{Choices: []*llms.ContentChoice{choice}}, nil
 }

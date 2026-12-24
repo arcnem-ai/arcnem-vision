@@ -50,6 +50,8 @@ function formatExecutionModelCatalog(
 
 export function buildWorkflowGenerationPrompt(input: {
 	workflowDescription: string;
+	/** The provider that writes the draft, so its key is known to be set. */
+	preferredProvider: string;
 	modelCatalog: WorkflowModelOption[];
 	toolCatalog: WorkflowToolOption[];
 	executionModelCatalog: WorkflowExecutionModel[];
@@ -59,6 +61,7 @@ export function buildWorkflowGenerationPrompt(input: {
 		"Return exactly one graph that can be saved without manual repair, or set impossibleReason when the request cannot be satisfied with the available catalog.",
 		"Use only these node types: worker, supervisor, condition, tool.",
 		"Workers and supervisors must choose a model from the worker model catalog exactly.",
+		`Choose ${input.preferredProvider} worker models when the catalog has one, unless the user request names another provider or model.`,
 		"Tool nodes must reference exactly one tool name from the tool catalog exactly.",
 		"Worker nodes may list zero or more tool names when the agent should reason with tools directly.",
 		"Condition nodes must use operator contains or equals only.",

@@ -145,12 +145,15 @@ cp models/agents/.env.example       models/agents/.env
 cp models/mcp/.env.example          models/mcp/.env
 ```
 
-必要な外部サービスのキーは次の2つです。
+外部サービスのキーを設定します。
 
 - **[OpenAI APIキー](https://platform.openai.com/api-keys)** → `models/agents/.env` の `OPENAI_API_KEY`
 - **同じOpenAIキーを使う場合（推奨）** → ダッシュボードのコレクションチャットとAIワークフロー下書き生成用に `server/packages/api/.env` の `OPENAI_API_KEY`
+- **[Anthropic APIキー](https://platform.claude.com/docs/en/manage-claude/api-keys)（任意）** → ワークフローでClaudeを使うなら `models/agents/.env`、チャットや下書き生成をClaudeで動かすなら `server/packages/api/.env` の `ANTHROPIC_API_KEY`
 - **同じOpenAIキー** → 意味検索（MCP、サービスAPI、コレクションチャット）用に `models/mcp/.env` の `OPENAI_API_KEY`
 - **[Replicate APIトークン](https://replicate.com/account/api-tokens)** → `models/mcp/.env` の `REPLICATE_API_TOKEN`
+
+チャットと下書き生成のモデルは、`server/packages/api/.env` の `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` で選びます（例: `ANTHROPIC/claude-opus-5-6`）。各プロバイダーでできることと、Anthropicだけで動かす方法は[モデルプロバイダー](server/packages/site/src/content/docs/ja/guides/model-providers.md)を参照してください。
 
 `models/agents/.env` では `AGENTS_ORG_CONCURRENCY_LIMIT`（サンプルの値は `4`）も設定します。1つの組織が同時に実行できるグラフ実行の数です。上限を超えた実行はキューで待ち、空きができると開始します。破棄されることはありません。この設定がないとエージェントは起動しません。
 
@@ -213,7 +216,7 @@ curl -X POST http://localhost:3000/api/uploads/ack \
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/arcnem-vision)
 
-Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、OpenAIとReplicateのキーを用意してください。最初のデプロイで `BOOTSTRAP_OWNER_EMAIL` と `BOOTSTRAP_ORGANIZATION_NAME` からオーナーのアカウント、組織、スターターワークフローが作成されます。以降のデプロイではこの手順はスキップされ、これらの設定は不要です。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
+Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、プロバイダーのキー（スターターワークフロー用にOpenAIとReplicate、Claudeを使うならAnthropic）を用意してください。最初のデプロイで `BOOTSTRAP_OWNER_EMAIL` と `BOOTSTRAP_ORGANIZATION_NAME` からオーナーのアカウント、組織、スターターワークフローが作成されます。以降のデプロイではこの手順はスキップされ、これらの設定は不要です。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
 
 ## 必要条件
 

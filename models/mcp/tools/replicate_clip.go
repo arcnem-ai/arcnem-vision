@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/mcp/clients"
 	"github.com/replicate/replicate-go"
 )
 
@@ -22,9 +22,9 @@ func runCLIPPrediction(ctx context.Context, input map[string]any) (map[string]an
 	runCtx, cancel := context.WithTimeout(ctx, clipRequestTimeout)
 	defer cancel()
 
-	token := strings.TrimSpace(os.Getenv("REPLICATE_API_TOKEN"))
-	if token == "" {
-		return nil, fmt.Errorf("REPLICATE_API_TOKEN not set")
+	token, err := clients.ReplicateToken()
+	if err != nil {
+		return nil, err
 	}
 
 	normalizedInput, err := normalizeCLIPInput(input)

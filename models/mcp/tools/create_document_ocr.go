@@ -21,10 +21,6 @@ const (
 )
 
 func RegisterCreateDocumentOCR(server *mcp.Server) error {
-	replicateClient, err := clients.NewReplicateClient()
-	if err != nil {
-		return err
-	}
 	db, err := dbclient.NewPGClient()
 	if err != nil {
 		return err
@@ -34,6 +30,12 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 		Name:        "create_document_ocr",
 		Description: "Generate OCR text with a versioned model, normalize the result, and persist it for a document.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentOCRInput) (*mcp.CallToolResult, CreateDocumentOCROutput, error) {
+		// Created per call, so the service starts without a Replicate token.
+		replicateClient, err := clients.NewReplicateClient()
+		if err != nil {
+			return nil, CreateDocumentOCROutput{}, err
+		}
+
 		model, err := findModelByIdentity(
 			db,
 			input.ModelProvider,

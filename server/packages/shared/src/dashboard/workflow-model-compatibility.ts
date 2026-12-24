@@ -5,13 +5,16 @@ export const DECISION_ADAPTERS: Readonly<Record<string, string>> = {
 	openai_decisions: "OPENAI",
 };
 
+/** Providers whose chat models the Go runtime can run in worker and supervisor nodes. */
+const WORKER_MODEL_PROVIDERS = new Set(["OPENAI", "ANTHROPIC"]);
+
 const WORKER_MODEL_TYPE = new Set(["chat", ""]);
 
 export function getCompatibleWorkerModels(modelCatalog: WorkflowModelOption[]) {
 	return modelCatalog.filter((model) => {
 		const provider = model.provider.trim().toUpperCase();
 		const type = (model.type ?? "").trim().toLowerCase();
-		return provider === "OPENAI" && WORKER_MODEL_TYPE.has(type);
+		return WORKER_MODEL_PROVIDERS.has(provider) && WORKER_MODEL_TYPE.has(type);
 	});
 }
 

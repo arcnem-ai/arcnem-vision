@@ -23,10 +23,6 @@ const (
 )
 
 func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
-	replicateClient, err := clients.NewReplicateClient()
-	if err != nil {
-		return err
-	}
 	db, err := dbclient.NewPGClient()
 	if err != nil {
 		return err
@@ -41,6 +37,12 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 		Description: "Generate a document segmentation with a versioned model and persist both the result payload and any derived segmented image.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentSegmentationInput) (*mcp.CallToolResult, CreateDocumentSegmentationOutput, error) {
 		startedAt := time.Now()
+
+		// Created per call, so the service starts without a Replicate token.
+		replicateClient, err := clients.NewReplicateClient()
+		if err != nil {
+			return nil, CreateDocumentSegmentationOutput{}, err
+		}
 
 		model, err := findModelByIdentity(
 			db,

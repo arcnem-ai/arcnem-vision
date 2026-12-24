@@ -3,6 +3,7 @@ package clients
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -16,10 +17,19 @@ import (
 
 const replicateErrorPreviewLimit = 800
 
+// ReplicateToken returns the configured token, or an error that says what needs it.
+func ReplicateToken() (string, error) {
+	token := strings.TrimSpace(os.Getenv("REPLICATE_API_TOKEN"))
+	if token == "" {
+		return "", errors.New("REPLICATE_API_TOKEN is not set on the MCP service; image and description embeddings, OCR and segmentation run on Replicate, and a chat provider's key cannot replace it")
+	}
+	return token, nil
+}
+
 func NewReplicateClient() (*replicate.Client, error) {
-	replicateAPIKey := os.Getenv("REPLICATE_API_TOKEN")
-	if replicateAPIKey == "" {
-		return nil, fmt.Errorf("REPLICATE_API_TOKEN not set")
+	replicateAPIKey, err := ReplicateToken()
+	if err != nil {
+		return nil, err
 	}
 
 	httpClient := &http.Client{

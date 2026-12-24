@@ -45,31 +45,40 @@ function getMessageContent(message: DocumentChatMessage) {
 export function toAgentMessages(
 	messages: DocumentChatRequest["messages"],
 ): BaseMessageLike[] {
-	return messages.map((message) => {
+	return messages.flatMap((message): BaseMessageLike[] => {
 		const content = contentToPlainText(getMessageContent(message));
 		switch (message.role) {
-			case "assistant":
-				return new AIMessage({
-					content,
-					name:
-						"name" in message && typeof message.name === "string"
-							? message.name
-							: undefined,
-					tool_calls:
-						"toolCalls" in message ? (message.toolCalls as never) : undefined,
-				});
+			case "assistant": {
+				const toolCalls =
+					"toolCalls" in message ? (message.toolCalls as never) : undefined;
+				// A failed answer leaves an empty turn in the dashboard's history,
+				// and Claude rejects a conversation that contains one.
+				if (!content.trim() && !toolCalls) return [];
+				return [
+					new AIMessage({
+						content,
+						name:
+							"name" in message && typeof message.name === "string"
+								? message.name
+								: undefined,
+						tool_calls: toolCalls,
+					}),
+				];
+			}
 			case "tool":
-				return new ToolMessage({
-					content,
-					tool_call_id:
-						"toolCallId" in message
-							? (message.toolCallId ?? crypto.randomUUID())
-							: crypto.randomUUID(),
-				});
+				return [
+					new ToolMessage({
+						content,
+						tool_call_id:
+							"toolCallId" in message
+								? (message.toolCallId ?? crypto.randomUUID())
+								: crypto.randomUUID(),
+					}),
+				];
 			case "system":
-				return new HumanMessage(content);
+				return [new HumanMessage(content)];
 			default:
-				return new HumanMessage(content);
+				return [new HumanMessage(content)];
 		}
 	});
 }

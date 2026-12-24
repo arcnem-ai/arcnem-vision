@@ -32,7 +32,7 @@ Dev server runs on `http://localhost:3001`.
 
 - `API_URL`: the server-side API base URL used by dashboard loaders, mutations, and the auth/chat/realtime proxies
 
-Dashboard chat, realtime, auth, and AI workflow draft generation all proxy through the API server now. Keep `server/packages/api/.env` configured for `OPENAI_API_KEY`, `OPENAI_MODEL`, `MCP_SERVER_URL`, `REDIS_URL`, and `API_DEBUG`.
+Dashboard chat, realtime, auth, and AI workflow draft generation all proxy through the API server now. Keep `server/packages/api/.env` configured for `DOCUMENT_CHAT_MODEL`, `WORKFLOW_DRAFT_MODEL`, the key of each provider they name (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`), `MCP_SERVER_URL`, `REDIS_URL`, and `API_DEBUG`.
 
 ## Workflow editor notes
 
@@ -40,7 +40,7 @@ Dashboard chat, realtime, auth, and AI workflow draft generation all proxy throu
 - The Workflow Library exposes a searchable template picker. Operators can search by workflow name, node role, or tool, then clone a template into a new workflow canvas.
 - Started workflows keep their source template provenance on `agent_graph_template_id` and `agent_graph_template_version_id`.
 - Node types: `worker`, `supervisor`, `decision`, `condition`, `tool`
-- Worker/supervisor nodes require an OpenAI chat model
+- Worker/supervisor nodes require an OpenAI or Anthropic chat model
 - Decision nodes require a decision model (a model whose `config.decision_adapter` is a known adapter for its provider), an input key, an output key, an `input_mode` (`image_url`, `text` or `json`) and 1 to 400 questions; they cannot have tools. The model select only lists decision models, and run details show each decision step's answers with token usage and latency
 - Workers can have multiple tools
 - Tool nodes require exactly one tool and support input/output mapping

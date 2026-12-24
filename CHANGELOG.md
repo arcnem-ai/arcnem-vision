@@ -2,6 +2,26 @@
 
 Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, minor releases may include breaking changes, which are called out here.
 
+## Unreleased
+
+Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider.
+
+### Upgrading from 0.3.0
+
+- **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
+- To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
+- No migration. The catalog gains four `ANTHROPIC` chat models; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
+
+### Added
+
+- **Claude models through the Anthropic API.** Worker and supervisor nodes accept `claude-fable-5-2`, `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`, with images, tool calls, structured output, token usage and the same retry rules as OpenAI models. `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` choose the chat and drafting models. No feature falls back to another provider.
+- **Anthropic as the only provider.** The MCP service starts without `REPLICATE_API_TOKEN`. Embeddings, OCR, segmentation and semantic search still need Replicate or OpenAI, and their errors say so. The new Model Providers guide lists what each provider runs.
+
+### Changed
+
+- **Provider errors.** A missing or refused provider key is reported by the name of its setting, by the agents, document chat and drafting.
+- **Model compatibility.** Worker and supervisor nodes accept OpenAI or Anthropic chat models. Claude models are not available in decision nodes, because the Anthropic API returns no probabilities.
+
 ## 0.3.0 (2026-12-19)
 
 Graph runs are limited per organization, so one busy organization cannot use every worker and slow down the others. Runs over the limit wait in the queue; nothing is dropped. Decision nodes: ask a decision model typed questions about one state value and route on the probabilities it returns.

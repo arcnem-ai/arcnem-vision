@@ -1,20 +1,26 @@
+import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import type { ChatScope, DocumentChatCitation } from "@arcnem-vision/shared";
 import {
 	collectionSearcherResponseSchema,
 	readDocumentContextOutputSchema,
 	searchDocumentsInScopeOutputSchema,
 } from "@arcnem-vision/shared";
-import { ChatOpenAI } from "@langchain/openai";
+import { toJsonSchema } from "@langchain/core/utils/json_schema";
 import {
 	createPatchToolCallsMiddleware,
 	createSubAgentMiddleware,
 	type SubAgent,
 } from "deepagents";
-import { createAgent, type ToolRuntime, tool } from "langchain";
+import {
+	createAgent,
+	providerStrategy,
+	type ToolRuntime,
+	tool,
+} from "langchain";
 import { z } from "zod";
 import { getApiMcpClient } from "@/clients/apiMcpClient";
 import { API_ENV_VAR } from "@/env/apiEnvVar";
-import { getAPIEnvVar } from "@/env/getAPIEnvVar";
+import { type ChatModelProvider, createChatModel } from "@/lib/chat-model";
 import {
 	browseDocumentsToolInputSchema,
 	searchDocumentsToolInputSchema,
@@ -131,7 +137,7 @@ const readDocumentContextTool = tool(
 	},
 );
 
-const collectionSearcherSubagent: SubAgent = {
+const collectionSearcherSubagent = {
 	name: "collection_searcher",
 	description:
 		"Searches the authenticated document collection and returns a concise evidence bundle for the parent agent.",
@@ -148,30 +154,43 @@ const collectionSearcherSubagent: SubAgent = {
 		"Keep the result compact and focus on the strongest 3 to 6 documents.",
 	].join("\n"),
 	tools: [browseDocumentsTool, searchDocumentsTool, readDocumentContextTool],
-	responseFormat: collectionSearcherResponseSchema,
-};
+} satisfies SubAgent;
 
-let cachedAgent: ReturnType<typeof buildDocumentChatAgent> | undefined;
+// Claude's current models reject the forced tool call LangChain uses for a
+// schema by default, and Claude's structured output rejects some JSON Schema
+// limits. So Claude gets native structured output with those limits described.
+function searcherResponseFormat(
+	provider: ChatModelProvider,
+): SubAgent["responseFormat"] {
+	if (provider !== "ANTHROPIC") return collectionSearcherResponseSchema;
+	return providerStrategy(
+		transformJSONSchema(toJsonSchema(collectionSearcherResponseSchema)) as {
+			type: "object";
+			[key: string]: unknown;
+		},
+	);
+}
 
-export function getDocumentChatAgent() {
-	cachedAgent ??= buildDocumentChatAgent();
-	return cachedAgent;
+export type DocumentChat = ReturnType<typeof buildDocumentChat>;
+
+let cachedChat: DocumentChat | undefined;
+
+export function getDocumentChat() {
+	cachedChat ??= buildDocumentChat(
+		createChatModel(API_ENV_VAR.DOCUMENT_CHAT_MODEL),
+	);
+	return cachedChat;
 }
 
 export function createCitationSink(): CitationSink {
 	return { citations: [] };
 }
 
-function buildDocumentChatAgent() {
-	const model = new ChatOpenAI({
-		useResponsesApi: true,
-		zdrEnabled: true,
-		modelKwargs: { include: ["reasoning.encrypted_content"] },
-		apiKey: getAPIEnvVar(API_ENV_VAR.OPENAI_API_KEY),
-		model: getAPIEnvVar(API_ENV_VAR.OPENAI_MODEL),
-	});
-
-	return createAgent({
+export function buildDocumentChat({
+	provider,
+	model,
+}: ReturnType<typeof createChatModel>) {
+	const agent = createAgent({
 		name: "document_collection_chat",
 		model,
 		contextSchema: runtimeContextSchema,
@@ -187,10 +206,16 @@ function buildDocumentChatAgent() {
 				defaultModel: model,
 				defaultTools: [],
 				defaultMiddleware: [createPatchToolCallsMiddleware()],
-				subagents: [collectionSearcherSubagent],
+				subagents: [
+					{
+						...collectionSearcherSubagent,
+						responseFormat: searcherResponseFormat(provider),
+					},
+				],
 				generalPurposeAgent: false,
 			}),
 			createPatchToolCallsMiddleware(),
 		],
 	});
+	return { agent, provider };
 }

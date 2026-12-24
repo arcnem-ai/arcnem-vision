@@ -8,6 +8,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@anthropic-ai/sdk": "^1.25.0",
 		"@arcnem-vision/db": "workspace:*",
 		"@arcnem-vision/shared": "workspace:*",
 		"@better-auth/cimd": "1.7.7",
@@ -15,7 +16,8 @@
 		"@better-auth/mcp": "1.7.7",
 		"@better-auth/oauth-provider": "1.7.7",
 		"@hono/standard-validator": "^0.4.0",
-		"@langchain/core": "^1.2.14",
+		"@langchain/anthropic": "^1.6.12",
+		"@langchain/core": "^1.5.7",
 		"@langchain/openai": "^1.6.1",
 		"@modelcontextprotocol/client": "^2.2.0",
 		"@modelcontextprotocol/server": "^2.2.0",

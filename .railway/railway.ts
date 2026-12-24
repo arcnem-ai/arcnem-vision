@@ -122,10 +122,25 @@ export default defineRailway(() => {
 			INNGEST_SIGNING_KEY: inngest.env.INNGEST_SIGNING_KEY,
 			INNGEST_SERVE_ORIGIN: "http://${{RAILWAY_PRIVATE_DOMAIN}}:3000",
 			MCP_SERVER_URL: "http://${{vision-mcp.RAILWAY_PRIVATE_DOMAIN}}:3021",
-			OPENAI_API_KEY: input(
-				"OpenAI API key, used for descriptions, chat and workflow drafting.",
+			OPENAI_API_KEY: {
+				value: "",
+				description:
+					"OpenAI API key. The starter workflow, the default chat and drafting models, decision nodes and semantic search use it.",
+				isOptional: true,
+			},
+			ANTHROPIC_API_KEY: {
+				value: "",
+				description: "Anthropic API key, needed to run Claude models.",
+				isOptional: true,
+			},
+			DOCUMENT_CHAT_MODEL: input(
+				"Model for document chat, as PROVIDER/model. Needs that provider's key.",
+				"OPENAI/gpt-4.1-mini",
 			),
-			OPENAI_MODEL: "gpt-4.1-mini",
+			WORKFLOW_DRAFT_MODEL: input(
+				"Model that drafts workflows, as PROVIDER/model. Needs that provider's key.",
+				"OPENAI/gpt-4.1-mini",
+			),
 			WEBHOOK_SECRET_ENCRYPTION_KEY:
 				'${{secret(43, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/")}}=',
 		},
@@ -154,6 +169,7 @@ export default defineRailway(() => {
 		S3_SECRET_ACCESS_KEY: api.env.S3_SECRET_ACCESS_KEY,
 		S3_USE_PATH_STYLE: api.env.S3_USE_PATH_STYLE,
 		OPENAI_API_KEY: api.env.OPENAI_API_KEY,
+		ANTHROPIC_API_KEY: api.env.ANTHROPIC_API_KEY,
 	};
 
 	const agents = service("vision-agents", {
@@ -189,8 +205,15 @@ export default defineRailway(() => {
 		env: {
 			...shared,
 			PORT: "3021",
-			REPLICATE_API_TOKEN: input(
-				"Replicate API token, used for embeddings, OCR and segmentation models.",
+			REPLICATE_API_TOKEN: {
+				value: "",
+				description:
+					"Replicate API token. The starter workflow's embeddings, OCR and segmentation use it.",
+				isOptional: true,
+			},
+			DOCUMENT_SEARCH_MODE: input(
+				'"hybrid" uses OpenAI embeddings; "lexical" searches without them.',
+				"hybrid",
 			),
 		},
 	});

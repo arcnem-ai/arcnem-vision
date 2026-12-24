@@ -8,10 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/mcp/clients"
 	"github.com/replicate/replicate-go"
 )
 
@@ -25,9 +25,9 @@ func runReplicateVersionedPrediction(ctx context.Context, modelName string, vers
 	runCtx, cancel := context.WithTimeout(ctx, replicatePredictionRequestTimeout)
 	defer cancel()
 
-	token := strings.TrimSpace(os.Getenv("REPLICATE_API_TOKEN"))
-	if token == "" {
-		return nil, fmt.Errorf("REPLICATE_API_TOKEN not set")
+	token, err := clients.ReplicateToken()
+	if err != nil {
+		return nil, err
 	}
 
 	modelOwner, modelSlug, err := splitReplicateModelName(modelName)
