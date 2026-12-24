@@ -1,18 +1,18 @@
 ---
 title: Model Providers
-description: What OpenAI, Anthropic and Replicate each run, which settings choose them, and how to run with Anthropic only.
+description: What OpenAI, Anthropic, TypeSafe and Replicate each run, which settings choose them, and how to run with Anthropic only.
 ---
 
-Worker nodes, supervisor nodes, document chat and workflow drafting run on OpenAI or on Claude through the Anthropic API. The other model features each depend on one provider:
+Worker nodes, supervisor nodes, document chat and workflow drafting run on OpenAI or on Claude through the Anthropic API. Decision nodes run on OpenAI or on Jev from TypeSafe AI. The other model features each depend on one provider:
 
-| Feature | OpenAI | Anthropic | Replicate |
-|---|---|---|---|
-| Worker and supervisor nodes | Yes | Yes | No |
-| Document chat and workflow drafting | Yes | Yes | No |
-| Decision nodes | Yes | No | No |
-| Semantic document search (text embeddings) | Yes | No | No |
-| Image and description embeddings, similar documents | No | No | Yes |
-| OCR and segmentation | No | No | Yes |
+| Feature | OpenAI | Anthropic | TypeSafe (Jev) | Replicate |
+|---|---|---|---|---|
+| Worker and supervisor nodes | Yes | Yes | No | No |
+| Document chat and workflow drafting | Yes | Yes | No | No |
+| Decision nodes | Yes | No | Yes ([images are experimental](/guides/decision-nodes/#image-decisions-are-experimental)) | No |
+| Semantic document search (text embeddings) | Yes | No | No | No |
+| Image and description embeddings, similar documents | No | No | No | Yes |
+| OCR and segmentation | No | No | No | Yes |
 
 There is no fallback between providers. If a feature's provider has no key, the feature stops with an error that names the missing setting.
 
@@ -22,7 +22,7 @@ Set the key of each provider you use, on each service that calls it:
 
 | Service | Settings |
 |---|---|
-| Agents (`models/agents/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` for the models your workflows use |
+| Agents (`models/agents/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY` for the models your workflows use |
 | API (`server/packages/api/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` for the models that chat and drafting use |
 | MCP tools (`models/mcp/.env`) | `OPENAI_API_KEY` for semantic search, `REPLICATE_API_TOKEN` for embeddings, OCR and segmentation |
 

@@ -39,6 +39,7 @@ Cloudflare R2の場合、エンドポイントは `https://<account-id>.r2.cloud
 | `S3_ENDPOINT`、`S3_REGION`、`S3_BUCKET`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY`、`S3_PUBLIC_BASE_URL` | `vision-api` | バケットの設定。ほかのサービスも同じ値を使います。 |
 | `S3_USE_PATH_STYLE` | `vision-api` | R2や多くのS3互換ストレージでは `true`。 |
 | `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` | `vision-api` | 使うプロバイダーのキー。エージェントとツールでも共有されます。 |
+| `TYPESAFE_API_KEY` | `vision-agents` | decisionノードでJevを使う場合のTypeSafeのキー。 |
 | `DOCUMENT_CHAT_MODEL`、`WORKFLOW_DRAFT_MODEL` | `vision-api` | チャットと下書き生成のモデル。`PROVIDER/model` の形式で、そのプロバイダーのキーが必要です。 |
 | `DOCUMENT_SEARCH_MODE` | `vision-mcp` | `hybrid`、またはOpenAIの埋め込みを使わずに検索する `lexical`。 |
 | `REPLICATE_API_TOKEN` | `vision-mcp` | Replicateのトークン。 |

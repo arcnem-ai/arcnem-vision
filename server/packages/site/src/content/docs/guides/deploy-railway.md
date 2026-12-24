@@ -41,6 +41,7 @@ Open the [Arcnem Vision template](https://railway.com/deploy/arcnem-vision) (als
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | `vision-api` | Your bucket. The other services use the same values. |
 | `S3_USE_PATH_STYLE` | `vision-api` | `true` for R2 and most S3-compatible stores. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | `vision-api` | The keys of the providers you use. Shared with the agents and tools. |
+| `TYPESAFE_API_KEY` | `vision-agents` | Your TypeSafe key, if decision nodes use Jev. |
 | `DOCUMENT_CHAT_MODEL`, `WORKFLOW_DRAFT_MODEL` | `vision-api` | The chat and drafting models, as `PROVIDER/model`. Each needs its provider's key. |
 | `DOCUMENT_SEARCH_MODE` | `vision-mcp` | `hybrid`, or `lexical` to search without OpenAI embeddings. |
 | `REPLICATE_API_TOKEN` | `vision-mcp` | Your Replicate token. |

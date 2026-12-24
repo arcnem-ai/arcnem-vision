@@ -104,7 +104,7 @@ func runProviderCall[T any](
 		result, err := call()
 		status, retryable := classifyProviderError(ctx, err)
 		log.Printf(
-			"provider request execution=%q node=%q provider=%q model=%q attempt=%d max_attempts=%d status=%q latency_ms=%d request_bytes=%d request_sha256=%s",
+			"provider request execution=%q node=%q provider=%q model=%q attempt=%d max_attempts=%d status=%q%s latency_ms=%d request_bytes=%d request_sha256=%s",
 			diagnosticValue(executionID),
 			diagnosticValue(model.node),
 			diagnosticValue(model.provider),
@@ -112,6 +112,7 @@ func runProviderCall[T any](
 			attempt,
 			providerCallMaxAttempts,
 			status,
+			decisionCodeField(err),
 			time.Since(startedAt).Milliseconds(),
 			requestBytes,
 			requestHash,
@@ -138,14 +139,25 @@ func runProviderCall[T any](
 	}
 }
 
+// decisionCodeField is the log field for the error code of a decision provider.
+// The adapter sanitized the code, so it never holds a message or input content.
+func decisionCodeField(err error) string {
+	var apiErr *DecisionAPIError
+	if !errors.As(err, &apiErr) || apiErr.Code == "" {
+		return ""
+	}
+	return fmt.Sprintf(" code=%q", apiErr.Code)
+}
+
 type retryingDecider struct {
 	decider Decider
 	providerCallMetadata
 }
 
 // WithDeciderRetry adds the same bounded retries and content-safe diagnostics
-// as WithProviderRetry. A response mapping failure stays readable; every other
-// final failure is reduced to its status.
+// as WithProviderRetry. An input the provider cannot take and a response mapping
+// failure stay readable; every other final failure is reduced to its status. The
+// provider's error code goes to the log only.
 func WithDeciderRetry(decider Decider, node string, provider string, modelName string) Decider {
 	return &retryingDecider{
 		decider:              decider,
@@ -165,6 +177,10 @@ func (d *retryingDecider) Decide(ctx context.Context, request DecisionRequest) (
 		var responseErr *DecisionResponseError
 		if errors.As(lastErr, &responseErr) {
 			return nil, responseErr
+		}
+		var inputErr *DecisionInputError
+		if errors.As(lastErr, &inputErr) {
+			return nil, inputErr
 		}
 		return nil, err
 	}
@@ -197,6 +213,10 @@ func classifyProviderError(ctx context.Context, err error) (string, bool) {
 	var responseErr *ModelResponseError
 	if errors.As(err, &responseErr) {
 		return responseErr.Status, false
+	}
+	var inputErr *DecisionInputError
+	if errors.As(err, &inputErr) {
+		return modelInputUnsupported, false
 	}
 
 	var netErr net.Error
