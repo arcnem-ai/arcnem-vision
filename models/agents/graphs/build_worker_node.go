@@ -25,6 +25,9 @@ func BuildWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *cli
 	if err != nil {
 		return nil, err
 	}
+	if err := clients.ValidateGeneration(model, workerConfig.GenerationConfig); err != nil {
+		return nil, fmt.Errorf("worker node %q: %w", snapshotNode.Node.NodeKey, err)
+	}
 	inputConfig, err := parseNodeInputConfig(snapshotNode.Node.Config)
 	if err != nil {
 		return nil, fmt.Errorf("worker node %q: invalid input config json: %w", snapshotNode.Node.NodeKey, err)
@@ -143,6 +146,9 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 	workerConfig, maxIterations, opts, err := parseWorkerConfig(snapshotNode)
 	if err != nil {
 		return nil, err
+	}
+	if err := clients.ValidateGeneration(model, workerConfig.GenerationConfig); err != nil {
+		return nil, fmt.Errorf("member worker %q: %w", snapshotNode.Node.NodeKey, err)
 	}
 	baseAgent, err := buildAgentMap(model, graphTools, maxIterations, opts...)
 	if err != nil {

@@ -141,7 +141,7 @@ describe("workflow draft generator helpers", () => {
 		return generatedWorkflowPlanSchema.parse(value);
 	}
 
-	test("keeps only OpenAI chat models for worker selection", () => {
+	test("keeps only supported chat models for worker selection", () => {
 		expect(getCompatibleWorkerModels(modelCatalog)).toEqual([modelCatalog[0]]);
 	});
 
@@ -740,6 +740,7 @@ describe("draftFromModelResponse", () => {
 			draftFromModelResponse(
 				{ raw: completed, parsed: unknownToolPlan },
 				catalog,
+				"OPENAI",
 			),
 		);
 		expect(error).toBeInstanceOf(ServiceError);
@@ -758,6 +759,7 @@ describe("draftFromModelResponse", () => {
 					},
 				},
 				catalog,
+				"OPENAI",
 			),
 		);
 		expect(error).toBeInstanceOf(ServiceError);
@@ -778,6 +780,7 @@ describe("draftFromModelResponse", () => {
 					parsed: unknownToolPlan,
 				},
 				catalog,
+				"OPENAI",
 			),
 		);
 		expect(error).toBeInstanceOf(ServiceError);
@@ -792,10 +795,15 @@ describe("draftFromModelResponse", () => {
 					parsed: unknownToolPlan,
 				},
 				catalog,
+				"OPENAI",
 			),
 		);
 		const malformed = failure(() =>
-			draftFromModelResponse({ raw: completed, parsed: { nodes: 3 } }, catalog),
+			draftFromModelResponse(
+				{ raw: completed, parsed: { nodes: 3 } },
+				catalog,
+				"OPENAI",
+			),
 		);
 		expect(incomplete).not.toBeInstanceOf(ServiceError);
 		expect(malformed).not.toBeInstanceOf(ServiceError);
@@ -806,6 +814,7 @@ describe("draftFromModelResponse", () => {
 			draftFromModelResponse(
 				{ raw: completed, parsed: unknownToolPlan },
 				{ ...catalog, modelCatalog: [] },
+				"OPENAI",
 			),
 		);
 		expect(error).toBeInstanceOf(ServiceError);

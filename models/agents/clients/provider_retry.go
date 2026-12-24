@@ -9,9 +9,11 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/sashabaranov/go-openai"
 	"github.com/tmc/langchaingo/llms"
 )
@@ -36,9 +38,14 @@ type retryingModel struct {
 
 type providerCallError struct {
 	status string
+	// keySetting names the setting that holds a refused key, never the key.
+	keySetting string
 }
 
 func (e *providerCallError) Error() string {
+	if e.keySetting != "" {
+		return fmt.Sprintf("provider request failed (status=%s): the provider refused the key in %s", e.status, e.keySetting)
+	}
 	return fmt.Sprintf("provider request failed (status=%s)", e.status)
 }
 
@@ -113,7 +120,11 @@ func runProviderCall[T any](
 			return result, nil
 		}
 		if !retryable || attempt == providerCallMaxAttempts {
-			return zero, &providerCallError{status: status}
+			callErr := &providerCallError{status: status}
+			if status == strconv.Itoa(http.StatusUnauthorized) {
+				callErr.keySetting = apiKeySettings[model.provider]
+			}
+			return zero, callErr
 		}
 
 		timer := time.NewTimer(time.Duration(attempt) * providerRetryDelay)
@@ -183,6 +194,11 @@ func classifyProviderError(ctx context.Context, err error) (string, bool) {
 		return strconv.Itoa(status), isTransientProviderStatus(status)
 	}
 
+	var responseErr *ModelResponseError
+	if errors.As(err, &responseErr) {
+		return responseErr.Status, false
+	}
+
 	var netErr net.Error
 	if errors.As(err, &netErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return "transport_error", true
@@ -200,6 +216,10 @@ func providerHTTPStatus(err error) int {
 	if errors.As(err, &requestErr) {
 		return requestErr.HTTPStatusCode
 	}
+	var anthropicErr *anthropic.Error
+	if errors.As(err, &anthropicErr) {
+		return anthropicErr.StatusCode
+	}
 	var decisionErr *DecisionAPIError
 	if errors.As(err, &decisionErr) {
 		return decisionErr.HTTPStatusCode
@@ -209,7 +229,8 @@ func providerHTTPStatus(err error) int {
 
 func isTransientProviderStatus(status int) bool {
 	switch status {
-	case 500, 502, 503, 504:
+	// 529 is Anthropic's "overloaded", its equivalent of a 503.
+	case 500, 502, 503, 504, 529:
 		return true
 	default:
 		return false

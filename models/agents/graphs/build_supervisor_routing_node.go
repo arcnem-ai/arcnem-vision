@@ -61,6 +61,10 @@ func BuildSupervisorRoutingNode(
 		return nil, err
 	}
 
+	if err := clients.ValidateGeneration(model, cfg.GenerationConfig); err != nil {
+		return nil, fmt.Errorf("supervisor node %q: %w", snapshotNode.Node.NodeKey, err)
+	}
+
 	router := newSupervisorRouter(snapshotNode, cfg, model)
 	nodeKey := snapshotNode.Node.NodeKey
 

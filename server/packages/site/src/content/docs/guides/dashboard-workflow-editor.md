@@ -118,7 +118,7 @@ configured `true_target` and `false_target`.
 
 Before save, the canvas enforces unique node keys, model requirements, one tool per tool node, valid supervisor membership, valid condition routing targets, exactly two managed edges for each condition node, and entry-to-`END` reachability. It also checks that:
 
-- worker and supervisor nodes use an OpenAI chat model, and decision nodes use a decision model
+- worker and supervisor nodes use an OpenAI or Anthropic chat model, and decision nodes use a decision model
 - decision nodes set `inputKey`, `outputKey`, a valid `input_mode`, and 1 to 400 questions with unique names matching `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`
 - condition nodes with `gt`, `gte`, `lt`, or `lte` have a numeric `value`, and any `source_path` has valid segments
 

@@ -33,12 +33,15 @@ cp models/agents/.env.example       models/agents/.env
 cp models/mcp/.env.example          models/mcp/.env
 ```
 
-外部サービスで必要なキーは次の2つです。
+外部サービスのキーを設定します。
 
 - **[OpenAI APIキー](https://platform.openai.com/api-keys)** → `models/agents/.env` の `OPENAI_API_KEY`
 - **同じOpenAIキーを使う場合（推奨）** → ダッシュボードのコレクションチャットとAIワークフロー下書き生成用に `server/packages/api/.env` の `OPENAI_API_KEY`
+- **[Anthropic APIキー](https://platform.claude.com/docs/en/manage-claude/api-keys)（任意）** → ワークフローでClaudeを使うなら `models/agents/.env`、チャットや下書き生成をClaudeで動かすなら `server/packages/api/.env` の `ANTHROPIC_API_KEY`
 - **同じOpenAIキー** → 意味検索（MCP、サービスAPI、コレクションチャット）用に `models/mcp/.env` の `OPENAI_API_KEY`
 - **[Replicate APIトークン](https://replicate.com/account/api-tokens)** → `models/mcp/.env` の `REPLICATE_API_TOKEN`
+
+チャットと下書き生成のモデルは、`server/packages/api/.env` の `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` で選びます（例: `ANTHROPIC/claude-opus-5-6`）。各プロバイダーでできることと、Anthropicだけで動かす方法は[モデルプロバイダー](/ja/guides/model-providers/)を参照してください。
 
 それ以外はローカル開発向けにほぼ初期設定済みです。Postgres、Redis、MinIO は `docker-compose.yaml` から起動されます。
 

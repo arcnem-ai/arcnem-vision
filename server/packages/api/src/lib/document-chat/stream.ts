@@ -1,8 +1,13 @@
 import type { ChatScope } from "@arcnem-vision/shared";
 import type { BaseMessageLike } from "@langchain/core/messages";
 import { EventType, type StreamChunk } from "@tanstack/ai";
-import { assertOpenAIResponseComplete } from "../openai-response";
-import { createCitationSink, getDocumentChatAgent } from "./agent";
+import { describeChatModelError } from "../chat-model";
+import { assertModelResponseComplete } from "../chat-model-response";
+import {
+	createCitationSink,
+	type DocumentChat,
+	getDocumentChat,
+} from "./agent";
 import {
 	chunkAssistantText,
 	dedupeCitations,
@@ -15,6 +20,8 @@ type DocumentChatStreamOptions = {
 	organizationId: string;
 	userId: string;
 	scope: ChatScope;
+	/** Defaults to the chat that DOCUMENT_CHAT_MODEL selects. */
+	chat?: DocumentChat;
 };
 
 const HEARTBEAT_INTERVAL_MS = 5_000;
@@ -106,10 +113,11 @@ async function* streamDocumentChatResponse(
 		timestamp: timestamp(),
 	};
 
+	let chat = options.chat;
 	try {
-		const agent = getDocumentChatAgent();
+		chat ??= getDocumentChat();
 		const citationSink = createCitationSink();
-		const result = await agent.invoke(
+		const result = await chat.agent.invoke(
 			{ messages: options.messages },
 			{
 				context: {
@@ -125,7 +133,7 @@ async function* streamDocumentChatResponse(
 			},
 		);
 
-		assertOpenAIResponseComplete(result.messages.at(-1));
+		assertModelResponseComplete(result.messages.at(-1), chat.provider);
 		const answer =
 			extractLastAssistantText(result.messages) ||
 			"I couldn't find enough grounded information in the current document collection to answer that confidently yet.";
@@ -171,7 +179,8 @@ async function* streamDocumentChatResponse(
 			finishReason: "stop",
 			timestamp: timestamp(),
 		};
-	} catch (error) {
+	} catch (cause) {
+		const error = chat ? describeChatModelError(cause, chat.provider) : cause;
 		const message =
 			error instanceof Error
 				? error.message

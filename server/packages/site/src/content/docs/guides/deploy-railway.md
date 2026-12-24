@@ -23,8 +23,9 @@ You need:
 
 - **A bucket** on any S3-compatible storage, such as Cloudflare R2, Amazon S3 or Backblaze B2, and an access key that can read and write it. Images are uploaded straight from the browser to the bucket, so it must accept requests from the dashboard (see [Allow uploads from the dashboard](#allow-uploads-from-the-dashboard)).
 - **A public base URL for the bucket**, such as an R2 custom domain or `r2.dev` URL. Only documents you publish are served from it. Everything else uses short-lived signed URLs.
-- **An OpenAI API key** for descriptions, chat and workflow drafting.
-- **A Replicate API token** for embeddings and segmentation.
+- **An OpenAI API key** for the starter workflow, semantic search and decision nodes, and for chat and workflow drafting by default.
+- **A Replicate API token** for embeddings, OCR and segmentation, including the starter workflow's embeddings.
+- **An Anthropic API key** if you want Claude models. It can be your only provider key: see [Run with Anthropic only](/guides/model-providers/#run-with-anthropic-only).
 
 With Cloudflare R2, the endpoint is `https://<account-id>.r2.cloudflarestorage.com` and the region is `auto`.
 
@@ -39,7 +40,9 @@ Open the [Arcnem Vision template](https://railway.com/deploy/arcnem-vision) (als
 | `AUTH_EMAIL_DELIVERY` | `vision-api` | `log` to read sign-in codes from the deploy logs, or `resend` to email them (also set `RESEND_API_KEY` and `TRANSACTIONAL_EMAIL_ADDRESS`). |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | `vision-api` | Your bucket. The other services use the same values. |
 | `S3_USE_PATH_STYLE` | `vision-api` | `true` for R2 and most S3-compatible stores. |
-| `OPENAI_API_KEY` | `vision-api` | Shared with the agents and tools. |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | `vision-api` | The keys of the providers you use. Shared with the agents and tools. |
+| `DOCUMENT_CHAT_MODEL`, `WORKFLOW_DRAFT_MODEL` | `vision-api` | The chat and drafting models, as `PROVIDER/model`. Each needs its provider's key. |
+| `DOCUMENT_SEARCH_MODE` | `vision-mcp` | `hybrid`, or `lexical` to search without OpenAI embeddings. |
 | `REPLICATE_API_TOKEN` | `vision-mcp` | Your Replicate token. |
 
 Secrets such as the auth secret, database password, webhook encryption key and Inngest keys are generated for you.

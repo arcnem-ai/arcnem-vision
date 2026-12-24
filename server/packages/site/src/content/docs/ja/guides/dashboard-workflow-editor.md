@@ -114,7 +114,7 @@ condition ノードにはモデルやツールを設定しません。出力エ�
 
 保存前には、ノードキーの一意性、モデル必須条件、tool ノードの単一ツール制約、supervisor メンバーの整合性、condition ノードの遷移先整合性、condition ノードごとの2本の管理エッジ、エントリーノードから `END` へ到達できるかどうかが検証されます。あわせて次の点も確認されます。
 
-- worker と supervisor は OpenAI のチャットモデル、decision ノードは decision モデルを使っていること
+- worker と supervisor は OpenAI または Anthropic のチャットモデル、decision ノードは decision モデルを使っていること
 - decision ノードに `inputKey`、`outputKey`、有効な `input_mode`、1〜400個の質問があり、質問名が一意で `^[a-zA-Z][a-zA-Z0-9_]{0,63}$` に合っていること
 - `gt`、`gte`、`lt`、`lte` を使う condition ノードの `value` が数値であり、`source_path` の各セグメントが有効であること
 

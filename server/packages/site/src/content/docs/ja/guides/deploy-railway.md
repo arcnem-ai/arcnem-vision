@@ -21,8 +21,9 @@ Railwayのテンプレートは、サービス全体をひとつのプロジェ�
 
 - **バケット**：Cloudflare R2、Amazon S3、Backblaze B2などのS3互換ストレージと、読み書きできるアクセスキー。画像はブラウザからバケットへ直接アップロードされるため、ダッシュボードからのリクエストを許可する必要があります（[ダッシュボードからのアップロードを許可する](#ダッシュボードからのアップロードを許可する)を参照）。
 - **バケットの公開ベースURL**：R2のカスタムドメインや `r2.dev` のURLなど。公開したドキュメントだけがここから配信され、それ以外は有効期限の短い署名付きURLを使います。
-- **OpenAIのAPIキー**：説明文の生成、チャット、ワークフローの下書きに使います。
-- **ReplicateのAPIトークン**：埋め込みとセグメンテーションに使います。
+- **OpenAIのAPIキー**：スターターワークフロー、意味検索、decisionノードに使います。初期設定ではチャットとワークフローの下書きにも使います。
+- **ReplicateのAPIトークン**：埋め込み（スターターワークフローを含む）、OCR、セグメンテーションに使います。
+- **AnthropicのAPIキー**：Claudeモデルを使う場合に必要です。これだけで動かすこともできます（[Anthropicだけで動かす](/ja/guides/model-providers/#anthropicだけで動かす)を参照）。
 
 Cloudflare R2の場合、エンドポイントは `https://<account-id>.r2.cloudflarestorage.com`、リージョンは `auto` です。
 
@@ -37,7 +38,9 @@ Cloudflare R2の場合、エンドポイントは `https://<account-id>.r2.cloud
 | `AUTH_EMAIL_DELIVERY` | `vision-api` | デプロイログでサインインコードを確認するなら `log`、メールで送るなら `resend`（`RESEND_API_KEY` と `TRANSACTIONAL_EMAIL_ADDRESS` も設定）。 |
 | `S3_ENDPOINT`、`S3_REGION`、`S3_BUCKET`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY`、`S3_PUBLIC_BASE_URL` | `vision-api` | バケットの設定。ほかのサービスも同じ値を使います。 |
 | `S3_USE_PATH_STYLE` | `vision-api` | R2や多くのS3互換ストレージでは `true`。 |
-| `OPENAI_API_KEY` | `vision-api` | エージェントとツールでも共有されます。 |
+| `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` | `vision-api` | 使うプロバイダーのキー。エージェントとツールでも共有されます。 |
+| `DOCUMENT_CHAT_MODEL`、`WORKFLOW_DRAFT_MODEL` | `vision-api` | チャットと下書き生成のモデル。`PROVIDER/model` の形式で、そのプロバイダーのキーが必要です。 |
+| `DOCUMENT_SEARCH_MODE` | `vision-mcp` | `hybrid`、またはOpenAIの埋め込みを使わずに検索する `lexical`。 |
 | `REPLICATE_API_TOKEN` | `vision-mcp` | Replicateのトークン。 |
 
 認証シークレット、データベースのパスワード、Webhookの暗号化キー、Inngestのキーなどのシークレットは自動で生成されます。

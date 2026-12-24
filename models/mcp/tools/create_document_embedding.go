@@ -22,10 +22,6 @@ const clipImageMaxDimension = 2048
 const clipImageMaxDownloadBytes = 128 * 1024 * 1024
 
 func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
-	replicateClient, err := clients.NewReplicateClient()
-	if err != nil {
-		return err
-	}
 	db, err := dbclient.NewPGClient()
 	if err != nil {
 		return err
@@ -36,6 +32,12 @@ func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 		Description: "Generate a CLIP embedding for a document image and save it to the database.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentEmbeddingInput) (*mcp.CallToolResult, CreateDocumentEmbeddingOutput, error) {
 		startedAt := time.Now()
+
+		// Created per call, so the service starts without a Replicate token.
+		replicateClient, err := clients.NewReplicateClient()
+		if err != nil {
+			return nil, CreateDocumentEmbeddingOutput{}, err
+		}
 
 		model, err := findModelByIdentity(db, "REPLICATE", "openai/clip", "")
 		if err != nil {

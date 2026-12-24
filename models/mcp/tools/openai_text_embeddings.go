@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -57,7 +58,7 @@ func buildOpenAITextEmbeddings(ctx context.Context, inputs []string) ([]string, 
 
 	token := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
 	if token == "" {
-		return nil, fmt.Errorf("OPENAI_API_KEY not set")
+		return nil, errors.New("OPENAI_API_KEY is not set on the MCP service; semantic document search uses OpenAI text embeddings, and Anthropic has no embedding model to replace them. Set the key, or set DOCUMENT_SEARCH_MODE=lexical to search without embeddings")
 	}
 
 	normalizedInputs := make([]string, 0, len(inputs))

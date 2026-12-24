@@ -63,6 +63,11 @@ export default defineConfig({
 							slug: "guides/dashboard-workflow-editor",
 						},
 						{
+							label: "Model Providers",
+							translations: { ja: "モデルプロバイダー" },
+							slug: "guides/model-providers",
+						},
+						{
 							label: "Decision Nodes",
 							translations: { ja: "decisionノード" },
 							slug: "guides/decision-nodes",

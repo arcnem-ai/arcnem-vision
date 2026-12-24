@@ -7,14 +7,18 @@ import {
 	type WorkflowModelOption,
 	type WorkflowToolOption,
 } from "@arcnem-vision/shared";
-import { ChatOpenAI } from "@langchain/openai";
 import { API_ENV_VAR } from "@/env/apiEnvVar";
-import { getAPIEnvVar } from "@/env/getAPIEnvVar";
 import { ServiceError } from "@/lib/service-error";
 import {
-	assertOpenAIResponseComplete,
-	OpenAIRefusalError,
-} from "../openai-response";
+	ChatModelConfigurationError,
+	type ChatModelProvider,
+	createChatModel,
+	describeChatModelError,
+} from "../chat-model";
+import {
+	assertModelResponseComplete,
+	ModelRefusalError,
+} from "../chat-model-response";
 import {
 	buildExecutionModelLookup,
 	buildModelLookup,
@@ -544,6 +548,8 @@ export function materializeGeneratedWorkflowDraft(input: {
 export async function generateWorkflowDraftFromDescription(input: {
 	workflowDescription: string;
 	catalog: WorkflowGenerationCatalog;
+	/** Defaults to the model that WORKFLOW_DRAFT_MODEL selects. */
+	chatModel?: ReturnType<typeof createChatModel>;
 }) {
 	const workerModels = getCompatibleWorkerModels(input.catalog.modelCatalog);
 	if (workerModels.length === 0) {
@@ -553,29 +559,21 @@ export async function generateWorkflowDraftFromDescription(input: {
 		);
 	}
 
+	const { provider, model } =
+		input.chatModel ??
+		reportConfigurationError(() =>
+			createChatModel(API_ENV_VAR.WORKFLOW_DRAFT_MODEL),
+		);
+
 	const prompt = buildWorkflowGenerationPrompt({
 		workflowDescription: input.workflowDescription,
-		modelCatalog: workerModels,
+		preferredProvider: provider,
+		modelCatalog: preferDraftModel(workerModels, provider, model.model),
 		toolCatalog: input.catalog.toolCatalog,
 		executionModelCatalog: input.catalog.executionModelCatalog,
 	});
 
-	const model = new ChatOpenAI({
-		useResponsesApi: true,
-		zdrEnabled: true,
-		modelKwargs: { include: ["reasoning.encrypted_content"] },
-		apiKey: getAPIEnvVar(API_ENV_VAR.OPENAI_API_KEY),
-		model: getAPIEnvVar(API_ENV_VAR.OPENAI_MODEL),
-	});
-	const structuredModel = model.withStructuredOutput(
-		generatedWorkflowPlanSchema,
-		{
-			name: "workflow_draft",
-			includeRaw: true,
-		},
-	);
-
-	const generated = await structuredModel.invoke([
+	const messages = [
 		{
 			role: "system",
 			content:
@@ -585,9 +583,53 @@ export async function generateWorkflowDraftFromDescription(input: {
 			role: "user",
 			content: prompt,
 		},
-	]);
+	];
+	const structuredModel = model.withStructuredOutput(
+		generatedWorkflowPlanSchema,
+		{
+			name: "workflow_draft",
+			// Claude's current models reject the forced tool call that LangChain
+			// uses for it by default.
+			...(provider === "ANTHROPIC" ? { method: "jsonSchema" as const } : {}),
+			includeRaw: true,
+		},
+	);
 
-	return draftFromModelResponse(generated, input.catalog);
+	const generated = await structuredModel
+		.invoke(messages)
+		.catch((error: unknown) =>
+			reportConfigurationError(() => {
+				throw describeChatModelError(error, provider);
+			}),
+		);
+
+	return draftFromModelResponse(generated, input.catalog, provider);
+}
+
+// Puts the model that writes the draft first, then its provider's others. The
+// prompt's examples use the first model.
+function preferDraftModel(
+	models: WorkflowModelOption[],
+	provider: ChatModelProvider,
+	name: string,
+) {
+	const rank = (model: WorkflowModelOption) => {
+		if (model.provider.trim().toUpperCase() !== provider) return 2;
+		return model.name === name ? 0 : 1;
+	};
+	return [...models].sort((a, b) => rank(a) - rank(b));
+}
+
+// A missing setting or a missing or refused key is shown to the operator, who
+// can correct it. Its message names the setting and never holds the key.
+function reportConfigurationError<T>(run: () => T): T {
+	try {
+		return run();
+	} catch (error) {
+		if (error instanceof ChatModelConfigurationError)
+			throw new ServiceError(502, error.message);
+		throw error;
+	}
 }
 
 // Turns the model's answer into a draft. A refusal or a draft that cannot be
@@ -595,15 +637,16 @@ export async function generateWorkflowDraftFromDescription(input: {
 // response is a generation failure and stays a plain error.
 export function draftFromModelResponse(
 	generated: {
-		raw: Parameters<typeof assertOpenAIResponseComplete>[0];
+		raw: Parameters<typeof assertModelResponseComplete>[0];
 		parsed: unknown;
 	},
 	catalog: WorkflowGenerationCatalog,
+	provider: ChatModelProvider,
 ) {
 	try {
-		assertOpenAIResponseComplete(generated.raw);
+		assertModelResponseComplete(generated.raw, provider);
 	} catch (error) {
-		if (error instanceof OpenAIRefusalError)
+		if (error instanceof ModelRefusalError)
 			throw new ServiceError(400, error.message);
 		throw error;
 	}

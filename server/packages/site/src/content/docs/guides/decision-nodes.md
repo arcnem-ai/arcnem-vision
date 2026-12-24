@@ -139,7 +139,7 @@ Both the answers and the provenance are stored in the step's `state_delta` in `a
 
 ## Model records and adapters
 
-A decision node needs a model whose `config.decision_adapter` names an adapter that is known for the model's provider. There is no default and no fallback: a missing or unknown adapter fails validation. Worker and supervisor nodes, by contrast, need OpenAI chat models, so a decision model does not appear in their model list.
+A decision node needs a model whose `config.decision_adapter` names an adapter that is known for the model's provider. There is no default and no fallback: a missing or unknown adapter fails validation. Worker and supervisor nodes, by contrast, need chat models, so a decision model does not appear in their model list.
 
 The catalog ships one decision model:
 
@@ -148,6 +148,8 @@ The catalog ships one decision model:
 | `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
 
 The `openai_decisions` adapter calls OpenAI's `POST /v1/decisions` and reads `OPENAI_API_KEY` from the agents service environment.
+
+Claude models are not available in decision nodes. A decision answer carries probabilities that the provider measured, and the Anthropic API returns none: its Messages API has no log probabilities and no decision endpoint. A number that Claude writes about its own confidence is generated text, so Arcnem Vision does not present it as a probability. Use a Claude worker with an `output_schema` and a condition node when you need a choice without probabilities.
 
 Graph code only talks to the `Decider` interface in `models/agents/clients/decider.go`:
 

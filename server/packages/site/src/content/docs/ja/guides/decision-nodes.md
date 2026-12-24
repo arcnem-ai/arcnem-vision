@@ -139,7 +139,7 @@ decision ノードの後ろに `condition` ノードを置きます。`source_ke
 
 ## モデルレコードとアダプター
 
-decision ノードには、`config.decision_adapter` にモデルのプロバイダーに対応した既知のアダプター名を持つモデルが必要です。既定値もフォールバックもなく、アダプターがない、または未知の場合は検証で失敗します。一方、worker と supervisor には OpenAI のチャットモデルが必要なので、decision モデルはそちらのモデル一覧には表示されません。
+decision ノードには、`config.decision_adapter` にモデルのプロバイダーに対応した既知のアダプター名を持つモデルが必要です。既定値もフォールバックもなく、アダプターがない、または未知の場合は検証で失敗します。一方、worker と supervisor にはチャットモデルが必要なので、decision モデルはそちらのモデル一覧には表示されません。
 
 カタログには decision モデルが1つ入っています。
 
@@ -148,6 +148,8 @@ decision ノードには、`config.decision_adapter` にモデルのプロバイ
 | `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
 
 `openai_decisions` アダプターは OpenAI の `POST /v1/decisions` を呼び、エージェントサービスの環境変数 `OPENAI_API_KEY` を使います。
+
+Claude モデルは decision ノードでは使えません。decision の回答にはプロバイダーが測定した確率が付きますが、Anthropic API はそれを返しません。Messages API には対数確率がなく、decision 用のエンドポイントもありません。Claude が自分の確信度として書く数値は生成されたテキストなので、Arcnem Vision はそれを確率として扱いません。確率なしの選択でよい場合は、`output_schema` を設定した Claude の worker と condition ノードを使ってください。
 
 グラフのコードが使うのは、`models/agents/clients/decider.go` の `Decider` インターフェースだけです。
 

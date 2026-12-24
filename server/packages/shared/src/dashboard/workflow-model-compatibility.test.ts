@@ -26,7 +26,8 @@ const catalog = [
 	model("chat", "OPENAI", "chat"),
 	model("untyped", "openai ", null),
 	model("embedding", "OPENAI", "embedding"),
-	model("other-chat", "ANTHROPIC", "chat"),
+	model("claude", "ANTHROPIC", "chat"),
+	model("other-chat", "REPLICATE", "chat"),
 	model("luna", "OPENAI", "decision", "openai_decisions"),
 	model("wrong-provider", "ANTHROPIC", "decision", "openai_decisions"),
 	model("unknown-adapter", "OPENAI", "decision", "mystery"),
@@ -34,10 +35,11 @@ const catalog = [
 ];
 
 describe("workflow model compatibility", () => {
-	test("worker models are OpenAI chat or untyped models", () => {
+	test("worker models are OpenAI and Anthropic chat or untyped models", () => {
 		expect(getCompatibleWorkerModels(catalog).map((row) => row.id)).toEqual([
 			"chat",
 			"untyped",
+			"claude",
 		]);
 	});
 

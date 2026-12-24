@@ -74,10 +74,26 @@ async function validateWorkflowCatalog(
 		getCompatibleDecisionModels(catalog.modelCatalog).map((model) => model.id),
 	);
 	const toolIds = new Set(catalog.toolCatalog.map((tool) => tool.id));
+	const claudeModelIds = new Set(
+		catalog.modelCatalog
+			.filter((model) => model.provider.trim().toUpperCase() === "ANTHROPIC")
+			.map((model) => model.id),
+	);
 	for (const node of nodes) {
 		workflowNodeConfigSchemas[
 			node.nodeType as keyof typeof workflowNodeConfigSchemas
 		].parse(node.config);
+		const effort = String(node.config.reasoning_effort ?? "");
+		if (
+			node.modelId &&
+			claudeModelIds.has(node.modelId) &&
+			["none", "minimal"].includes(effort)
+		) {
+			throw new ServiceError(
+				400,
+				`Node "${node.nodeKey}" uses reasoning_effort "${effort}", which Claude models do not support. Use low, medium, high, xhigh or max.`,
+			);
+		}
 		const isDecision = node.nodeType === "decision";
 		const modelIds = isDecision ? decisionModelIds : workerModelIds;
 		if (node.modelId && !modelIds.has(node.modelId)) {

@@ -14,6 +14,7 @@ const organizationId = "019f0400-0000-7000-8000-000000000001";
 const workflowId = "019f0400-0000-7000-8000-000000000002";
 const modelId = "019f0400-0000-7000-8000-000000000003";
 const decisionModelId = "019f0400-0000-7000-8000-000000000004";
+const claudeModelId = "019f0400-0000-7000-8000-000000000005";
 const access = { userId: "user-1", organizationId };
 const definition = {
 	name: "Experiment",
@@ -86,6 +87,14 @@ function database({ member = true, revision = oldRevision } = {}) {
 						version: null,
 						type: "decision",
 						config: { decision_adapter: "openai_decisions" },
+					},
+					{
+						id: claudeModelId,
+						provider: "ANTHROPIC",
+						name: "claude-opus-5-6",
+						version: null,
+						type: "chat",
+						config: {},
 					},
 				],
 			},
@@ -230,6 +239,37 @@ describe("workflow operations", () => {
 		expect(fake.writes()).toBe(0);
 	});
 
+	test("accepts Claude worker models except with an effort they do not support", async () => {
+		const claude = (config: Record<string, unknown>) => ({
+			...definition,
+			nodes: [{ ...definition.nodes[0], modelId: claudeModelId, config }],
+		});
+		for (const reasoning_effort of ["none", "minimal"]) {
+			const fake = database();
+			await expect(
+				createWorkflow(fake.db, access, claude({ reasoning_effort })),
+			).rejects.toMatchObject({
+				status: 400,
+				message: expect.stringContaining('Node "review"'),
+			});
+			expect(fake.writes()).toBe(0);
+		}
+		for (const config of [{}, { reasoning_effort: "max" }]) {
+			await expect(
+				createWorkflow(database().db, access, claude(config)),
+			).resolves.toMatchObject({ id: workflowId });
+		}
+		// Unchanged for OpenAI models.
+		await expect(
+			createWorkflow(database().db, access, {
+				...definition,
+				nodes: [
+					{ ...definition.nodes[0], config: { reasoning_effort: "none" } },
+				],
+			}),
+		).resolves.toMatchObject({ id: workflowId });
+	});
+
 	test("round-trips the complete definition and keeps the stored canvas position", async () => {
 		const fake = database();
 		const workflow = await getWorkflow(fake.db, organizationId, workflowId);
@@ -280,7 +320,10 @@ describe("workflow operations", () => {
 			"tool",
 			"decision",
 		]);
-		expect(catalog.models.map((model) => model.id)).toEqual([modelId]);
+		expect(catalog.models.map((model) => model.id)).toEqual([
+			modelId,
+			claudeModelId,
+		]);
 		expect(catalog.decisionModels.map((model) => model.id)).toEqual([
 			decisionModelId,
 		]);
