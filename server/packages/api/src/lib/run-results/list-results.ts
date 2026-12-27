@@ -11,6 +11,7 @@ import {
 	type ResultsCursor,
 	type ResultsResponse,
 	type RunReview,
+	type RunVerdict,
 } from "@arcnem-vision/shared";
 import type { S3Client } from "bun";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -52,9 +53,12 @@ export type CurrentRun = {
 	cause_key: string | null;
 	cause_question: string | null;
 	state: ResultState;
-	// Set when a person agreed with a run that needs review.
+	// Set when a person said whether the answer is right.
 	reviewed_at: string | null;
 	reviewed_by: string | null;
+	verdict: RunVerdict | null;
+	review_note: string | null;
+	correct_answer: string | null;
 };
 
 export const inUTC = (time: SQL) =>
@@ -105,11 +109,17 @@ const failureOf = (run: CurrentRun) =>
 		keySetting: run.failure_key_setting,
 	});
 
-/** Who agreed with a run that needs review, and when. */
+/** What a person said about the answer of a run, who and when. */
 export const reviewOf = (run: CurrentRun): RunReview | null =>
-	run.reviewed_at === null
+	run.reviewed_at === null || run.verdict === null
 		? null
-		: { by: run.reviewed_by, at: new Date(run.reviewed_at).toISOString() };
+		: {
+				verdict: run.verdict,
+				note: run.review_note,
+				correctAnswer: run.correct_answer,
+				by: run.reviewed_by,
+				at: new Date(run.reviewed_at).toISOString(),
+			};
 
 const reasonOf = (run: CurrentRun) => failureOf(run).reason;
 

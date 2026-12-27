@@ -20,7 +20,7 @@ import {
 } from "@/features/realtime/dashboard-realtime-provider";
 import { refreshChanged, useGathered } from "@/features/realtime/use-gathered";
 import { RunAnswer, RunState } from "@/features/runs/components/run-result";
-import { RunReview } from "@/features/runs/components/run-review";
+import { canReview, RunReview } from "@/features/runs/components/run-review";
 import { RunStepsDetail } from "@/features/runs/components/run-steps-detail";
 import {
 	getAgentGraphRun,
@@ -167,10 +167,12 @@ function RunRow({
 							Open picture
 						</Link>
 					) : null}
-					{run.state === "needs_review" ? (
+					{canReview(run.state) ? (
 						<RunReview
 							runId={run.id}
 							review={run.review}
+							answer={run.answer}
+							question={run.question}
 							onChanged={onReviewed}
 						/>
 					) : null}

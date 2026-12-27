@@ -326,6 +326,90 @@ describe("service route helpers", () => {
 		expect(snapshot.nodes[0]?.tools).toEqual([]);
 	});
 
+	test("hashes a workflow as the agents do", () => {
+		const node = {
+			inputKey: null,
+			outputKey: null,
+			config: {},
+			agentGraphId: "workflow-1",
+			modelId: null,
+			models: null,
+			agentGraphNodeTools: [],
+		};
+		const tool = (id: string, name: string, inputSchema: object) => ({
+			tools: { id, name, description: "", inputSchema, outputSchema: {} },
+		});
+		const hash = createWorkflowExecutionSnapshotHash(
+			buildWorkflowExecutionSnapshot({
+				id: "workflow-1",
+				name: "棚 <A&B>",
+				description: null,
+				entryNode: "check_load",
+				stateSchema: { type: "object" },
+				agentGraphTemplateId: null,
+				agentGraphTemplateVersionId: null,
+				organizationId: "org-1",
+				agentGraphNodes: [
+					{
+						...node,
+						id: "node-2",
+						nodeKey: "check_load",
+						nodeType: "decision",
+						inputKey: "temp_url",
+						outputKey: "check",
+						config: {
+							note: 'Say "yes": 1.0,\n\tor \u0001 \\',
+							list: [1, 0.5, -2],
+							tiny: 1e-7,
+							large: 1e21,
+							uiPosition: { x: 10.5, y: 0 },
+						},
+						modelId: "model-1",
+						models: {
+							id: "model-1",
+							provider: "OPENAI",
+							name: "gpt-6-luna",
+							type: "decision",
+							embeddingDim: null,
+							version: "1",
+							inputSchema: null,
+							outputSchema: null,
+							config: {},
+						},
+					},
+					{
+						...node,
+						id: "node-1",
+						nodeKey: "checkArea",
+						nodeType: "tool",
+						agentGraphNodeTools: [
+							tool("t2", "read_text", {}),
+							tool("t1", "readText", { a: [] }),
+						],
+					},
+				],
+				agentGraphEdges: [
+					{
+						id: "edge-2",
+						fromNode: "check_load",
+						toNode: "END",
+						agentGraphId: "workflow-1",
+					},
+					{
+						id: "edge-1",
+						fromNode: "checkArea",
+						toNode: "check_load",
+						agentGraphId: "workflow-1",
+					},
+				],
+			}),
+		);
+		// sharedSnapshotHash in models/agents/graphs/pin_snapshot_test.go
+		expect(hash).toBe(
+			"d3ee322f5e600dd3f3ccac0652897c53867e6d70187a704e714ba1c84a80bc64",
+		);
+	});
+
 	test("hashes a workflow the same in any row order, and differently after an edit", () => {
 		const tool = (id: string, name: string) => ({
 			tools: {

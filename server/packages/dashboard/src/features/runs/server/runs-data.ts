@@ -1,12 +1,14 @@
 import {
 	type EqualFailures,
+	type ReviewRunInput,
 	runItemSchema,
-	runReviewResponseSchema,
 	runStepsResponseSchema,
 	runsResponseSchema,
+	workflowAgreementsResponseSchema,
 } from "@arcnem-vision/shared";
 import { createServerFn } from "@tanstack/react-start";
 import { fetchDashboardAPI, fetchOfOrganization } from "@/lib/api-server";
+import { saveReview } from "./save-review";
 
 /** Null when the session has another organization than the page. */
 export const getAgentGraphRuns = createServerFn({ method: "GET" })
@@ -59,19 +61,10 @@ export const getAgentGraphRun = createServerFn({ method: "GET" })
 		),
 	);
 
-/** Says that a run which needs review looks right, or takes that back. */
+/** Says whether the answer of a run is right, or takes that back with null. */
 export const reviewRun = createServerFn({ method: "POST" })
-	.validator((input: { runId: string; looksRight: boolean }) => input)
-	.handler(async ({ data }) =>
-		fetchDashboardAPI(
-			`/dashboard/runs/${encodeURIComponent(data.runId)}/review`,
-			{
-				method: data.looksRight ? "PUT" : "DELETE",
-				fallbackErrorMessage: "The review could not be saved.",
-			},
-			runReviewResponseSchema,
-		),
-	);
+	.validator((input: { runId: string; review: ReviewRunInput | null }) => input)
+	.handler(({ data }) => saveReview(data));
 
 export const getAgentGraphRunSteps = createServerFn({ method: "GET" })
 	.validator((input: { runId: string }) => input)
@@ -83,5 +76,21 @@ export const getAgentGraphRunSteps = createServerFn({ method: "GET" })
 				fallbackErrorMessage: "Failed to load workflow run steps.",
 			},
 			runStepsResponseSchema,
+		),
+	);
+
+/** Null when the session has another organization than the page. */
+export const getWorkflowAgreements = createServerFn({ method: "GET" })
+	.validator((input: { organizationId?: string }) => input)
+	.handler(async ({ data }) =>
+		fetchOfOrganization(
+			data.organizationId,
+			"/dashboard/workflows/agreement",
+			new URLSearchParams(),
+			{
+				method: "GET",
+				fallbackErrorMessage: "Failed to load how often people agreed.",
+			},
+			workflowAgreementsResponseSchema,
 		),
 	);

@@ -11,6 +11,9 @@ function WorkflowsSection() {
 	const { dashboard, showArchived, library } = useDashboard();
 	return (
 		<WorkflowLibraryPanel
+			// Another organization starts with its own reviews.
+			key={dashboard.organization?.id}
+			organizationId={dashboard.organization?.id}
 			workflowTemplates={dashboard.workflowTemplates}
 			workflows={dashboard.workflows}
 			showArchived={showArchived}

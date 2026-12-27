@@ -119,6 +119,7 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 				ProjectID:  result.Document.ProjectID,
 				DocumentID: result.Document.ID,
 				CreateRun:  true,
+				Snapshot:   result.GraphSnapshot,
 			},
 		)
 		if err != nil {

@@ -27,8 +27,18 @@ const resultDocumentSchema = z.object({
 	thumbnailUrl: z.string().min(1),
 });
 
-// "Looks right": a person agreed with a run that needs review.
+export const runVerdictSchema = z.enum(["right", "wrong"], {
+	error: "verdict must be right or wrong",
+});
+
+export type RunVerdict = z.infer<typeof runVerdictSchema>;
+
+// What a person said about the answer of a run that finished.
 export const runReviewSchema = z.object({
+	verdict: runVerdictSchema,
+	// Only for wrong: what is wrong, and what the answer should have been.
+	note: z.string().nullable(),
+	correctAnswer: z.string().nullable(),
 	// The name of the person, or null when the account is gone.
 	by: z.string().nullable(),
 	at: z.string().min(1),
@@ -42,6 +52,58 @@ export const runReviewResponseSchema = z.object({
 
 export type RunReviewResponse = z.infer<typeof runReviewResponseSchema>;
 
+export const MAX_REVIEW_NOTE = 500;
+export const MAX_CORRECT_ANSWER = 200;
+
+const optionalText = (name: string, max: number) =>
+	z
+		.string({ error: `${name} must be a text` })
+		.trim()
+		.max(max, `${name} must be ${max} characters or fewer`)
+		.nullish()
+		.transform((text) => text || null);
+
+export const reviewRunInputSchema = z.discriminatedUnion(
+	"verdict",
+	[
+		z.object({ verdict: z.literal("right") }),
+		z.object({
+			verdict: z.literal("wrong"),
+			note: optionalText("note", MAX_REVIEW_NOTE),
+			correctAnswer: optionalText("correctAnswer", MAX_CORRECT_ANSWER),
+		}),
+	],
+	{ error: "verdict must be right or wrong" },
+);
+
+export type ReviewRunInput = z.input<typeof reviewRunInputSchema>;
+
+// How often people agreed with one step of one version of a workflow, with one
+// model. A review that was taken back does not count.
+export const workflowAgreementSchema = z.object({
+	workflowId: z.string().min(1),
+	// The hash of the workflow as it ran, and when it first ran. Null for runs
+	// from before the hash was stored.
+	version: z.string().nullable(),
+	versionSince: z.string().min(1),
+	// Null in reviews from before the step was stored, and without an answer.
+	step: z.string().nullable(),
+	model: z.string().nullable(),
+	right: z.number().int().min(0),
+	wrong: z.number().int().min(0),
+});
+
+export type WorkflowAgreement = z.infer<typeof workflowAgreementSchema>;
+
+export const workflowAgreementsResponseSchema = z.object({
+	// The latest version of each workflow first.
+	agreements: z.array(workflowAgreementSchema),
+});
+
+export type WorkflowAgreementsResponse = z.infer<
+	typeof workflowAgreementsResponseSchema
+>;
+
 export const resultLineSchema = z.object({
 	// The latest run of the line.
 	runId: z.string().min(1),
@@ -50,7 +112,7 @@ export const resultLineSchema = z.object({
 	workflowId: z.string().min(1),
 	workflowName: z.string().min(1),
 	state: resultStateSchema,
-	// Set only while the state is needs_review, which it does not change.
+	// Only for a run that is done or needs review. It does not change the state.
 	review: runReviewSchema.nullable(),
 	// Such as "Yes", "Billing" or "3"; null while there is none.
 	answer: z.string().nullable(),

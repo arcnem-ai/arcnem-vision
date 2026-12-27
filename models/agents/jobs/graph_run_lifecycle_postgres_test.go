@@ -527,6 +527,36 @@ func TestRepeatAfterACrashContinuesTheRunPostgres(t *testing.T) {
 	}
 }
 
+func TestUploadRunStoresItsWorkflowPostgres(t *testing.T) {
+	l := newLifecycle(t)
+	version := func() (hash string) {
+		t.Helper()
+		// Each upload here has the same run ID.
+		mustExec(t, l.db, `DELETE FROM agent_graph_runs`)
+		l.start("process-document-upload", uploadEvent()).finish(t)
+		var run struct{ Hash, Entry, Model string }
+		if err := l.db.Raw(`SELECT graph_snapshot_hash AS hash,
+				graph_snapshot #>> '{agent_graph,entry_node}' AS entry,
+				graph_snapshot #>> '{nodes,0,model,name}' AS model
+			FROM agent_graph_runs`).Scan(&run).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(run.Hash) != 64 || run.Entry != "describe" || run.Model != "test-model" {
+			t.Fatalf("run = %+v, want its hash, its first step and the model", run)
+		}
+		return run.Hash
+	}
+
+	first := version()
+	if again := version(); again != first {
+		t.Errorf("hash = %s, want the %s of the same workflow", again, first)
+	}
+	mustExec(t, l.db, `UPDATE agent_graph_nodes SET config = config || '{"max_iterations": 3}' WHERE node_key = 'describe'`)
+	if edited := version(); edited == first {
+		t.Error("an edited workflow has the hash of the one before it")
+	}
+}
+
 func TestStepThatFailsForGoodClosesTheRunPostgres(t *testing.T) {
 	for _, name := range []string{"process-document-upload", "workflow-execute"} {
 		t.Run(name, func(t *testing.T) {

@@ -276,8 +276,8 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 
 セッションの組織について、概要画面の2つの一覧を新しい順で返します。
 
-- `needs_person`: 直近14日間に失敗した実行と確認が必要な実行です。同じワークフローが同じドキュメントで再び実行されるか、確認が必要な実行を誰かが[問題なしと確認する](#確認を完了する)と、一覧から外れます。同じワークフローで `reason` も同じ失敗は1行にまとまります。
-- `read`: ワークフローと画像の組み合わせごとの最新の実行のうち、完了したもの、実行中のもの、確認が必要だったが問題なしと確認されたものです。`since` を付けると、その UTC 時刻以降に始まった実行だけになります。
+- `needs_person`: 直近14日間に失敗した実行と確認が必要な実行です。同じワークフローが同じドキュメントで再び実行されるか、誰かが[結果を評価する](#結果を評価する)と、一覧から外れます。同じワークフローで `reason` も同じ失敗は1行にまとまります。
+- `read`: ワークフローと画像の組み合わせごとの最新の実行のうち、完了したもの、実行中のもの、確認が必要だったが評価が付いたものです。`since` を付けると、その UTC 時刻以降に始まった実行だけになります。
 
 `limit` は 1 から 100 で、既定値は 20 です。
 
@@ -320,22 +320,63 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 - `confidence` は decision では 0 から 1 の数値、worker が示した場合は `low`、`medium`、`high`、それ以外は null です。
 - `reason` は、失敗した実行と確認が必要な実行の理由を1文で示します。`failedNodeKey` は失敗した実行が止まったステップです。エラーの全文は実行の詳細に残ります。
 - `advice` は、失敗した実行への対処を示します。ない場合は null です。
-- `review` は、確認が必要な実行を誰かが問題なしと確認した後は `{ "by": "<名前>", "at": "<時刻>" }`、それ以外は null です。そのアカウントがなくなった場合、`by` は null です。`state` は `needs_review` のままです。
+- `review` は、回答について人が付けた評価です。`verdict`(`right` または `wrong`)、`note`、`correctAnswer`、`by`、`at` を持ちます。評価がなければ null で、そのアカウントがなくなった場合、`by` は null です。`state` は変わりません。
 
-### 確認を完了する
+### 結果を評価する
 
 ```http
 PUT /api/dashboard/runs/:id/review
 DELETE /api/dashboard/runs/:id/review
 ```
 
-`PUT` は確認が必要な実行を問題なしとし、`DELETE` はそれを取り消します。どちらもリクエストボディはなく、組織のメンバー全員が使えます。その実行は、組織の全員の `needs_person` から外れるか、一覧に戻ります。レスポンスは現在の確認の状態です。
+`PUT` は、`done` または `needs_review` の実行について、回答が正しいかどうかを記録します。ボディは `{ "verdict": "right" }` です。誤っている場合は次のように送ります。
 
 ```json
-{ "review": { "by": "Aiko Tanaka", "at": "2026-12-24T10:02:00.000Z" } }
+{ "verdict": "wrong", "note": "One strap is open.", "correctAnswer": "No" }
 ```
 
-`DELETE` の後、`review` は null です。どちらも繰り返して安全で、`by` には最初に確認した人が残ります。確認が不要な実行への `PUT` は409、ほかの組織の実行は404になります。同じワークフローが同じドキュメントで新しく実行されると、その実行は未確認の状態で始まります。
+`note`(500文字まで)と `correctAnswer`(200文字まで)は任意です。回答のない実行に `correctAnswer` は付けられません。`DELETE` はボディなしで評価を取り消します。どちらも組織のメンバー全員が使えます。確認が必要だった実行は、組織の全員の `needs_person` から外れるか、一覧に戻ります。レスポンスは現在の評価です。
+
+```json
+{
+  "review": {
+    "verdict": "wrong",
+    "note": "One strap is open.",
+    "correctAnswer": "No",
+    "by": "Aiko Tanaka",
+    "at": "2026-12-24T10:02:00.000Z"
+  }
+}
+```
+
+`DELETE` の後、`review` は null ですが、記録は取り消した時刻と人とともにデータベースに残ります。どちらも繰り返して安全で、`by` には最初に評価した人が残ります。実行中または失敗した実行への `PUT` と、別の評価がすでにある場合の `PUT` は409になります。後者は、先にその評価を取り消してください。ほかの組織の実行は404になります。同じワークフローが同じドキュメントで新しく実行されると、その実行は評価のない状態で始まります。
+
+### 評価の一致率
+
+```http
+GET /api/dashboard/workflows/agreement?organizationId=<orgId>
+```
+
+組織の実行に付いた評価を、ワークフローのバージョン、ステップ、モデルごとに数えます。各ワークフローの新しいバージョンが先に並びます。取り消された評価は数えません。
+
+```json
+{
+  "agreements": [
+    {
+      "workflowId": "<agentGraphId>",
+      "version": "<graph_snapshot_hash>",
+      "versionSince": "2026-12-18T09:00:00.000Z",
+      "step": "Quality gate",
+      "model": "OPENAI / gpt-6-luna",
+      "right": 23,
+      "wrong": 2
+    }
+  ]
+}
+```
+
+- `version` は、実行が使ったワークフローのハッシュです。保存するたびに新しくなります。`versionSince` は、そのバージョンが最初に実行された時刻です。ハッシュが保存される前の実行では `version` が null です。
+- `step` は回答を出したステップです。わからない場合、`step` と `model` は null です。
 
 ## 失敗が続くワークフロー
 

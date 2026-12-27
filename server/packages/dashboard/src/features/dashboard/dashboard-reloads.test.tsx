@@ -110,6 +110,9 @@ const { DashboardRealtimeProvider } = await import(
 	"@/features/realtime/dashboard-realtime-provider"
 );
 const { KeysPanel } = await import("./components/keys-panel");
+const { WorkflowLibraryPanel } = await import(
+	"./components/workflow-library-panel"
+);
 const { WorkflowCanvasEditor } = await import(
 	"./components/workflow-canvas-editor"
 );
@@ -1757,7 +1760,13 @@ test("run again shows its progress in the row", async () => {
 const needsHead = (container: Element) =>
 	container.querySelector("h2")?.parentElement?.textContent;
 
-const REVIEWED = { by: "Ada", at: CREATED_AT };
+const REVIEWED = {
+	verdict: "right" as const,
+	note: null,
+	correctAnswer: null,
+	by: "Ada",
+	at: CREATED_AT,
+};
 
 const reviewLine = (name: string, startedAt: number, more = {}) =>
 	resultLine(name, startedAt, {
@@ -1772,7 +1781,7 @@ test("Looks right removes the line, and lowers the count", async () => {
 		[resultLine("dock", 1)],
 	);
 	answers.set(runsData.reviewRun, ({ data }) => ({
-		review: data.looksRight ? REVIEWED : null,
+		review: data.review ? REVIEWED : null,
 	}));
 	const { container } = await mountOverview(() => answer);
 	expect(needsHead(container)).toBe("Needs you2");
@@ -1784,7 +1793,7 @@ test("Looks right removes the line, and lowers the count", async () => {
 	await click(buttonWith(container, "Looks right"));
 	expect(calls.find((call) => call.fn === runsData.reviewRun)?.data).toEqual({
 		runId: "run-sign-5",
-		looksRight: true,
+		review: { verdict: "right" },
 	});
 	expect(shownLines(container)).toEqual(["stall.png", "dock.png"]);
 	expect(needsHead(container)).toBe("Needs you1");
@@ -1864,7 +1873,7 @@ test("the page of a picture says who agreed, and takes it back", async () => {
 		results: [{ ...priceResult, state: "needs_review", review }],
 	}));
 	answers.set(runsData.reviewRun, ({ data }) => {
-		review = data.looksRight ? REVIEWED : null;
+		review = data.review ? REVIEWED : null;
 		return { review };
 	});
 	const { container } = await mount(() =>
@@ -1877,6 +1886,156 @@ test("the page of a picture says who agreed, and takes it back", async () => {
 	await click(buttonWith(container, "Take back"));
 	expect(container.textContent).toContain("Needs review");
 	expect(buttonWith(container, "Looks right")).toBeDefined();
+});
+
+test("the page of a picture says wrong, and what would be right", async () => {
+	let review: RunItem["review"] = null;
+	answerDocumentDetails();
+	// The run was sure, and nothing asked for a review.
+	answers.set(documentsData.getDocumentResults, () => ({
+		results: [
+			{ ...priceResult, state: "done", answer: "Yes", question: "OK", review },
+		],
+	}));
+	answers.set(runsData.reviewRun, ({ data }) => {
+		const said = data.review as typeof REVIEWED | null;
+		review = said && { ...REVIEWED, ...said };
+		return { review };
+	});
+	const { container } = await mount(() =>
+		gallery(["a"], null, "", 0, picturePage("a")),
+	);
+	const dialog = () => document.querySelector('[role="dialog"]') as Element;
+	await click(buttonWith(container, "Wrong"));
+	expect(dialog().textContent).toContain("OK: Yes");
+	const [answer, note] = [...dialog().querySelectorAll("input, textarea")] as [
+		HTMLInputElement,
+		HTMLTextAreaElement,
+	];
+	expect(answer.value).toBe("No");
+	await type(note, "One strap is open.");
+	await click(buttonWith(dialog(), "Save"));
+
+	expect(calls.find((call) => call.fn === runsData.reviewRun)?.data).toEqual({
+		runId: priceResult.runId,
+		review: {
+			verdict: "wrong",
+			note: "One strap is open.",
+			correctAnswer: "No",
+		},
+	});
+	expect(dialog()).toBeNull();
+	expect(container.textContent).toContain("Wrong, says Ada");
+	expect(container.textContent).toContain("Right answer: No");
+	expect(container.textContent).toContain("One strap is open.");
+	expect(document.activeElement?.textContent).toBe("Take back");
+
+	await click(buttonWith(container, "Take back"));
+	expect(container.textContent).not.toContain("says Ada");
+	expect(buttonWith(container, "Wrong")).toBeDefined();
+});
+
+test("a review that is not saved keeps what the person wrote", async () => {
+	answerDocumentDetails();
+	answers.set(documentsData.getDocumentResults, () => ({
+		results: [{ ...priceResult, state: "done", review: null }],
+	}));
+	answers.set(runsData.reviewRun, () => {
+		throw new Error("down");
+	});
+	const { container } = await mount(() =>
+		gallery(["a"], null, "", 0, picturePage("a")),
+	);
+	await click(buttonWith(container, "Wrong"));
+	const dialog = document.querySelector('[role="dialog"]') as Element;
+	const note = dialog.querySelector("textarea") as HTMLTextAreaElement;
+	await type(note, "Too dark");
+	await click(buttonWith(dialog, "Save"));
+	expect(document.contains(dialog)).toBe(true);
+	expect(note.value).toBe("Too dark");
+});
+
+test("a running or failed run has no review", async () => {
+	answerDocumentDetails();
+	for (const state of ["running", "failed"]) {
+		answers.set(documentsData.getDocumentResults, () => ({
+			results: [{ ...priceResult, state, review: null }],
+		}));
+		const { container } = await mount(() =>
+			gallery(["a"], null, "", 0, picturePage("a")),
+		);
+		expect(buttonWith(container, "Looks right")).toBeUndefined();
+		expect(buttonWith(container, "Wrong")).toBeUndefined();
+	}
+});
+
+test("the workflows say how often people agreed, by version, step and model", async () => {
+	const workflow = (id: string, name: string) => ({
+		id,
+		name,
+		description: null,
+		archivedAt: null,
+		attachedWorkflowKeyCount: 1,
+		nodeTypeCounts: {
+			decision: 1,
+			worker: 0,
+			supervisor: 0,
+			condition: 0,
+			tool: 0,
+		},
+	});
+	const line = {
+		workflowId: "load",
+		version: "abcdef0123",
+		versionSince: CREATED_AT,
+		step: "Check load",
+		model: "OPENAI / luna",
+		right: 7,
+		wrong: 1,
+	};
+	answers.set(runsData.getWorkflowAgreements, () => ({
+		agreements: [
+			line,
+			{ ...line, model: "OPENAI / terra", right: 1, wrong: 0 },
+			{ ...line, version: null, step: null, model: null, right: 0, wrong: 1 },
+		],
+	}));
+	const { container } = await mount(() => (
+		<WorkflowLibraryPanel
+			{...({} as ComponentProps<typeof WorkflowLibraryPanel>)}
+			organizationId="org-1"
+			workflowTemplates={[]}
+			workflows={
+				[
+					workflow("load", "Load check"),
+					workflow("shelf", "Shelf check"),
+				] as unknown as DashboardData["workflows"]
+			}
+			showArchived={false}
+		/>
+	));
+	const rows = [...container.querySelectorAll("section li")]
+		.map((row) => row.textContent)
+		.filter((text) => text?.includes("check"));
+	expect(rows[0]).toContain("80% of 10");
+	expect(rows[1]).toContain("No reviews");
+
+	await click(buttonWith(container, "80% of 10"));
+	const cells = [...document.querySelectorAll('[role="dialog"] tbody tr')].map(
+		(row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+	);
+	expect(cells).toEqual([
+		[
+			expect.stringMatching(/^abcdef0 since \d+ \w+$/),
+			"88% of 8",
+			"Check load",
+			"OPENAI / luna",
+			"7",
+			"1",
+		],
+		["", "100% of 1", "Check load", "OPENAI / terra", "1", "0"],
+		["Not known", "0% of 1", "Not known", "Not known", "0", "1"],
+	]);
 });
 
 test("a workflow that does not start leaves the button", async () => {
