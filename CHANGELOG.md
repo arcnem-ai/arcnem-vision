@@ -18,6 +18,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - The first sweep closes old runs that never ended, and sends a `workflow.failed` webhook for those with an endpoint, at most 100 runs every 10 minutes. With a self-hosted Inngest server nothing needs to be registered by hand: the agents register the new functions when they start.
 - **Image models name their adapter.** Migration `0020` adds `segmentation_adapter`, `text_reader_adapter` or `embedding_adapter` to the config of the existing Replicate models. `text_reader_adapter` replaces `ocr_adapter`; its values are `replicate_deepseek_markdown` and `replicate_dots_confidence`. A segmentation, OCR or embedding model that you added yourself for another provider now fails; before, it was sent to Replicate.
 - Migration `0021` adds generated text search columns with an index to `document_descriptions` and `document_ocr_results`. Reads and writes of these two tables wait while it runs, so expect a pause on a large database.
+- With `DOCUMENT_SEARCH_MODE=hybrid`, saving a description now makes one OpenAI embedding request. Set `lexical` to make none.
 
 ### Added
 
@@ -42,6 +43,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Model answers of a failed step.** The model, host, tokens and cost of the calls that were answered are kept when a step fails or runs out of time.
 - **Read checks.** The dashboard checks the current organization membership for every document, document chat stays inside its selection, and the keys of an archived project answer 401.
 - **One contract per image job.** The MCP tools call segmentation, OCR and embedding models through one interface each, and the model record names the adapter. An unknown adapter or the wrong provider fails before an image is sent. An embedding whose length is not the model's `embedding_dim` is refused. Stored results do not change.
+- **Fast document search.** Semantic search and similar documents use the vector indexes, and text search no longer parses every text for each question. A description is embedded when it is saved; a search catches up on at most 64 and still answers when the embedding fails.
 
 ### Fixed
 
@@ -51,6 +53,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A repeat does not pay twice.** When the agents stop in the middle of a run, the repeat continues it, and only the node that was cut off calls its model or tool again. Before, the whole graph ran again, and an upload left a second run that stayed `running`.
 - **Supervisor workflows with a large photo.** A photo over about 2 MB failed the run after its model calls. The run state now holds a reference to the image instead of the image.
 - **A supervisor that finishes at once.** A run whose supervisor answers `FINISH` on its first turn completes instead of failing.
+- **One model per similarity ranking.** Similar descriptions, and a workflow key's similar documents, no longer mix the distances of two embedding models.
 
 ## 0.3.0 (2026-12-19)
 

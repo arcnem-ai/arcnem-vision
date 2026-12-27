@@ -7,6 +7,7 @@ require (
 	github.com/arcnem-ai/arcnem-vision/models/shared v0.0.0-20260428042307-628c880a150f
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/replicate/replicate-go v0.26.0
+	gorm.io/driver/postgres v1.6.3
 	gorm.io/gorm v1.31.2
 )
 
@@ -51,5 +52,4 @@ require (
 	golang.org/x/text v0.42.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/tools v0.50.0 // indirect
-	gorm.io/driver/postgres v1.6.3 // indirect
 )

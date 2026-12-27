@@ -109,8 +109,8 @@ func buildDescriptionSemanticSignalSet(
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureLatestDescriptionEmbeddingsInScope(ctx, db, scope, model); err != nil {
-		return nil, err
+	if err := embedMissingDescriptionsInScope(ctx, db, scope, model); err != nil {
+		logDescriptionEmbeddingFailure(err)
 	}
 
 	rows, err := runDescriptionSemanticSearch(

@@ -2,12 +2,20 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
+
+// The caller waits for this: a workflow step that saves a description, or a
+// search.
+const descriptionEmbeddingTimeout = 15 * time.Second
 
 type missingDescriptionEmbeddingRow struct {
 	DocumentDescriptionID string `gorm:"column:document_description_id"`
@@ -35,97 +43,191 @@ func ensureOpenAITextEmbeddingModel(db *gorm.DB) (*dbmodels.Model, error) {
 	)
 }
 
-func ensureLatestDescriptionEmbeddingsInScope(
+// embedMissingDescriptionsInScope embeds at most one batch of latest
+// descriptions that have no text vector, newest documents first. Descriptions
+// are embedded when they are written; this catches up on the ones that were not.
+func embedMissingDescriptionsInScope(
 	ctx context.Context,
 	db *gorm.DB,
 	scope ChatDocumentScope,
 	model *dbmodels.Model,
 ) error {
 	filters, args := buildDocumentScopeFilters("d", scope)
+	// Usually nothing is missing. Materialized, so that the planner looks for the
+	// latest description of the missing ones only and not of every document.
 	query := fmt.Sprintf(`
-		SELECT
-			latest_description.id AS document_description_id,
-			latest_description.text
-		FROM documents d
-		INNER JOIN LATERAL (
-			SELECT dd.id, dd.text
+		WITH missing AS MATERIALIZED (
+			SELECT dd.id, dd.document_id, dd.text
 			FROM document_descriptions dd
-			WHERE dd.document_id = d.id
-			ORDER BY dd.created_at DESC
-			LIMIT 1
-		) latest_description ON TRUE
-		LEFT JOIN document_description_embeddings dde
-			ON dde.document_description_id = latest_description.id
-			AND dde.model_id = ?
-			AND dde.embedding_dim = ?
-		WHERE NOT EXISTS (
-			SELECT 1
-			FROM document_segmentations ds_hidden
-			WHERE ds_hidden.segmented_document_id = d.id
+			WHERE NOT EXISTS (
+				SELECT 1
+				FROM document_description_embeddings dde
+				WHERE dde.document_description_id = dd.id
+					AND dde.model_id = ?
+					AND dde.embedding_dim = ?
+			)
+				AND dd.text ~ '\S'
 		)
+		SELECT
+			dd.id AS document_description_id,
+			dd.text
+		FROM missing dd
+		INNER JOIN documents d ON d.id = dd.document_id
+		WHERE dd.id = (
+				SELECT latest.id
+				FROM document_descriptions latest
+				WHERE latest.document_id = d.id
+				ORDER BY latest.created_at DESC
+				LIMIT 1
+			)
 			AND %s
-			AND dde.id IS NULL
+			AND %s
 		ORDER BY d.created_at DESC
-	`, filters)
+		LIMIT ?
+	`, visibleDocumentFilter, filters)
 
 	var rows []missingDescriptionEmbeddingRow
 	queryArgs := append([]any{model.ID, openAITextEmbeddingDim}, args...)
+	queryArgs = append(queryArgs, openAIEmbeddingBatchSize)
 	if err := db.WithContext(ctx).Raw(query, queryArgs...).Scan(&rows).Error; err != nil {
 		return fmt.Errorf(
 			"search_documents_in_scope missing description embeddings query failed: %w",
 			err,
 		)
 	}
-	if len(rows) == 0 {
-		return nil
-	}
+	return embedDescriptions(ctx, db, model, rows)
+}
 
-	texts := make([]string, 0, len(rows))
+// embedWrittenDescription replaces the text vector of a description that was
+// just written. The description is saved already, so a failure is only logged:
+// without a vector, a later search embeds it.
+func embedWrittenDescription(ctx context.Context, db *gorm.DB, descriptionID string, text string) {
+	mode, err := loadDocumentSearchMode()
+	if err != nil || mode != documentSearchModeHybrid {
+		return
+	}
+	model, err := ensureOpenAITextEmbeddingModel(db.WithContext(ctx))
+	if err == nil {
+		err = embedDescriptions(ctx, db, model, []missingDescriptionEmbeddingRow{
+			{DocumentDescriptionID: descriptionID, Text: text},
+		})
+	}
+	if err != nil {
+		logDescriptionEmbeddingFailure(err)
+	}
+}
+
+// logDescriptionEmbeddingFailure leaves out the provider's own text.
+func logDescriptionEmbeddingFailure(err error) {
+	reason := "the request or the save failed"
+	var status openAIStatusError
+	if errors.As(err, &status) {
+		reason = fmt.Sprintf("OpenAI answered %d", status.StatusCode)
+	} else if errors.Is(err, errOpenAIKeyMissing) {
+		reason = "OPENAI_API_KEY is not set"
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		reason = "the request timed out"
+	}
+	log.Printf("descriptions not embedded for document search, a later search tries again: %s", reason)
+}
+
+func embedDescriptions(
+	ctx context.Context,
+	db *gorm.DB,
+	model *dbmodels.Model,
+	rows []missingDescriptionEmbeddingRow,
+) error {
 	pendingRows := make([]missingDescriptionEmbeddingRow, 0, len(rows))
 	for _, row := range rows {
-		normalized := normalizeEmbeddingText(row.Text)
-		if normalized == "" {
-			continue
+		if normalizeEmbeddingText(row.Text) != "" {
+			pendingRows = append(pendingRows, row)
 		}
-		pendingRows = append(pendingRows, row)
-		texts = append(texts, normalized)
 	}
 	if len(pendingRows) == 0 {
 		return nil
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, descriptionEmbeddingTimeout)
+	defer cancel()
+
+	err := embedDescriptionBatch(ctx, db, model, pendingRows)
+	if !isOpenAIRefusal(err) {
+		return err
+	}
+	// OpenAI refuses a whole request for one bad text. Each vector is saved at
+	// once, so the next search goes on from here if the time runs out.
+	for _, row := range pendingRows {
+		if len(pendingRows) > 1 {
+			err = embedDescriptionBatch(ctx, db, model, []missingDescriptionEmbeddingRow{row})
+		}
+		if isOpenAIRefusal(err) {
+			log.Printf("description %s not embedded for document search: OpenAI refused its text", row.DocumentDescriptionID)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isOpenAIRefusal(err error) bool {
+	var status openAIStatusError
+	return errors.As(err, &status) && status.StatusCode == http.StatusBadRequest
+}
+
+func embedDescriptionBatch(
+	ctx context.Context,
+	db *gorm.DB,
+	model *dbmodels.Model,
+	rows []missingDescriptionEmbeddingRow,
+) error {
+	texts := make([]string, len(rows))
+	for index, row := range rows {
+		texts[index] = row.Text
+	}
 	embeddings, err := buildOpenAITextEmbeddings(ctx, texts)
 	if err != nil {
 		return err
 	}
-	if len(embeddings) != len(pendingRows) {
+	if len(embeddings) != len(rows) {
 		return fmt.Errorf(
 			"OpenAI embedding count mismatch: expected %d, got %d",
-			len(pendingRows),
+			len(rows),
 			len(embeddings),
 		)
 	}
+	return saveDescriptionEmbeddings(ctx, db, model, rows, embeddings)
+}
 
-	records := make([]dbmodels.DocumentDescriptionEmbedding, 0, len(pendingRows))
-	for index, row := range pendingRows {
-		records = append(records, dbmodels.DocumentDescriptionEmbedding{
-			DocumentDescriptionID: row.DocumentDescriptionID,
-			ModelID:               model.ID,
-			EmbeddingDim:          openAITextEmbeddingDim,
-			Embedding:             embeddings[index],
-		})
+// saveDescriptionEmbeddings skips a description that was rewritten while its
+// text was embedded. The lock makes a rewrite at the same moment wait, and that
+// rewrite then removes the vector saved here.
+func saveDescriptionEmbeddings(
+	ctx context.Context,
+	db *gorm.DB,
+	model *dbmodels.Model,
+	rows []missingDescriptionEmbeddingRow,
+	embeddings []string,
+) error {
+	values := strings.TrimSuffix(strings.Repeat("(?::uuid, ?, ?), ", len(rows)), ", ")
+	args := []any{model.ID, openAITextEmbeddingDim}
+	for index, row := range rows {
+		args = append(args, row.DocumentDescriptionID, row.Text, embeddings[index])
 	}
-
-	if err := db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{
-			{Name: "document_description_id"},
-			{Name: "model_id"},
-			{Name: "embedding_dim"},
-		},
-		DoUpdates: clause.AssignmentColumns([]string{"embedding", "updated_at"}),
-	}).Create(&records).Error; err != nil {
+	if err := db.WithContext(ctx).Exec(fmt.Sprintf(`
+		INSERT INTO document_description_embeddings
+			(document_description_id, model_id, embedding_dim, embedding)
+		SELECT dd.id, ?::uuid, ?::int, embedded.vector::vector
+		FROM (VALUES %s) embedded (id, text, vector)
+		INNER JOIN document_descriptions dd
+			ON dd.id = embedded.id AND dd.text = embedded.text
+		ORDER BY dd.id
+		FOR SHARE OF dd
+		ON CONFLICT (document_description_id, model_id, embedding_dim)
+			DO UPDATE SET embedding = EXCLUDED.embedding, updated_at = now()
+	`, values), args...).Error; err != nil {
 		return fmt.Errorf("failed to save OpenAI description embeddings: %w", err)
 	}
-
 	return nil
 }
