@@ -126,6 +126,7 @@ async function seedMemberOfTwoOrganizations(db: PGDB) {
 			read: await get(`/${target.document.id}`),
 			ocr: await get(`/${target.document.id}/ocr`),
 			segmentations: await get(`/${target.document.id}/segmentations`),
+			findings: await get(`/${target.document.id}/findings`),
 			run: await post(`/${target.document.id}/run`, {
 				workflowId: randomUUID(),
 			}),
@@ -145,6 +146,7 @@ const refused = {
 	read: 403,
 	ocr: 403,
 	segmentations: 403,
+	findings: 403,
 	run: 403,
 	presign: 403,
 	acknowledge: 403,

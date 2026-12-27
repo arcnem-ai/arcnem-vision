@@ -83,6 +83,7 @@ func prepareImageDataURL(ctx context.Context, rawInput string) (string, error) {
 		MaxBytes:         serviceImageMaxBytes,
 		MaxDimension:     serviceImageMaxDimension,
 		MaxDownloadBytes: serviceImageMaxDownloadBytes,
+		Upright:          true,
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to optimize image input: %w", err)

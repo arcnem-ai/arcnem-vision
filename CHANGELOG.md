@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0023` before you start the new API and agents.
+- Apply the migrations `0017` to `0024` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -25,6 +25,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - A stored workflow that breaks one of the new save rules keeps running as before, but has to be corrected the next time someone saves it. `server/packages/db/queries/workflows-refused-by-save.sql` lists them; it is one `SELECT` that writes nothing.
 - Migration `0023` adds the table `model_inference_calls`. Apply it before the new MCP service starts. Without it the tools work, but their model calls are not recorded. The agents and the MCP service can start in either order.
 - The **Document Segmentation Showcase** definition uses `vufinder/sam3` in place of `tmappdev/lang-segment-anything`. A workflow or template that already exists keeps its model; change it in the dashboard. Deploy the MCP service before you use the new model.
+- Migration `0024` adds the nullable columns `findings` and `agent_graph_run_id` to `document_ocr_results` and `document_segmentations`, and three indexes, one of them on `agent_graph_runs`. It changes no rows. Writes to these tables wait while it runs. Apply it before the new API and MCP service start: a new MCP service on the old schema cannot save OCR and segmentation results. Results from before it have no places.
 
 ### Added
 
@@ -43,6 +44,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Time limit and price per image model.** `config.timeout_seconds` limits a call, and Replicate stops the job at the same limit. `config.price` adds a cost estimate to the record. Both are optional.
 - **One result line per run.** `GET /api/dashboard/results` lists each run with its document, short answer, how sure the system is, and its state: running, failed, needs review or done. Runs that need a person come first. The [Decision Nodes guide](server/packages/site/src/content/docs/guides/decision-nodes.md#when-a-run-needs-review) has the rule for "needs review".
 - **Segmentation with SAM 3.** The catalog gains `REPLICATE` / `vufinder/sam3`, Meta's SAM 3 with a text prompt. It returns every matching object with a score, a box and its pixels in a common mask result. See [Segmentation models](server/packages/site/src/content/docs/guides/model-providers.md#segmentation-models).
+- **Where things are in a picture.** `GET /api/dashboard/documents/:id/findings` returns every area and text that segmentation and OCR found, with a label, a confidence and a box in fractions of the picture, in one shape for every model.
+- **The reason of a decision.** A decision answer keeps a `reason` of at most two sentences when the model gives one. The decision APIs in the catalog do not document one today.
 
 ### Changed
 
@@ -66,6 +69,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **One MCP session per run.** The tool calls of a run share one session instead of opening one each.
 - **Image models are repeated.** A request to Replicate is tried up to three times when Replicate is busy, limits the rate or cannot be reached. A job that Replicate may have accepted is never submitted again.
 - **A new, quiet base for the dashboard.** One set of colors, sizes, corners and icons replaces the old look, with Inter bundled. Overview, Pictures, Workflows, Runs and Keys each have their own address, and the picture search is in the top bar. Old `/?tab=` links still open. [docs/dashboard-look.md](docs/dashboard-look.md) describes the look.
+- **Upright photos, small ones too.** A small photo that its EXIF data turns is re-encoded upright before a model sees it, so that boxes fit the picture.
 
 ### Removed
 

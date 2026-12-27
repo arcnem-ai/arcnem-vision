@@ -226,6 +226,35 @@ GET /api/dashboard/documents/:id/segmentations
 - `prompt`
 - 保存済みの派生画像がある場合は、その `document` 情報
 
+### 見つかったものとその位置を読む
+
+```http
+GET /api/dashboard/documents/:id/findings
+```
+
+`results` には、ドキュメントのセグメンテーションと OCR 結果が1件ずつ、新しい順に最大50件入ります。`?runId=` を付けると、1つのワークフロー実行の結果だけを返します。各項目には次の情報が含まれます。
+
+- `source`: `segmentation` または `ocr`
+- `id`、`runId`、`modelLabel`、`createdAt`。`runId` と `modelLabel` は不明な場合 `null`
+- `findings`: 見つかったもの。このフィールドができる前の結果など、位置が不明な場合は `null`。空の配列は何も見つからなかったことを表します。
+
+1件の形はどのモデルでも同じです。
+
+```json
+{
+  "kind": "text",
+  "label": "Section-header",
+  "text": "Directions",
+  "confidence": 0.56,
+  "box": [0.35, 0.401, 0.413, 0.418]
+}
+```
+
+- `kind`: 物は `area`、読み取った文字は `text`
+- `label`: 物の名前、または文字ブロックの種類
+- `confidence`: 0〜1。モデルが返さない場合は `null`
+- `box`: 正しい向きの画像の左上を原点とした割合 `[xMin, yMin, xMax, yMax]`、または `null`
+
 ## 根拠付きコレクションチャット
 
 ```http

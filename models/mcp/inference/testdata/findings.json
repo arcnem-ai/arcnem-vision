@@ -1,0 +1,394 @@
+{
+	"deepseek": [
+		{
+			"kind": "text",
+			"label": "sub_title",
+			"text": "Aspire OCR and Barcode Recognition",
+			"confidence": null,
+			"box": [
+				0.13013013013013014,
+				0.07207207207207207,
+				0.6246246246246246,
+				0.0970970970970971
+			]
+		},
+		{
+			"kind": "text",
+			"label": "text",
+			"text": "High performance, royalty- free OCR and barcode recognition on Windows, Linux, Mac OS and Unix.",
+			"confidence": null,
+			"box": [
+				0.13013013013013014,
+				0.10710710710710711,
+				0.8558558558558559,
+				0.14414414414414414
+			]
+		},
+		{
+			"kind": "text",
+			"label": "text",
+			"text": "Aspire OCR (optical character recognition) and barcode recognition SDK offers a high performance library for you to equip your Java applications (Java applets, web applications, Swing/JavaFX components, JEE enterprise applications), C#/VB.NET applications, and C/C++/Python applications with functionality of extracting text and barcode information from scanned documents.",
+			"confidence": null,
+			"box": [
+				0.13013013013013014,
+				0.15315315315315314,
+				0.8558558558558559,
+				0.24524524524524524
+			]
+		},
+		{
+			"kind": "text",
+			"label": "sub_title",
+			"text": "Convert Images To Searchable PDF",
+			"confidence": null,
+			"box": [
+				0.13013013013013014,
+				0.2602602602602603,
+				0.4844844844844845,
+				0.28128128128128127
+			]
+		},
+		{
+			"kind": "text",
+			"label": "text",
+			"text": "With a few lines of code, you can convert various formats of images such as JPEG, PNG, and TIFF into searchable PDF.",
+			"confidence": null,
+			"box": [
+				0.13013013013013014,
+				0.2902902902902903,
+				0.8678678678678678,
+				0.32732732732732733
+			]
+		},
+		{
+			"kind": "text",
+			"label": "table",
+			"text": "PDF Output Formats Remarks PDF Normal PDF PDF/A ISO 19005",
+			"confidence": null,
+			"box": [
+				0.13013013013013014,
+				0.3353353353353353,
+				0.8698698698698699,
+				0.3923923923923924
+			]
+		},
+		{
+			"kind": "text",
+			"label": "sub_title",
+			"text": "All Popular Barcode Formats",
+			"confidence": null,
+			"box": [
+				0.13113113113113112,
+				0.40540540540540543,
+				0.42242242242242245,
+				0.42542542542542544
+			]
+		},
+		{
+			"kind": "text",
+			"label": "text",
+			"text": "All popular barcode formats are supported: EAN- 8, EAN- 13, UPC- A, UPC- E, ISBN- 10, ISBN- 13, Interleaved 2 of 5, Code 39, Code 128, PDF417, and QR Code.",
+			"confidence": null,
+			"box": [
+				0.13013013013013014,
+				0.4344344344344344,
+				0.8308308308308309,
+				0.4724724724724725
+			]
+		},
+		{
+			"kind": "area",
+			"label": "image",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.13313313313313313,
+				0.5085085085085085,
+				0.3983983983983984,
+				0.5625625625625625
+			]
+		},
+		{
+			"kind": "area",
+			"label": "image",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.5765765765765766,
+				0.5125125125125125,
+				0.7687687687687688,
+				0.6556556556556556
+			]
+		}
+	],
+	"dots": [
+		{
+			"kind": "text",
+			"label": "Section-header",
+			"text": "Directions",
+			"confidence": 0.5641,
+			"box": [
+				0.35,
+				0.40078125,
+				0.4125,
+				0.41796875
+			]
+		},
+		{
+			"kind": "text",
+			"label": "Text",
+			"text": "For sunscreen use: • apply generously 15 minutes before sun exposure • reapply: • after 80 minutes of swimming or sweating • immediately after towel drying • at least every 2 hours",
+			"confidence": 0.9747,
+			"box": [
+				0.35,
+				0.41640625,
+				0.64375,
+				0.44140625
+			]
+		},
+		{
+			"kind": "text",
+			"label": "List-item",
+			"text": "• Sun Protection Measures. Spending time in the sun increases your risk of skin cancer and early skin aging. To decrease this risk, regularly use a sunscreen with a Broad Spectrum SPF value of 15 or higher and other sun protection measures including: • limit time in the sun, especially from 10 a.m. - 2 p.m. • wear long-sleeved shirts, pants, hats and sunglasses",
+			"confidence": 0.9779,
+			"box": [
+				0.35,
+				0.43984375,
+				0.65,
+				0.4875
+			]
+		},
+		{
+			"kind": "text",
+			"label": "List-item",
+			"text": "• children under 6 months of age: Ask a doctor",
+			"confidence": 0.9627,
+			"box": [
+				0.35,
+				0.4859375,
+				0.5,
+				0.4984375
+			]
+		}
+	],
+	"sam3": [
+		{
+			"kind": "area",
+			"label": "pillow",
+			"text": null,
+			"confidence": 0.9453125,
+			"box": [
+				0.6716545224189758,
+				0.6025297045707703,
+				0.7518882155418396,
+				0.6736367344856262
+			]
+		},
+		{
+			"kind": "area",
+			"label": "pillow",
+			"text": null,
+			"confidence": 0.9453125,
+			"box": [
+				0.21805143356323242,
+				0.5925072431564331,
+				0.2986900806427002,
+				0.6567150354385376
+			]
+		},
+		{
+			"kind": "area",
+			"label": "pillow",
+			"text": null,
+			"confidence": 0.94921875,
+			"box": [
+				0.20363524556159973,
+				0.6060927510261536,
+				0.28880035877227783,
+				0.6733914017677307
+			]
+		},
+		{
+			"kind": "area",
+			"label": "pillow",
+			"text": null,
+			"confidence": 0.94140625,
+			"box": [
+				0.6535359621047974,
+				0.5912206172943115,
+				0.7403810024261475,
+				0.6572349071502686
+			]
+		},
+		{
+			"kind": "area",
+			"label": "pillow",
+			"text": null,
+			"confidence": 0.94140625,
+			"box": [
+				0.7195717096328735,
+				0.6258448958396912,
+				0.7846479415893555,
+				0.6830559372901917
+			]
+		},
+		{
+			"kind": "area",
+			"label": "pillow",
+			"text": null,
+			"confidence": 0.9375,
+			"box": [
+				0.1554180085659027,
+				0.62722247838974,
+				0.2209165394306183,
+				0.6831253170967102
+			]
+		}
+	],
+	"semantic": [
+		{
+			"kind": "area",
+			"label": "sky",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0,
+				0,
+				0.9995555555555555,
+				0.3546666666666667
+			]
+		},
+		{
+			"kind": "area",
+			"label": "a black shed",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.4408888888888889,
+				0.37733333333333335,
+				0.9902222222222222,
+				0.7233333333333334
+			]
+		},
+		{
+			"kind": "area",
+			"label": "that",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.009333333333333334,
+				0.5406666666666666,
+				0.02711111111111111,
+				0.8146666666666667
+			]
+		},
+		{
+			"kind": "area",
+			"label": "plant",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.34355555555555556,
+				0.7566666666666667,
+				0.5924444444444444,
+				0.9993333333333333
+			]
+		},
+		{
+			"kind": "area",
+			"label": "a black box",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.32266666666666666,
+				0.5306666666666666,
+				0.3382222222222222,
+				0.7966666666666666
+			]
+		},
+		{
+			"kind": "area",
+			"label": "fence",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.9764444444444444,
+				0.6593333333333333,
+				0.9951111111111111,
+				0.9133333333333333
+			]
+		},
+		{
+			"kind": "area",
+			"label": "hill",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.64,
+				0.30333333333333334,
+				0.9995555555555555,
+				0.5053333333333333
+			]
+		},
+		{
+			"kind": "area",
+			"label": "plant",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.6017777777777777,
+				0.884,
+				0.7328888888888889,
+				0.9993333333333333
+			]
+		},
+		{
+			"kind": "area",
+			"label": "tree",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.8035555555555556,
+				0.0026666666666666666,
+				0.9995555555555555,
+				0.3393333333333333
+			]
+		},
+		{
+			"kind": "area",
+			"label": "fence",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.668,
+				0.6653333333333333,
+				0.6871111111111111,
+				0.888
+			]
+		},
+		{
+			"kind": "area",
+			"label": "a ramp",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.16844444444444445,
+				0.536,
+				0.18533333333333332,
+				0.8046666666666666
+			]
+		},
+		{
+			"kind": "area",
+			"label": "plant",
+			"text": null,
+			"confidence": null,
+			"box": [
+				0.8128888888888889,
+				0.844,
+				0.9995555555555555,
+				0.9993333333333333
+			]
+		}
+	]
+}

@@ -153,8 +153,8 @@ Arcnem Vision は「一回推論して終わり」の仕組みではありませ
 - `document_descriptions`: 保存済み説明文
 - `document_embeddings`: 画像埋め込み
 - `document_description_embeddings`: 説明文埋め込み
-- `document_ocr_results`: OCR テキスト、メタデータ、生ペイロード
-- `document_segmentations`: セグメンテーションのメタデータと派生ドキュメントへの参照
+- `document_ocr_results`: OCR テキスト、メタデータ、生ペイロード、読み取った文字とその画像内の位置
+- `document_segmentations`: セグメンテーションのメタデータと派生ドキュメントへの参照、見つかった領域とその画像内の位置
 - `model_inference_calls`: 画像モデルの呼び出しごとに1行。所要時間、試行回数、ステータスを記録
 
 ## 実行履歴と状態遷移を追える

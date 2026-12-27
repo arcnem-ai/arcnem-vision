@@ -21,6 +21,8 @@ type DocumentSegmentation struct {
 	CreatedAt           time.Time `gorm:"column:created_at;type:timestamp without time zone;not null;default:now()" json:"created_at"`
 	UpdatedAt           time.Time `gorm:"column:updated_at;type:timestamp without time zone;not null;default:now()" json:"updated_at"`
 	IdempotencyKey      *string   `gorm:"column:idempotency_key;type:text" json:"idempotency_key"`
+	Findings            *string   `gorm:"column:findings;type:jsonb" json:"findings"`
+	AgentGraphRunID     *string   `gorm:"column:agent_graph_run_id;type:uuid" json:"agent_graph_run_id"`
 }
 
 // TableName DocumentSegmentation's table name

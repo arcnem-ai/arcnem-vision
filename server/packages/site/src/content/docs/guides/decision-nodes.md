@@ -92,6 +92,8 @@ The node writes an object keyed by question name to `outputKey`. For the config 
 }
 ```
 
+An answer also has a `reason`, at most two sentences, when the model gives one. The three providers below do not document one today, so do not depend on it.
+
 If the provider refuses a question, or an answer does not fit its question (a missing probability, a choice that is not one of the values, a number outside 0 to 1), the node fails and so does the run. Nothing partial is written.
 
 ## Route on an answer

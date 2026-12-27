@@ -2,7 +2,10 @@ package inference_test
 
 import (
 	"context"
+	"net/http"
+	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +46,7 @@ func (w *writeOnceTest) count(table string) (rows int) {
 	return rows
 }
 
-func (w *writeOnceTest) call(tool string, documentID string, key string) (*mcp.CallToolResult, error) {
+func (w *writeOnceTest) params(tool string, documentID string, key string) *mcp.CallToolParams {
 	model := storedModels["deepseek"]
 	if tool == "create_document_segmentation" {
 		model = storedModels["lang"]
@@ -55,7 +58,11 @@ func (w *writeOnceTest) call(tool string, documentID string, key string) (*mcp.C
 	if key != "" {
 		params.Meta = mcp.Meta{"arcnem-vision/idempotency-key": key}
 	}
-	return w.session.CallTool(context.Background(), params)
+	return params
+}
+
+func (w *writeOnceTest) call(tool string, documentID string, key string) (*mcp.CallToolResult, error) {
+	return w.session.CallTool(context.Background(), w.params(tool, documentID, key))
 }
 
 // output returns the structured output without the link, which is signed for
@@ -189,5 +196,112 @@ func TestFailedSegmentationLeavesNoMaskDocumentPostgres(t *testing.T) {
 	w.output("create_document_segmentation", testDocumentID, "step-1")
 	if masks := w.count("documents") - documents; masks != 1 {
 		t.Errorf("%d mask documents after the repeat, want 1", masks)
+	}
+}
+
+const testRunID = "019f0000-0000-7000-8000-0000000000aa"
+
+type storedFindings struct {
+	Findings *string
+	RunID    *string
+}
+
+// storeFrom calls a tool from a step of a run and returns the new row.
+func (w *writeOnceTest) storeFrom(tool string, runID string, change func(*mcp.CallToolParams)) (row storedFindings) {
+	w.t.Helper()
+	params := w.params(tool, testDocumentID, "")
+	params.Meta = mcp.Meta{"arcnem-vision/run-step": map[string]any{"run_id": runID, "node_key": "node", "step_order": 1}}
+	if change != nil {
+		change(params)
+	}
+	rows := w.count(writeOnceTools[tool])
+	result, err := w.session.CallTool(context.Background(), params)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if result.IsError {
+		w.t.Fatalf("tool failed: %s", result.Content[0].(*mcp.TextContent).Text)
+	}
+	if added := w.count(writeOnceTools[tool]) - rows; added != 1 {
+		w.t.Fatalf("%d new rows, want 1", added)
+	}
+	if err := w.db.Raw("SELECT findings::text, agent_graph_run_id AS run_id FROM " + writeOnceTools[tool] + " ORDER BY id DESC LIMIT 1").Scan(&row).Error; err != nil {
+		w.t.Fatal(err)
+	}
+	return row
+}
+
+// answerWith makes a model on Replicate answer with a recorded prediction.
+func (w *writeOnceTest) answerWith(model string, prediction string) {
+	w.hosts.answer = func(r *http.Request) (int, string) {
+		if strings.Contains(r.URL.Path, model) {
+			return http.StatusCreated, prediction
+		}
+		return 0, ""
+	}
+}
+
+func TestFindingsAreStoredWithTheirRunPostgres(t *testing.T) {
+	w := newWriteOnceTest(t)
+	w.exec("INSERT INTO agent_graph_runs (id) VALUES (?)", testRunID)
+	recorded, err := os.ReadFile("testdata/deepseek_prediction.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w.answerWith("deepseek", string(recorded))
+	if row := w.storeFrom("create_document_ocr", testRunID, nil); row.Findings == nil || strings.Count(*row.Findings, `"box": [`) != 10 || text(row.RunID) != testRunID {
+		t.Errorf("got run %s and findings %s, want 10 with a place", text(row.RunID), text(row.Findings))
+	}
+	w.hosts.answer = nil
+	for tool := range writeOnceTools {
+		if row := w.storeFrom(tool, testRunID, nil); row.Findings != nil || text(row.RunID) != testRunID {
+			t.Errorf("%s: an answer without places stored %s for run %s", tool, text(row.Findings), text(row.RunID))
+		}
+	}
+}
+
+func TestAnUnknownRunDoesNotLoseTheResultPostgres(t *testing.T) {
+	w := newWriteOnceTest(t)
+	for tool := range writeOnceTools {
+		for label, runID := range map[string]string{"unknown": testRunID, "no uuid": "run-1", "NUL": "a\x00b"} {
+			t.Run(tool+" "+label, func(t *testing.T) {
+				w.t, w.hosts.t = t, t
+				documents := w.count("documents")
+				if row := w.storeFrom(tool, runID, nil); row.RunID != nil {
+					t.Errorf("got run %s", *row.RunID)
+				}
+				if masks := w.count("documents") - documents; tool == "create_document_segmentation" && masks != 1 {
+					t.Errorf("%d mask documents, want 1", masks)
+				}
+			})
+		}
+	}
+}
+
+func TestFindingsDoNotLoseTheResultPostgres(t *testing.T) {
+	w := newWriteOnceTest(t)
+	dots := storedModels["dots"]
+	w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'ocr', ?::jsonb)", dots.name, dots.version, dots.migrated)
+	w.exec("INSERT INTO agent_graph_runs (id) VALUES (?)", testRunID)
+	withDots := func(params *mcp.CallToolParams) {
+		arguments := params.Arguments.(map[string]any)
+		arguments["model_name"], arguments["model_version"] = dots.name, dots.version
+	}
+
+	// The layout is JSON inside a string, so its \u0000 is a NUL only for findings.
+	w.answerWith("dots", `{"id":"dots-2","status":"succeeded","output":{"text":"[{\"bbox\":[1,2,3,4],\"category\":\"Te\\u0000xt\",\"text\":\"a\\u0000b\"}]"}}`)
+	row := w.storeFrom("create_document_ocr", testRunID, withDots)
+	if row.Findings == nil || !strings.Contains(*row.Findings, `"text": "ab"`) || !strings.Contains(*row.Findings, `"label": "Text"`) {
+		t.Errorf("got findings %s", text(row.Findings))
+	}
+
+	// A photo with EXIF orientation 6 that cannot be decoded goes to the model as it
+	// is, and its boxes do not fit the upright picture.
+	exif := "\xFF\xE1\x00\x22Exif\x00\x00MM\x00\x2A\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
+	photo := w.hosts.jpeg
+	w.hosts.jpeg = slices.Concat(photo[:2], []byte(exif), photo[2:len(photo)-20])
+	if row := w.storeFrom("create_document_ocr", testRunID, withDots); row.Findings != nil {
+		t.Errorf("a turned photo stored %s", *row.Findings)
 	}
 }

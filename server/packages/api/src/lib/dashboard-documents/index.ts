@@ -6,6 +6,7 @@ export {
 	resolveDashboardOrganizationId,
 	topLevelDocumentCondition,
 } from "./access";
+export { listDocumentFindings } from "./findings";
 export {
 	getImageLink,
 	toDocumentItem,

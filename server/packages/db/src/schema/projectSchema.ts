@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+	type AnyPgColumn,
 	bigint,
 	check,
 	customType,
@@ -12,6 +13,7 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
+import { agentGraphRuns } from "./agentGraphSchemas";
 import { apikeys, organizations, projects } from "./authSchema";
 
 const variableVector = customType<{ data: number[]; driverData: string }>({
@@ -255,6 +257,14 @@ export const documentSegmentations = pgTable(
 			.references(() => models.id, { onDelete: "restrict" }),
 		input: jsonb("input").notNull().default("{}"),
 		result: jsonb("result").notNull(),
+		// The areas or texts with their places, findingSchema in the shared package.
+		// Null when the model gave no places, and for results from before this column.
+		findings: jsonb("findings"),
+		// The run that made the result, when a workflow made it.
+		agentGraphRunId: uuid("agent_graph_run_id").references(
+			(): AnyPgColumn => agentGraphRuns.id,
+			{ onDelete: "set null" },
+		),
 		// Names the call that wrote the row, so a repeated call finds it.
 		idempotencyKey: text("idempotency_key"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -268,6 +278,9 @@ export const documentSegmentations = pgTable(
 			table.segmentedDocumentId,
 		),
 		index("document_segmentations_model_id_idx").on(table.modelId),
+		index("document_segmentations_agent_graph_run_id_idx").on(
+			table.agentGraphRunId,
+		),
 		index("document_segmentations_source_document_model_id_idx").on(
 			table.sourceDocumentId,
 			table.modelId,
@@ -293,6 +306,14 @@ export const documentOCRResults = pgTable(
 		...textSearchColumns(),
 		avgConfidence: integer("avg_confidence"),
 		result: jsonb("result").notNull(),
+		// The areas or texts with their places, findingSchema in the shared package.
+		// Null when the model gave no places, and for results from before this column.
+		findings: jsonb("findings"),
+		// The run that made the result, when a workflow made it.
+		agentGraphRunId: uuid("agent_graph_run_id").references(
+			(): AnyPgColumn => agentGraphRuns.id,
+			{ onDelete: "set null" },
+		),
 		// Names the call that wrote the row, so a repeated call finds it.
 		idempotencyKey: text("idempotency_key"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -303,6 +324,9 @@ export const documentOCRResults = pgTable(
 	},
 	(table) => [
 		index("document_ocr_results_model_id_idx").on(table.modelId),
+		index("document_ocr_results_agent_graph_run_id_idx").on(
+			table.agentGraphRunId,
+		),
 		index("document_ocr_results_text_search_idx").using(
 			"gin",
 			table.searchEnglish,

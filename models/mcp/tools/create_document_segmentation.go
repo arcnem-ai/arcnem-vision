@@ -88,6 +88,8 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 				ModelID:          model.ID,
 				Input:            inputJSON,
 				Result:           resultJSON,
+				Findings:         findingsColumn(segmentation.Findings, image),
+				AgentGraphRunID:  runStepOf(req).RunID,
 				IdempotencyKey:   key,
 			}, mask)
 			if err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
@@ -63,6 +64,8 @@ type DecisionAnswer struct {
 	Choice      string
 	Score       *float64
 	Confidence  *float64
+	// Reason is why the model gave this answer, or "" when it does not say.
+	Reason string
 	// Probabilities holds choice values, or level labels for a score.
 	Probabilities []DecisionProbability
 }
@@ -221,6 +224,27 @@ func validateDecisionAnswer(question DecisionQuestion, answer DecisionAnswer) er
 		}
 	}
 	return nil
+}
+
+const (
+	decisionReasonSentences = 2
+	decisionReasonMaxLength = 400
+)
+
+var sentenceEnd = regexp.MustCompile(`[.!?]+["')\]]*\s+|[。！？]+[」』）]*\s*`)
+
+// shortReason keeps the first two sentences of a reason, in one line. It is "" for
+// anything but text.
+func shortReason(given any) string {
+	text, _ := given.(string)
+	reason := strings.Join(strings.Fields(text), " ")
+	if ends := sentenceEnd.FindAllStringIndex(reason, decisionReasonSentences); len(ends) == decisionReasonSentences {
+		reason = strings.TrimSpace(reason[:ends[decisionReasonSentences-1][1]])
+	}
+	if characters := []rune(reason); len(characters) > decisionReasonMaxLength {
+		reason = strings.TrimSpace(string(characters[:decisionReasonMaxLength-1])) + "…"
+	}
+	return reason
 }
 
 func isUnitInterval(value float64) bool {

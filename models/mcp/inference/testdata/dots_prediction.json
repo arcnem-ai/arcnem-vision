@@ -1,0 +1,700 @@
+{
+ "id": "88mmswk9txrmy0cvpt29hngd9m",
+ "version": "91ce60f4885d7ca6e095755e25d0f9ff2bcfe963c816937ece4be50d811f26c4",
+ "created_at": "2026-01-13T08:41:29.815000Z",
+ "status": "succeeded",
+ "input": {
+  "bbox": "400,514,850,640",
+  "image": "https://replicate.delivery/pbxt/ONjk2S0ac6SulBtQbpziksemAJwuUgTN2AM6I0cegSbKgTHU/sample.jpg",
+  "top_p": 0.9,
+  "max_tokens": 8192,
+  "prompt_mode": "grounding_ocr",
+  "temperature": 0.1,
+  "custom_prompt": "",
+  "return_confidence": true,
+  "confidence_threshold": 0.5
+ },
+ "output": {
+  "text": "[{\"bbox\": [448, 513, 528, 535], \"category\": \"Section-header\", \"text\": \"### Directions\"}, {\"bbox\": [448, 533, 824, 565], \"category\": \"Text\", \"text\": \"For sunscreen use: • apply generously 15 minutes before sun exposure • reapply: • after 80 minutes of swimming or sweating • immediately after towel drying • at least every 2 hours\"}, {\"bbox\": [448, 563, 832, 624], \"category\": \"List-item\", \"text\": \"• **Sun Protection Measures.** Spending time in the sun increases your risk of skin cancer and early skin aging. To decrease this risk, regularly use a sunscreen with a Broad Spectrum SPF value of 15 or higher and other sun protection measures including: • limit time in the sun, especially from 10 a.m. - 2 p.m. • wear long-sleeved shirts, pants, hats and sunglasses\"}, {\"bbox\": [448, 622, 640, 638], \"category\": \"List-item\", \"text\": \"• children under 6 months of age: Ask a doctor\"}]",
+  "bbox_used": [
+   400,
+   514,
+   850,
+   640
+  ],
+  "word_count": 166,
+  "prompt_mode": "grounding_ocr",
+  "avg_confidence": 0.8893,
+  "word_confidences": [
+   {
+    "word": "[{\"bbox\":",
+    "confidence": 0.9999
+   },
+   {
+    "word": "[448",
+    "confidence": 0.0339
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "513",
+    "confidence": 0.1509
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "528",
+    "confidence": 0
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "535],",
+    "confidence": 0.0806
+   },
+   {
+    "word": "\"category\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"Section-header\",",
+    "confidence": 0.9969
+   },
+   {
+    "word": "\"text\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"###",
+    "confidence": 0.1641
+   },
+   {
+    "word": "Directions\"},",
+    "confidence": 0.9642
+   },
+   {
+    "word": "{\"bbox\":",
+    "confidence": 1
+   },
+   {
+    "word": "[448",
+    "confidence": 0.1724
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "533",
+    "confidence": 0.0406
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "824",
+    "confidence": 0.0217
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "565],",
+    "confidence": 0.0755
+   },
+   {
+    "word": "\"category\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"Text\",",
+    "confidence": 0.9813
+   },
+   {
+    "word": "\"text\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"For",
+    "confidence": 0.9771
+   },
+   {
+    "word": "sunscreen",
+    "confidence": 0.9806
+   },
+   {
+    "word": "use",
+    "confidence": 1
+   },
+   {
+    "word": ":",
+    "confidence": 0.8229
+   },
+   {
+    "word": "•",
+    "confidence": 0.9267
+   },
+   {
+    "word": "apply",
+    "confidence": 0.9996
+   },
+   {
+    "word": "generously",
+    "confidence": 0.9994
+   },
+   {
+    "word": "15",
+    "confidence": 1
+   },
+   {
+    "word": "minutes",
+    "confidence": 1
+   },
+   {
+    "word": "before",
+    "confidence": 1
+   },
+   {
+    "word": "sun",
+    "confidence": 0.9996
+   },
+   {
+    "word": "exposure",
+    "confidence": 0.9998
+   },
+   {
+    "word": "•",
+    "confidence": 0.9991
+   },
+   {
+    "word": "reapply",
+    "confidence": 0.9977
+   },
+   {
+    "word": ":",
+    "confidence": 0.6771
+   },
+   {
+    "word": "•",
+    "confidence": 0.8476
+   },
+   {
+    "word": "after",
+    "confidence": 0.9987
+   },
+   {
+    "word": "80",
+    "confidence": 0.9997
+   },
+   {
+    "word": "minutes",
+    "confidence": 0.999
+   },
+   {
+    "word": "of",
+    "confidence": 0.9999
+   },
+   {
+    "word": "swimming",
+    "confidence": 0.9999
+   },
+   {
+    "word": "or",
+    "confidence": 1
+   },
+   {
+    "word": "sweating",
+    "confidence": 0.9994
+   },
+   {
+    "word": "•",
+    "confidence": 0.9799
+   },
+   {
+    "word": "immediately",
+    "confidence": 1
+   },
+   {
+    "word": "after",
+    "confidence": 1
+   },
+   {
+    "word": "towel",
+    "confidence": 0.9939
+   },
+   {
+    "word": "drying",
+    "confidence": 0.9987
+   },
+   {
+    "word": "•",
+    "confidence": 0.9989
+   },
+   {
+    "word": "at",
+    "confidence": 0.9998
+   },
+   {
+    "word": "least",
+    "confidence": 1
+   },
+   {
+    "word": "every",
+    "confidence": 1
+   },
+   {
+    "word": "2",
+    "confidence": 1
+   },
+   {
+    "word": "hours\"},",
+    "confidence": 0.944
+   },
+   {
+    "word": "{\"bbox\":",
+    "confidence": 1
+   },
+   {
+    "word": "[448",
+    "confidence": 0.4415
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "563",
+    "confidence": 0.1273
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "832",
+    "confidence": 0.0777
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "624],",
+    "confidence": 0.1602
+   },
+   {
+    "word": "\"category\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"List-item\",",
+    "confidence": 0.4621
+   },
+   {
+    "word": "\"text\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"•",
+    "confidence": 0.1823
+   },
+   {
+    "word": "**Sun",
+    "confidence": 0.8632
+   },
+   {
+    "word": "Protection",
+    "confidence": 0.9999
+   },
+   {
+    "word": "Measures",
+    "confidence": 1
+   },
+   {
+    "word": ".",
+    "confidence": 0.9991
+   },
+   {
+    "word": "**",
+    "confidence": 0.9998
+   },
+   {
+    "word": "Spending",
+    "confidence": 0.9879
+   },
+   {
+    "word": "time",
+    "confidence": 1
+   },
+   {
+    "word": "in",
+    "confidence": 1
+   },
+   {
+    "word": "the",
+    "confidence": 1
+   },
+   {
+    "word": "sun",
+    "confidence": 0.9998
+   },
+   {
+    "word": "increases",
+    "confidence": 0.9999
+   },
+   {
+    "word": "your",
+    "confidence": 1
+   },
+   {
+    "word": "risk",
+    "confidence": 1
+   },
+   {
+    "word": "of",
+    "confidence": 1
+   },
+   {
+    "word": "skin",
+    "confidence": 0.9999
+   },
+   {
+    "word": "cancer",
+    "confidence": 0.9999
+   },
+   {
+    "word": "and",
+    "confidence": 1
+   },
+   {
+    "word": "early",
+    "confidence": 0.998
+   },
+   {
+    "word": "skin",
+    "confidence": 1
+   },
+   {
+    "word": "aging",
+    "confidence": 0.9998
+   },
+   {
+    "word": ".",
+    "confidence": 0.9994
+   },
+   {
+    "word": "To",
+    "confidence": 1
+   },
+   {
+    "word": "decrease",
+    "confidence": 0.9998
+   },
+   {
+    "word": "this",
+    "confidence": 1
+   },
+   {
+    "word": "risk",
+    "confidence": 1
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "regularly",
+    "confidence": 0.9983
+   },
+   {
+    "word": "use",
+    "confidence": 1
+   },
+   {
+    "word": "a",
+    "confidence": 1
+   },
+   {
+    "word": "sunscreen",
+    "confidence": 0.999
+   },
+   {
+    "word": "with",
+    "confidence": 1
+   },
+   {
+    "word": "a",
+    "confidence": 1
+   },
+   {
+    "word": "Broad",
+    "confidence": 0.9975
+   },
+   {
+    "word": "Spectrum",
+    "confidence": 0.9998
+   },
+   {
+    "word": "SPF",
+    "confidence": 0.9986
+   },
+   {
+    "word": "value",
+    "confidence": 1
+   },
+   {
+    "word": "of",
+    "confidence": 1
+   },
+   {
+    "word": "15",
+    "confidence": 0.9991
+   },
+   {
+    "word": "or",
+    "confidence": 1
+   },
+   {
+    "word": "higher",
+    "confidence": 1
+   },
+   {
+    "word": "and",
+    "confidence": 0.9999
+   },
+   {
+    "word": "other",
+    "confidence": 1
+   },
+   {
+    "word": "sun",
+    "confidence": 0.9993
+   },
+   {
+    "word": "protection",
+    "confidence": 1
+   },
+   {
+    "word": "measures",
+    "confidence": 1
+   },
+   {
+    "word": "including",
+    "confidence": 0.9999
+   },
+   {
+    "word": ":",
+    "confidence": 0.9051
+   },
+   {
+    "word": "•",
+    "confidence": 0.9998
+   },
+   {
+    "word": "limit",
+    "confidence": 0.9999
+   },
+   {
+    "word": "time",
+    "confidence": 1
+   },
+   {
+    "word": "in",
+    "confidence": 1
+   },
+   {
+    "word": "the",
+    "confidence": 1
+   },
+   {
+    "word": "sun",
+    "confidence": 0.9999
+   },
+   {
+    "word": ",",
+    "confidence": 0.8087
+   },
+   {
+    "word": "especially",
+    "confidence": 1
+   },
+   {
+    "word": "from",
+    "confidence": 0.9999
+   },
+   {
+    "word": "10",
+    "confidence": 0.9771
+   },
+   {
+    "word": "a.m",
+    "confidence": 0.9999
+   },
+   {
+    "word": ".",
+    "confidence": 0.7038
+   },
+   {
+    "word": "-",
+    "confidence": 0.9983
+   },
+   {
+    "word": "2",
+    "confidence": 0.978
+   },
+   {
+    "word": "p.m",
+    "confidence": 0.9999
+   },
+   {
+    "word": ".",
+    "confidence": 1
+   },
+   {
+    "word": "•",
+    "confidence": 1
+   },
+   {
+    "word": "wear",
+    "confidence": 1
+   },
+   {
+    "word": "long-sleeved",
+    "confidence": 0.9964
+   },
+   {
+    "word": "shirts",
+    "confidence": 0.9965
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "pants",
+    "confidence": 0.9979
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "hats",
+    "confidence": 0.9944
+   },
+   {
+    "word": "and",
+    "confidence": 1
+   },
+   {
+    "word": "sunglasses\"},",
+    "confidence": 0.9921
+   },
+   {
+    "word": "{\"bbox\":",
+    "confidence": 1
+   },
+   {
+    "word": "[448",
+    "confidence": 0.1841
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "622",
+    "confidence": 0.143
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "640",
+    "confidence": 0.1449
+   },
+   {
+    "word": ",",
+    "confidence": 1
+   },
+   {
+    "word": "638],",
+    "confidence": 0.1379
+   },
+   {
+    "word": "\"category\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"List-item\",",
+    "confidence": 0.9711
+   },
+   {
+    "word": "\"text\":",
+    "confidence": 1
+   },
+   {
+    "word": "\"•",
+    "confidence": 0.9976
+   },
+   {
+    "word": "children",
+    "confidence": 0.962
+   },
+   {
+    "word": "under",
+    "confidence": 1
+   },
+   {
+    "word": "6",
+    "confidence": 0.9966
+   },
+   {
+    "word": "months",
+    "confidence": 1
+   },
+   {
+    "word": "of",
+    "confidence": 1
+   },
+   {
+    "word": "age",
+    "confidence": 1
+   },
+   {
+    "word": ":",
+    "confidence": 0.6668
+   },
+   {
+    "word": "Ask",
+    "confidence": 0.9972
+   },
+   {
+    "word": "a",
+    "confidence": 1
+   },
+   {
+    "word": "doctor\"}",
+    "confidence": 0.9694
+   },
+   {
+    "word": "]",
+    "confidence": 1
+   }
+  ],
+  "low_confidence_count": 19
+ },
+ "metrics": {
+  "predict_time": 4.654765098,
+  "total_time": 114.077834403
+ }
+}

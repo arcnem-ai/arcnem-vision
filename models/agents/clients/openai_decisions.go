@@ -119,6 +119,9 @@ type openAIDecisionAnswer struct {
 	Score         *float64                    `json:"score"`
 	Confidence    *float64                    `json:"confidence"`
 	Probabilities []openAIDecisionProbability `json:"probabilities"`
+	// Reason is not in the API's documentation on 2026-12-24. An answer that has one
+	// keeps it.
+	Reason any `json:"reason"`
 }
 
 type openAIDecisionResponse struct {
@@ -205,7 +208,7 @@ func mapOpenAIDecisionResponse(decoded openAIDecisionResponse) (*DecisionResult,
 		if answer.Name != nil {
 			name = *answer.Name
 		}
-		mapped := DecisionAnswer{Name: name, Type: answer.Type, Confidence: answer.Confidence}
+		mapped := DecisionAnswer{Name: name, Type: answer.Type, Confidence: answer.Confidence, Reason: shortReason(answer.Reason)}
 		switch answer.Type {
 		case "refusal":
 			mapped = DecisionAnswer{Name: name, Refused: true}

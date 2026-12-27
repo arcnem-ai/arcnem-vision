@@ -1,10 +1,12 @@
 import { schema } from "@arcnem-vision/db";
+import type { DocumentFindingsResponse } from "@arcnem-vision/shared";
 import { desc, eq, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import {
 	type DocumentOCRRow,
 	type DocumentSegmentationRow,
 	findDashboardDocumentById,
+	listDocumentFindings,
 	resolveAccessibleDashboardDocument,
 	toOCRResultItem,
 	toSegmentedResultItem,
@@ -108,6 +110,29 @@ export function registerDashboardDocumentDetailRoutes(
 			workflowId: workflow.id,
 			workflowName: workflow.name,
 		});
+	});
+
+	router.get("/dashboard/documents/:id/findings", requireSession, async (c) => {
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+		const runId = c.req.query("runId");
+		const requestedRun = runId ? readId(c, "runId", runId) : null;
+		if (requestedRun && !requestedRun.ok) return requestedRun.response;
+
+		const documentAccess = await resolveAccessibleDashboardDocument(
+			c,
+			requested.id,
+		);
+		if ("message" in documentAccess) {
+			return c.json({ message: documentAccess.message }, documentAccess.status);
+		}
+
+		return c.json({
+			results: await listDocumentFindings(c.get("dbClient"), {
+				documentId: requested.id,
+				runId: requestedRun?.id,
+			}),
+		} satisfies DocumentFindingsResponse);
 	});
 
 	router.get("/dashboard/documents/:id/ocr", requireSession, async (c) => {
