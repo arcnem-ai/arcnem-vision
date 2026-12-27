@@ -156,9 +156,16 @@ The dashboard subscribes to realtime events over Server-Sent Events so operators
 
 ### Per-organization concurrency
 
-Each organization has one budget of concurrently executing graph-run steps, set by `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. Upload processing (`document/process.upload`) and explicit executions (`workflow/execute`) share it: both Inngest functions register the same step concurrency key, `"org:" + event.data.organization_id`, with environment scope. A graph executes inside one `run-graph` step, so the limit bounds how many graphs an organization executes at once; the short load and finalize steps also hold a slot while they execute. Presigned document URLs (valid for 15 minutes) are made inside `run-graph`, after the slot is acquired, so a run that waited still gets URLs that have not expired. Work over the limit waits in the Inngest queue and is never dropped, so one busy organization cannot slow the others down.
+Each organization has one budget of concurrently executing graph-run steps, set by `AGENTS_ORG_CONCURRENCY_LIMIT` on the agents. Upload processing (`document/process.upload`) and explicit executions (`workflow/execute`) share it: both Inngest functions register the same step concurrency key, `"org:" + event.data.organization_id`, with environment scope. A graph executes inside one `run-graph` step, so the limit bounds how many graphs an organization executes at once; the short load and finalize steps also hold a slot while they execute. Presigned document URLs (valid for 15 minutes) are made inside `run-graph`, after the slot is acquired, so a run that waited still gets URLs that have not expired. Work over the limit waits in the Inngest queue, so one busy organization cannot slow the others down.
 
 A service execution is stored as `queued` until its `run-graph` step starts, then becomes `running`. The dashboard run history shows `queued` runs. The service API and MCP tools report a waiting run as `running`, so clients that poll until the status is no longer `running` keep working. An upload that waits has no run row until its graph starts.
+
+### How a run ends
+
+- **Time limit.** A run works for at most 30 minutes, counted from the first start of its graph and across repeats. Then it is marked `failed`.
+- **Repeats.** Inngest repeats a step that failed or lost its agents process up to two times. A repeat of `run-graph` continues the same run: nodes that finished give their recorded result, and only the node that was cut off calls its model or tool again.
+- **Failed for good.** When the repeats are used up, the run is marked `failed` and its webhook is sent. If the agents died in every attempt, the `close-failed-run` function does this.
+- **Sweeper.** Every 10 minutes the `fail-stale-runs` function closes runs that nothing can finish: `queued` for more than 2 hours, or `running` for more than 2 hours since the graph started. A closed run sends its webhook once, and its event does no work if it arrives later.
 
 ## Retrieval And Grounded Chat
 

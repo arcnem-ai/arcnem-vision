@@ -1,0 +1,568 @@
+package jobs
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha1"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
+	"github.com/google/uuid"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+// migratedTestDatabase creates a database on the TEST_DATABASE_URL server with
+// the repository's migrations applied, and drops it when the test ends.
+func migratedTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to run the PostgreSQL run lifecycle checks")
+	}
+	open := func(dsn string) *gorm.DB {
+		db, err := gorm.Open(postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true}), &gorm.Config{
+			Logger: logger.Default.LogMode(logger.Silent),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if connection, err := db.DB(); err == nil {
+				_ = connection.Close()
+			}
+		})
+		return db
+	}
+	admin := open(dsn)
+	name := "agents_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	mustExec(t, admin, "CREATE DATABASE "+name)
+	t.Cleanup(func() { admin.Exec("DROP DATABASE " + name + " WITH (FORCE)") })
+
+	target, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.Path = "/" + name
+	db := open(target.String())
+	migrations, err := filepath.Glob("../../../server/packages/db/src/migrations/*.sql")
+	if err != nil || len(migrations) == 0 {
+		t.Fatalf("no migrations found: %v", err)
+	}
+	slices.Sort(migrations)
+	for _, migration := range migrations {
+		content, err := os.ReadFile(migration)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for statement := range strings.SplitSeq(string(content), "--> statement-breakpoint") {
+			if err := db.Exec(statement).Error; err != nil {
+				t.Fatalf("%s: %v", filepath.Base(migration), err)
+			}
+		}
+	}
+	return db
+}
+
+func mustExec(t *testing.T, db *gorm.DB, sql string, values ...any) {
+	t.Helper()
+	if err := db.Exec(sql, values...).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+const (
+	lifecycleOrg      = "019f1111-1111-7111-8111-111111111111"
+	lifecycleProject  = "019f2222-2222-7222-8222-222222222222"
+	lifecycleGraph    = "019f3333-3333-7333-8333-333333333333"
+	lifecycleKey      = "019f4444-4444-7444-8444-444444444444"
+	lifecycleDocument = "019f5555-5555-7555-8555-555555555555"
+	lifecycleModel    = "019f7777-7777-7777-8777-777777777777"
+)
+
+// lifecycle runs the registered Inngest functions against a real database, a
+// fake model API and a small executor that speaks Inngest's HTTP protocol.
+type lifecycle struct {
+	db      *gorm.DB
+	handler http.Handler
+
+	mu sync.Mutex
+	// modelCalls lists the node of each model call, in order.
+	modelCalls []string
+	// killNode is the node whose next call never gets an answer.
+	killNode string
+	killed   chan struct{}
+	events   []map[string]any
+}
+
+type redirectTransport struct {
+	next   http.RoundTripper
+	target *url.URL
+}
+
+func (r redirectTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.URL.Host == "api.openai.com" {
+		request = request.Clone(request.Context())
+		request.URL.Scheme, request.URL.Host, request.Host = r.target.Scheme, r.target.Host, r.target.Host
+	}
+	return r.next.RoundTrip(request)
+}
+
+func newLifecycle(t *testing.T) *lifecycle {
+	t.Helper()
+	l := &lifecycle{db: migratedTestDatabase(t)}
+
+	// The graph has two paid nodes: describe, then summarize.
+	mustExec(t, l.db, "INSERT INTO organizations (id, name, slug) VALUES (?, 'Org', 'org')", lifecycleOrg)
+	mustExec(t, l.db, "INSERT INTO projects (id, name, slug, organization_id) VALUES (?, 'Project', 'project', ?)", lifecycleProject, lifecycleOrg)
+	mustExec(t, l.db, "INSERT INTO models (id, provider, name) VALUES (?, 'OPENAI', 'test-model')", lifecycleModel)
+	mustExec(t, l.db, "INSERT INTO agent_graphs (id, name, entry_node, organization_id) VALUES (?, 'Graph', 'describe', ?)", lifecycleGraph, lifecycleOrg)
+	mustExec(t, l.db, `INSERT INTO agent_graph_nodes (node_key, node_type, input_key, output_key, config, agent_graph_id, model_id) VALUES
+		('describe', 'worker', 'document_id', 'description', '{"system_message":"node:describe","input_mode":"text"}', ?, ?),
+		('summarize', 'worker', 'description', 'summary', '{"system_message":"node:summarize","input_mode":"text"}', ?, ?)`,
+		lifecycleGraph, lifecycleModel, lifecycleGraph, lifecycleModel)
+	mustExec(t, l.db, `INSERT INTO agent_graph_edges (from_node, to_node, agent_graph_id) VALUES
+		('describe', 'summarize', ?), ('summarize', 'END', ?)`, lifecycleGraph, lifecycleGraph)
+	mustExec(t, l.db, "INSERT INTO users (id, name, email) VALUES (?, 'User', 'user@example.com')", lifecycleOrg)
+	mustExec(t, l.db, "INSERT INTO apikeys (id, key, user_id, organization_id, project_id, agent_graph_id) VALUES (?, 'hash', ?, ?, ?, ?)",
+		lifecycleKey, lifecycleOrg, lifecycleOrg, lifecycleProject, lifecycleGraph)
+	mustExec(t, l.db, "INSERT INTO webhook_endpoints (api_key_id, project_id, url, signing_secret_ciphertext) VALUES (?, ?, 'https://example.com', 'x')",
+		lifecycleKey, lifecycleProject)
+	mustExec(t, l.db, `INSERT INTO documents (id, bucket, object_key, content_type, etag, size_bytes, last_modified_at, visibility, organization_id, project_id, api_key_id)
+		VALUES (?, 'bucket', 'a.png', 'image/png', 'etag', 1, now(), 'org', ?, ?, ?)`,
+		lifecycleDocument, lifecycleOrg, lifecycleProject, lifecycleKey)
+
+	modelAPI := httptest.NewServer(http.HandlerFunc(l.answerModelCall))
+	t.Cleanup(modelAPI.Close)
+	target, err := url.Parse(modelAPI.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousTransport := http.DefaultTransport
+	http.DefaultTransport = redirectTransport{next: previousTransport, target: target}
+	t.Cleanup(func() { http.DefaultTransport = previousTransport })
+
+	eventAPI := httptest.NewServer(http.HandlerFunc(l.acceptEvents))
+	t.Cleanup(eventAPI.Close)
+	for key, value := range map[string]string{
+		"INNGEST_DEV": eventAPI.URL, "INNGEST_APP_ID": "lifecycle", "INNGEST_SERVE_ORIGIN": "http://localhost",
+		"INNGEST_EVENT_KEY": "test", "INNGEST_SIGNING_KEY": "", "REDIS_URL": "",
+		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "bucket",
+		"S3_ENDPOINT": "http://localhost:9000", "S3_REGION": "auto",
+		"OPENAI_API_KEY": "test-key", "MCP_SERVER_URL": "http://localhost:0",
+	} {
+		t.Setenv(key, value)
+	}
+	client, err := clients.NewInngestClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s3Client, err := clients.NewS3Client(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mcpClient, err := clients.NewMCPClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RegisterJobs(client, l.db, s3Client, mcpClient, 1); err != nil {
+		t.Fatal(err)
+	}
+	if l.handler, err = clients.NewInngestHandler(client); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func (l *lifecycle) answerModelCall(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	node := "describe"
+	if strings.Contains(string(raw), "node:summarize") {
+		node = "summarize"
+	}
+	l.mu.Lock()
+	l.modelCalls = append(l.modelCalls, node)
+	kill := l.killNode == node
+	if kill {
+		l.killNode = ""
+		close(l.killed)
+	}
+	l.mu.Unlock()
+	if kill {
+		<-r.Context().Done()
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"id":"r","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer of %s"}]}]}`, node)
+}
+
+func (l *lifecycle) acceptEvents(w http.ResponseWriter, r *http.Request) {
+	var events []map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&events)
+	l.mu.Lock()
+	l.events = append(l.events, events...)
+	l.mu.Unlock()
+	ids := make([]string, len(events))
+	for i := range ids {
+		ids[i] = uuid.NewString()
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ids": ids, "status": 200})
+}
+
+// execution is one Inngest function run: its event and its memoized steps.
+type execution struct {
+	l          *lifecycle
+	functionID string
+	event      map[string]any
+	steps      map[string]json.RawMessage
+}
+
+func (l *lifecycle) start(functionID string, event map[string]any) *execution {
+	return &execution{l: l, functionID: functionID, event: event, steps: map[string]json.RawMessage{}}
+}
+
+const inngestRunID = "01MAK5GBK0KR5RHYV41PCN4NWC"
+
+type stepOp struct {
+	ID    string          `json:"id"`
+	Op    string          `json:"op"`
+	Name  string          `json:"name"`
+	Data  json.RawMessage `json:"data"`
+	Error json.RawMessage `json:"error"`
+}
+
+func (e *execution) request(ctx context.Context, attempt int) *httptest.ResponseRecorder {
+	body, _ := json.Marshal(map[string]any{
+		"event": e.event, "events": []any{e.event}, "steps": e.steps,
+		"ctx": map[string]any{
+			"run_id": inngestRunID, "fn_id": uuid.Nil, "step_id": "step", "attempt": attempt, "max_attempts": 3,
+			"stack": map[string]any{"stack": []string{}, "current": 0},
+		},
+	})
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost,
+		clients.InngestServePath+"?fnId=lifecycle-"+e.functionID+"&stepId=step", bytes.NewReader(body))
+	response := httptest.NewRecorder()
+	e.l.handler.ServeHTTP(response, request)
+	return response
+}
+
+// finish calls the function until it ends, as Inngest does: it stores the
+// result of each step and repeats a failed step until its attempts are used up.
+func (e *execution) finish(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	attempt := 0
+	for range 50 {
+		response := e.request(context.Background(), attempt)
+		if response.Code != http.StatusPartialContent {
+			return response
+		}
+		var ops []stepOp
+		if err := json.Unmarshal(response.Body.Bytes(), &ops); err != nil {
+			t.Fatalf("invalid step response %s: %v", response.Body, err)
+		}
+		for _, op := range ops {
+			switch op.Op {
+			case "StepRun":
+				attempt = 0
+				e.steps[op.ID] = json.RawMessage(`{"data":` + string(op.Data) + `}`)
+			case "StepFailed":
+				attempt = 0
+				e.steps[op.ID] = json.RawMessage(`{"error":` + string(op.Error) + `}`)
+			case "StepError":
+				attempt++
+			default:
+				t.Fatalf("unexpected step operation %#v", op)
+			}
+		}
+	}
+	t.Fatal("the function did not end")
+	return nil
+}
+
+// kill starts the function and leaves it when node calls its model, like an
+// agents process that dies there: the attempt never answers and writes nothing
+// more while the test runs.
+func (e *execution) kill(t *testing.T, node string) {
+	t.Helper()
+	killed := make(chan struct{})
+	e.l.mu.Lock()
+	e.l.killNode, e.l.killed = node, killed
+	e.l.mu.Unlock()
+
+	for {
+		ctx, cancel := context.WithCancel(context.Background())
+		answered := make(chan *httptest.ResponseRecorder, 1)
+		go func() { answered <- e.request(ctx, 0) }()
+		select {
+		case <-killed:
+			t.Cleanup(func() {
+				cancel()
+				<-answered
+			})
+			return
+		case response := <-answered:
+			cancel()
+			var ops []stepOp
+			if err := json.Unmarshal(response.Body.Bytes(), &ops); err != nil || len(ops) != 1 || ops[0].Op != "StepRun" {
+				t.Fatalf("the function ended before %s was called: %s", node, response.Body)
+			}
+			e.steps[ops[0].ID] = json.RawMessage(`{"data":` + string(ops[0].Data) + `}`)
+		case <-time.After(30 * time.Second):
+			cancel()
+			t.Fatalf("%s was not called", node)
+		}
+	}
+}
+
+type runRow struct {
+	ID         string
+	Status     string
+	Error      *string
+	FinalState *string
+}
+
+func (l *lifecycle) runs(t *testing.T) []runRow {
+	t.Helper()
+	var rows []runRow
+	if err := l.db.Raw("SELECT id::text, status, error, final_state::text FROM agent_graph_runs ORDER BY id").Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func (l *lifecycle) recordedSteps(t *testing.T, runID string) []string {
+	t.Helper()
+	var steps []string
+	if err := l.db.Raw(`SELECT step_order || ' ' || node_key || CASE WHEN finished_at IS NULL THEN ' open' ELSE ' finished' END
+		FROM agent_graph_run_steps WHERE run_id = ? ORDER BY step_order`, runID).Scan(&steps).Error; err != nil {
+		t.Fatal(err)
+	}
+	return steps
+}
+
+func (l *lifecycle) webhooks(t *testing.T, runID string) []string {
+	t.Helper()
+	var types []string
+	if err := l.db.Raw("SELECT event_type FROM webhook_deliveries WHERE run_id = ?", runID).Scan(&types).Error; err != nil {
+		t.Fatal(err)
+	}
+	return types
+}
+
+func (l *lifecycle) acceptRun(t *testing.T, status string, age string) string {
+	t.Helper()
+	runID := uuid.Must(uuid.NewV7()).String()
+	snapshot := `{
+		"agent_graph":{"id":"` + lifecycleGraph + `","entry_node":"describe","organization_id":"` + lifecycleOrg + `"},
+		"nodes":[
+			{"node":{"node_key":"describe","node_type":"worker","input_key":"document_id","output_key":"description","config":"{\"system_message\":\"node:describe\",\"input_mode\":\"text\"}"},"model":{"provider":"OPENAI","name":"test-model","config":"{}"}},
+			{"node":{"node_key":"summarize","node_type":"worker","input_key":"description","output_key":"summary","config":"{\"system_message\":\"node:summarize\",\"input_mode\":\"text\"}"},"model":{"provider":"OPENAI","name":"test-model","config":"{}"}}
+		],
+		"edges":[{"from_node":"describe","to_node":"summarize"},{"from_node":"summarize","to_node":"END"}]}`
+	mustExec(t, l.db, `INSERT INTO agent_graph_runs (id, agent_graph_id, project_id, api_key_id, status, graph_snapshot, graph_snapshot_hash, started_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'hash', now() - ?::interval)`, runID, lifecycleGraph, lifecycleProject, lifecycleKey, status, snapshot, age)
+	return runID
+}
+
+func uploadEvent() map[string]any {
+	return map[string]any{"name": "document/process.upload", "data": map[string]any{
+		"document_id": lifecycleDocument, "organization_id": lifecycleOrg,
+	}}
+}
+
+func executeEvent(runID string) map[string]any {
+	return map[string]any{"name": "workflow/execute", "data": map[string]any{
+		"execution_id": runID, "workflow_id": lifecycleGraph, "organization_id": lifecycleOrg,
+		"document_ids": []string{lifecycleDocument},
+	}}
+}
+
+func TestRepeatAfterACrashContinuesTheRunPostgres(t *testing.T) {
+	for name, webhooks := range map[string][]string{
+		"process-document-upload": nil, // Upload runs have no service key, so no webhook.
+		"workflow-execute":        {"workflow.completed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLifecycle(t)
+			event := uploadEvent()
+			if name == "workflow-execute" {
+				event = executeEvent(l.acceptRun(t, "queued", "1 minute"))
+			}
+			execution := l.start(name, event)
+			execution.kill(t, "summarize")
+			if response := execution.finish(t); response.Code != http.StatusOK {
+				t.Errorf("the repeat ended with %d: %s", response.Code, response.Body)
+			}
+
+			if want := []string{"describe", "summarize", "summarize"}; !slices.Equal(l.modelCalls, want) {
+				t.Errorf("model calls = %v, want %v: a repeat must not pay for a finished step again", l.modelCalls, want)
+			}
+			runs := l.runs(t)
+			if len(runs) != 1 || runs[0].Status != "completed" {
+				t.Fatalf("want one completed run, got %+v", runs)
+			}
+			if state := runs[0].FinalState; state == nil || !strings.Contains(*state, "answer of describe") || !strings.Contains(*state, "answer of summarize") {
+				t.Errorf("the final state is not complete: %v", state)
+			}
+			if steps, want := l.recordedSteps(t, runs[0].ID), []string{"1 describe finished", "2 summarize finished"}; !slices.Equal(steps, want) {
+				t.Errorf("steps = %q, want %q", steps, want)
+			}
+			if got := l.webhooks(t, runs[0].ID); !slices.Equal(got, webhooks) {
+				t.Errorf("webhooks = %v, want %v", got, webhooks)
+			}
+		})
+	}
+}
+
+func TestStepThatFailsForGoodClosesTheRunPostgres(t *testing.T) {
+	for _, name := range []string{"process-document-upload", "workflow-execute"} {
+		t.Run(name, func(t *testing.T) {
+			l := newLifecycle(t)
+			event := uploadEvent()
+			if name == "workflow-execute" {
+				event = executeEvent(l.acceptRun(t, "queued", "1 minute"))
+			}
+			execution := l.start(name, event)
+			execution.kill(t, "summarize")
+			// All attempts are used up: Inngest hands the step's error to the function.
+			execution.failNextStep(t, "run-graph")
+			if response := execution.finish(t); response.Code == http.StatusOK {
+				t.Errorf("the function must fail, got %s", response.Body)
+			}
+
+			runs := l.runs(t)
+			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error == nil || !strings.Contains(*runs[0].Error, "the agents went away") {
+				t.Fatalf("want one failed run with the step's error, got %+v", runs)
+			}
+			if name == "workflow-execute" {
+				if got := l.webhooks(t, runs[0].ID); !slices.Equal(got, []string{"workflow.failed"}) {
+					t.Errorf("webhooks = %v, want one workflow.failed", got)
+				}
+			}
+		})
+	}
+}
+
+func TestStepThatUsesUpItsAttemptsClosesTheRunPostgres(t *testing.T) {
+	l := newLifecycle(t)
+	runID := l.acceptRun(t, "queued", "1 minute")
+	// Each attempt of run-graph fails before it calls a model.
+	mustExec(t, l.db, "ALTER TABLE agent_graph_run_steps RENAME TO unreadable_steps")
+	if response := l.start("workflow-execute", executeEvent(runID)).finish(t); response.Code == http.StatusOK {
+		t.Errorf("the function must fail, got %s", response.Body)
+	}
+	if runs := l.runs(t); len(runs) != 1 || runs[0].Status != "failed" || len(l.modelCalls) != 0 {
+		t.Fatalf("want one failed run without model calls, got %+v and %v", runs, l.modelCalls)
+	}
+	if got := l.webhooks(t, runID); !slices.Equal(got, []string{"workflow.failed"}) {
+		t.Errorf("webhooks = %v, want one workflow.failed", got)
+	}
+}
+
+// When the agents die in every attempt, Inngest fails the function without
+// handing the error back to it, and only reports that with an event.
+func TestAgentsThatDieInEachAttemptCloseTheRunPostgres(t *testing.T) {
+	for _, name := range []string{"process-document-upload", "workflow-execute"} {
+		t.Run(name, func(t *testing.T) {
+			l := newLifecycle(t)
+			event := uploadEvent()
+			if name == "workflow-execute" {
+				event = executeEvent(l.acceptRun(t, "queued", "1 minute"))
+			}
+			execution := l.start(name, event)
+			for range 3 {
+				execution.kill(t, "summarize")
+			}
+			if want := []string{"describe", "summarize", "summarize", "summarize"}; !slices.Equal(l.modelCalls, want) {
+				t.Errorf("model calls = %v, want %v", l.modelCalls, want)
+			}
+			failed := map[string]any{"name": "inngest/function.failed", "data": map[string]any{
+				"function_id": "lifecycle-" + name, "run_id": inngestRunID, "event": event,
+				"error": map[string]any{"name": "Error", "message": "EOF writing request to SDK"},
+			}}
+			for range 2 {
+				if response := l.start("close-failed-run", failed).finish(t); response.Code != http.StatusOK {
+					t.Fatalf("nothing closed the run: %d %s", response.Code, response.Body)
+				}
+			}
+			runs := l.runs(t)
+			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error == nil || *runs[0].Error != "the agents stopped before the run finished" {
+				t.Fatalf("want one failed run with a plain error, got %+v", runs)
+			}
+			if steps, want := l.recordedSteps(t, runs[0].ID), []string{"1 describe finished", "2 summarize open"}; !slices.Equal(steps, want) {
+				t.Errorf("steps = %q, want %q", steps, want)
+			}
+			if name == "workflow-execute" {
+				if got := l.webhooks(t, runs[0].ID); !slices.Equal(got, []string{"workflow.failed"}) {
+					t.Errorf("webhooks = %v, want one workflow.failed", got)
+				}
+			}
+		})
+	}
+}
+
+func TestSweeperFailsStaleRunsPostgres(t *testing.T) {
+	l := newLifecycle(t)
+	lost := l.acceptRun(t, "queued", "3 hours")
+	dead := l.acceptRun(t, "running", "3 hours")
+	waiting := l.acceptRun(t, "queued", "1 hour")
+	working := l.acceptRun(t, "running", "1 hour")
+	// This run waited 3 hours for its slot and started a moment ago.
+	startedLate := l.acceptRun(t, "running", "3 hours")
+	mustExec(t, l.db, "UPDATE agent_graph_runs SET running_at = now() - interval '1 minute' WHERE id = ?", startedLate)
+
+	for range 2 {
+		if response := l.start("fail-stale-runs", map[string]any{"name": "inngest/scheduled.timer", "data": map[string]any{}}).finish(t); response.Code != http.StatusOK {
+			t.Fatalf("no sweeper closed the stale runs: %d %s", response.Code, response.Body)
+		}
+	}
+
+	statuses := map[string]string{}
+	for _, run := range l.runs(t) {
+		statuses[run.ID] = run.Status
+	}
+	for id, want := range map[string]string{lost: "failed", dead: "failed", waiting: "queued", working: "running", startedLate: "running"} {
+		if statuses[id] != want {
+			t.Errorf("run %s is %s, want %s", id, statuses[id], want)
+		}
+	}
+	for _, id := range []string{lost, dead} {
+		if got := l.webhooks(t, id); !slices.Equal(got, []string{"workflow.failed"}) {
+			t.Errorf("webhooks of %s = %v, want one workflow.failed", id, got)
+		}
+	}
+
+	// The event of a closed run can still arrive. It must not start paid work.
+	if response := l.start("workflow-execute", executeEvent(lost)).finish(t); response.Code == http.StatusOK || len(l.modelCalls) != 0 {
+		t.Errorf("a closed run was executed: %d, model calls %v", response.Code, l.modelCalls)
+	}
+	// Inngest drops a repeated event ID, so equal IDs are one request.
+	requests := map[any]bool{}
+	for _, event := range l.events {
+		requests[event["id"]] = true
+	}
+	if len(requests) != 2 {
+		t.Errorf("want one delivery request per closed run, got %v", l.events)
+	}
+}
+
+// failNextStep stores a permanent error as the result of the step that the
+// function would run next.
+func (e *execution) failNextStep(t *testing.T, name string) {
+	t.Helper()
+	// Inngest names a step by the SHA-1 of its ID.
+	e.steps[fmt.Sprintf("%x", sha1.Sum([]byte(name)))] = json.RawMessage(`{"error":{"name":"Step failed","message":"the agents went away","data":null}}`)
+}

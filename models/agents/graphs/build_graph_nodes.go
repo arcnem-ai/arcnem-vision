@@ -153,8 +153,11 @@ func addBuiltNodesToGraph(
 		} else if _, isMember := supervisorMembers[key]; isMember {
 			run = withNodeTimeout(built, defaultMemberWorkerTimeout)
 		}
-		// Outside the timeout, so a step that ran out of time keeps its record.
-		g.AddNode(built.Name, built.Description, withModelRecord(node, run))
+		_, isSupervisor := supervisors[key]
+		_, isMember := supervisorMembers[key]
+		// The model record is outside the timeout, so a step that ran out of time
+		// keeps it, and inside the recorded step, so a repeat keeps it too.
+		g.AddNode(built.Name, built.Description, withRecordedSteps(key, isSupervisor || isMember, withModelRecord(node, run)))
 	}
 }
 

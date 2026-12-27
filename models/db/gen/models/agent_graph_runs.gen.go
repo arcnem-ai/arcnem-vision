@@ -28,6 +28,7 @@ type AgentGraphRun struct {
 	GraphSnapshot          *string    `gorm:"column:graph_snapshot;type:jsonb" json:"graph_snapshot"`
 	GraphSnapshotHash      *string    `gorm:"column:graph_snapshot_hash;type:text" json:"graph_snapshot_hash"`
 	IdempotencyActor       *string    `gorm:"column:idempotency_actor;type:text" json:"idempotency_actor"`
+	RunningAt              *time.Time `gorm:"column:running_at;type:timestamp without time zone" json:"running_at"`
 }
 
 // TableName AgentGraphRun's table name

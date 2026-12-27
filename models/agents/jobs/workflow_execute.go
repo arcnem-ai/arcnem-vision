@@ -10,7 +10,6 @@ import (
 	"github.com/arcnem-ai/arcnem-vision/models/agents/load"
 	"github.com/inngest/inngestgo"
 	"github.com/inngest/inngestgo/step"
-	"github.com/smallnest/langgraphgo/graph"
 	"gorm.io/gorm"
 )
 
@@ -63,15 +62,17 @@ func ExecuteWorkflow(ctx context.Context, input inngestgo.Input[inputs.ExecuteWo
 	}
 
 	outcome, err := step.Run(ctx, "run-graph", func(ctx context.Context) (graphs.RunOutcome, error) {
-		return graphs.GraphRunOutcome(invokeWorkflowGraph(ctx, db, s3Client, mcpClient, input.Event.Data, payload)), nil
+		return invokeWorkflowGraph(ctx, db, s3Client, mcpClient, input.Event.Data, payload)
 	})
 	if err != nil {
-		return nil, err
+		// The step failed for good.
+		return failRun(err)
 	}
 
 	return finishRun(ctx, db, executionID, organizationID, outcome)
 }
 
+// invokeWorkflowGraph returns an error only for a problem that a repeat can solve.
 func invokeWorkflowGraph(
 	ctx context.Context,
 	db *gorm.DB,
@@ -79,12 +80,12 @@ func invokeWorkflowGraph(
 	mcpClient *clients.MCPClient,
 	input inputs.ExecuteWorkflowInput,
 	payload *load.WorkflowExecutionPayload,
-) (map[string]any, error) {
+) (graphs.RunOutcome, error) {
 	// Presign here, inside run-graph after the concurrency slot is acquired,
 	// so a run that waited for its slot still gets URLs that have not expired.
 	documentIDs, documents, err := workflowDocumentsState(ctx, s3Client, payload.Documents)
 	if err != nil {
-		return nil, err
+		return graphs.FailedRun(err), nil
 	}
 
 	initialState := make(map[string]any, len(input.InitialState)+4)
@@ -105,10 +106,10 @@ func invokeWorkflowGraph(
 	projectID := payload.Documents[0].ProjectID
 	for _, document := range payload.Documents[1:] {
 		if document.ProjectID != projectID {
-			return nil, fmt.Errorf(
+			return graphs.FailedRun(fmt.Errorf(
 				"workflow execution %s spans multiple projects",
 				input.ExecutionID.String(),
-			)
+			)), nil
 		}
 	}
 
@@ -123,20 +124,17 @@ func invokeWorkflowGraph(
 		},
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create run tracker: %w", err)
+		return graphs.RunOutcome{}, trackerError(err)
 	}
 
 	builtGraph, err := graphs.BuildGraph(payload.GraphSnapshot, mcpClient)
 	if err != nil {
-		return nil, fmt.Errorf("failed to build graph: %w", err)
+		return graphs.FailedRun(fmt.Errorf("failed to build graph: %w", err)), nil
 	}
 	if builtGraph == nil {
-		return nil, fmt.Errorf("built graph is nil")
+		return graphs.FailedRun(fmt.Errorf("built graph is nil")), nil
 	}
 
-	tracer := graph.NewTracer()
-	tracer.AddHook(tracker)
-	builtGraph.SetTracer(tracer)
 	ctx = clients.ContextWithMCPExecutionScope(ctx, db, s3Client, payload.GraphSnapshot.AgentGraph.OrganizationID, projectID, documentIDs)
-	return builtGraph.Invoke(clients.ContextWithExecutionID(ctx, tracker.RunID()), initialState)
+	return graphs.InvokeRun(ctx, builtGraph, tracker, initialState)
 }

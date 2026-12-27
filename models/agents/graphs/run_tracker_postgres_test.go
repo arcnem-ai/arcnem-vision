@@ -45,7 +45,12 @@ func TestNewRunTrackerClaimsAcceptedRunPostgres(t *testing.T) {
 		"SET LOCAL statement_timeout = '5s'",
 		`CREATE TEMP TABLE agent_graph_runs (
 			id uuid PRIMARY KEY, agent_graph_id uuid NOT NULL, project_id uuid,
-			status text NOT NULL, initial_state jsonb, started_at timestamp NOT NULL DEFAULT '2026-01-01 00:00:00'
+			status text NOT NULL, initial_state jsonb, started_at timestamp NOT NULL DEFAULT '2026-01-01 00:00:00',
+			running_at timestamp
+		) ON COMMIT DROP`,
+		`CREATE TEMP TABLE agent_graph_run_steps (
+			id uuid PRIMARY KEY, run_id uuid NOT NULL, node_key text NOT NULL, step_order integer NOT NULL,
+			state_delta jsonb, started_at timestamp NOT NULL, finished_at timestamp
 		) ON COMMIT DROP`,
 	} {
 		if err := tx.Exec(statement).Error; err != nil {

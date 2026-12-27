@@ -15,6 +15,7 @@ import (
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
 	"github.com/smallnest/langgraphgo/graph"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Verify RunTracker implements TraceHook.
@@ -29,31 +30,29 @@ type RunTracker struct {
 	organizationID string
 	stepOrder      atomic.Int32
 	mu             sync.Mutex
-	// steps tracks in-flight steps by span ID so we can update them on end.
-	steps map[string]*dbmodels.AgentGraphRunStep
+	// steps tracks in-flight steps by span so we can update them on end. The span
+	// is the same pointer at start and end, while parallel spans can share an ID.
+	steps map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep
+	// recorded holds the steps of earlier attempts that this one has not used yet.
+	recorded recordedSteps
+	// deadline is when the run has used up RunTimeLimit.
+	deadline time.Time
 }
 
 type RunTrackerOptions struct {
+	// RunID names the run. A repeat with the same ID continues that run.
 	RunID     string
 	ProjectID string
+	// CreateRun makes the run's row if it does not exist yet. Without it the run
+	// must have been accepted before.
+	CreateRun bool
 }
 
-// NewRunTracker creates a new run record and returns a tracker.
-func NewRunTracker(
-	db *gorm.DB,
-	agentGraphID string,
-	organizationID string,
-	initialState map[string]any,
-) (*RunTracker, error) {
-	return NewRunTrackerWithOptions(
-		db,
-		agentGraphID,
-		organizationID,
-		initialState,
-		RunTrackerOptions{},
-	)
-}
+// ErrRunNotActive means that the run is missing or already has an outcome.
+var ErrRunNotActive = errors.New("run is not queued or running")
 
+// NewRunTrackerWithOptions claims the run for this attempt and returns a tracker
+// that continues after the steps earlier attempts recorded.
 func NewRunTrackerWithOptions(
 	db *gorm.DB,
 	agentGraphID string,
@@ -62,33 +61,41 @@ func NewRunTrackerWithOptions(
 	options RunTrackerOptions,
 ) (*RunTracker, error) {
 	run := &dbmodels.AgentGraphRun{
+		ID:           options.RunID,
 		AgentGraphID: agentGraphID,
 		ProjectID:    toNullableString(options.ProjectID),
 		Status:       "running",
 	}
-	if options.RunID != "" {
-		run.ID = options.RunID
-		if err := claimAcceptedRun(db, options.RunID); err != nil {
-			return nil, fmt.Errorf("failed to find accepted running run: %w", err)
-		}
-	} else {
+	if options.CreateRun {
 		stateJSON, err := json.Marshal(initialState)
 		if err != nil {
 			return nil, fmt.Errorf("failed to encode initial state: %w", err)
 		}
 		stateStr := string(stateJSON)
 		run.InitialState = &stateStr
-		if err := db.Create(run).Error; err != nil {
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(run).Error; err != nil {
 			return nil, fmt.Errorf("failed to create run record: %w", err)
 		}
+		run.ID = options.RunID
+	}
+	worked, err := claimRun(db, options.RunID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to claim run %s: %w", options.RunID, err)
+	}
+	recorded, err := loadRecordedSteps(db, options.RunID)
+	if err != nil {
+		return nil, err
 	}
 
 	tracker := &RunTracker{
 		db:             db,
 		run:            run,
 		organizationID: organizationID,
-		steps:          make(map[string]*dbmodels.AgentGraphRunStep),
+		steps:          make(map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep),
+		recorded:       recorded,
+		deadline:       time.Now().Add(RunTimeLimit - worked),
 	}
+	tracker.stepOrder.Store(recorded.lastOrder)
 
 	tracker.publish(realtime.DashboardReasonRunCreated)
 
@@ -99,19 +106,22 @@ func NewRunTrackerWithOptions(
 // status. An accepted service execution waits as queued until its graph starts.
 var activeRunStatuses = []string{"queued", "running"}
 
-// claimAcceptedRun marks an accepted run as running when its graph starts. A
-// replayed claim finds the run already running and succeeds.
-func claimAcceptedRun(db *gorm.DB, runID string) error {
-	claim := db.Model(&dbmodels.AgentGraphRun{}).
-		Where("id = ? AND status IN ?", runID, activeRunStatuses).
-		Update("status", "running")
-	if claim.Error != nil {
-		return claim.Error
+// claimRun marks a run as running when its graph starts, and returns how long
+// ago that first happened. A repeat finds the run already running and succeeds.
+func claimRun(db *gorm.DB, runID string) (time.Duration, error) {
+	var seconds []float64
+	if err := db.Raw(`
+		UPDATE agent_graph_runs
+		SET status = 'running', running_at = coalesce(running_at, now())
+		WHERE id = ? AND status IN ?
+		RETURNING extract(epoch FROM now() - running_at)::float8`,
+		runID, activeRunStatuses).Scan(&seconds).Error; err != nil {
+		return 0, err
 	}
-	if claim.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
+	if len(seconds) == 0 {
+		return 0, ErrRunNotActive
 	}
-	return nil
+	return time.Duration(seconds[0] * float64(time.Second)), nil
 }
 
 func toNullableString(value string) *string {
@@ -126,14 +136,13 @@ func toNullableString(value string) *string {
 func (t *RunTracker) OnEvent(_ context.Context, span *graph.TraceSpan) {
 	switch span.Event {
 	case graph.TraceEventNodeStart:
-		order := t.stepOrder.Add(1)
-		step := &dbmodels.AgentGraphRunStep{
-			RunID:     t.run.ID,
-			NodeKey:   span.NodeName,
-			StepOrder: order,
-			StartedAt: span.StartTime,
+		if t.hasFinishedStep(span.NodeName) {
+			// The step is recorded; withRecordedSteps returns its result.
+			return
 		}
-		if err := t.db.Create(step).Error; err != nil {
+		step, err := t.startStep(span)
+		order := step.StepOrder
+		if err != nil {
 			log.Printf(
 				"graph run node_start db_write_failed run_id=%s step_order=%d node=%s err=%v",
 				t.run.ID,
@@ -144,7 +153,7 @@ func (t *RunTracker) OnEvent(_ context.Context, span *graph.TraceSpan) {
 			return
 		}
 		t.mu.Lock()
-		t.steps[span.ID] = step
+		t.steps[span] = step
 		t.mu.Unlock()
 		log.Printf(
 			"graph run node_start run_id=%s step_order=%d node=%s",
@@ -156,9 +165,9 @@ func (t *RunTracker) OnEvent(_ context.Context, span *graph.TraceSpan) {
 
 	case graph.TraceEventNodeEnd:
 		t.mu.Lock()
-		step, ok := t.steps[span.ID]
+		step, ok := t.steps[span]
 		if ok {
-			delete(t.steps, span.ID)
+			delete(t.steps, span)
 		}
 		t.mu.Unlock()
 		if !ok {
@@ -190,9 +199,9 @@ func (t *RunTracker) OnEvent(_ context.Context, span *graph.TraceSpan) {
 
 	case graph.TraceEventNodeError:
 		t.mu.Lock()
-		step, ok := t.steps[span.ID]
+		step, ok := t.steps[span]
 		if ok {
-			delete(t.steps, span.ID)
+			delete(t.steps, span)
 		}
 		t.mu.Unlock()
 		updates := map[string]any{"finished_at": span.EndTime}
@@ -243,6 +252,23 @@ func (t *RunTracker) OnEvent(_ context.Context, span *graph.TraceSpan) {
 	}
 }
 
+// startStep records that a node started. A round that an earlier attempt already
+// recorded keeps its row, so a node's rows stay in the order of its rounds.
+func (t *RunTracker) startStep(span *graph.TraceSpan) (*dbmodels.AgentGraphRunStep, error) {
+	if step := t.takeRepeatedStep(span.NodeName); step != nil {
+		return step, t.db.Model(step).Updates(map[string]any{
+			"started_at": span.StartTime, "finished_at": nil, "state_delta": nil,
+		}).Error
+	}
+	step := &dbmodels.AgentGraphRunStep{
+		RunID:     t.run.ID,
+		NodeKey:   span.NodeName,
+		StepOrder: t.stepOrder.Add(1),
+		StartedAt: span.StartTime,
+	}
+	return step, t.db.Create(step).Error
+}
+
 func terminalRunUpdates(outcome RunOutcome) (map[string]any, error) {
 	if outcome.Status != "completed" && outcome.Status != "failed" {
 		return nil, fmt.Errorf("invalid terminal run status %q", outcome.Status)
@@ -286,6 +312,12 @@ type FinalizeResult struct {
 // deliveries in the same transaction, and publishes its terminal event.
 // A run that is already terminal keeps its first outcome.
 func FinalizeRun(db *gorm.DB, runID string, organizationID string, outcome RunOutcome) (FinalizeResult, error) {
+	return finalizeRunIf(db, runID, organizationID, outcome, func(run *gorm.DB) *gorm.DB { return run })
+}
+
+// finalizeRunIf is FinalizeRun for a run that also matches the given condition
+// at the moment of the transition.
+func finalizeRunIf(db *gorm.DB, runID string, organizationID string, outcome RunOutcome, condition func(*gorm.DB) *gorm.DB) (FinalizeResult, error) {
 	updates, err := terminalRunUpdates(outcome)
 	if err != nil {
 		return FinalizeResult{}, err
@@ -294,7 +326,7 @@ func FinalizeRun(db *gorm.DB, runID string, organizationID string, outcome RunOu
 
 	var result FinalizeResult
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		update := updateActiveRun(tx, runID, updates)
+		update := updateActiveRun(condition(tx), runID, updates)
 		if update.Error != nil {
 			return update.Error
 		}

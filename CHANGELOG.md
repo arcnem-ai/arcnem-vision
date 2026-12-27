@@ -15,6 +15,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - The catalog gains four `ANTHROPIC` chat models and a `TYPESAFE` / `jev-1.16.0` decision model; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
 - To use models through OpenRouter, set `OPENROUTER_API_KEY` on the agents, and on the API if chat or drafting uses them. `OPENROUTER_DATA_POLICY` on both limits which hosts may see your images and text; without it, the strictest value `zdr` applies. The catalog gains no models: add the ones you want in the workflow editor. A Railway deployment from the published template needs both settings on `vision-api` and `vision-agents`.
 - `bun run bootstrap`, which `deploy:prepare` runs, adds seven example workflows to the first organization of the installation. They run only when you use them. Archive the ones that you do not want; the bootstrap does not bring them back.
+- The first sweep closes old runs that never ended, and sends a `workflow.failed` webhook for those with an endpoint, at most 100 runs every 10 minutes. With a self-hosted Inngest server nothing needs to be registered by hand: the agents register the new functions when they start.
 
 ### Added
 
@@ -43,6 +44,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 - **API key limits.** The limit of a key is measured from the start of its window and resets when the window has passed. Migration `0017` adds the column; existing keys start a new window on their next request.
 - **One model for several jobs.** A database that already had `gpt-6-luna` as a chat model now gets its decision record from the bootstrap, instead of stopping there. Migration `0019` makes a model unique per type.
+- **Every run ends.** A run works for at most 30 minutes. When a step fails for good, the run is marked failed and its webhook is sent. Runs that are `queued` or `running` for more than 2 hours, for example because their event was lost, are marked failed too.
+- **A repeat does not pay twice.** When the agents stop in the middle of a run, the repeat continues it, and only the node that was cut off calls its model or tool again. Before, the whole graph ran again, and an upload left a second run that stayed `running`.
 
 ## 0.3.0 (2026-12-19)
 
