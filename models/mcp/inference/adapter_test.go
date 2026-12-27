@@ -13,6 +13,7 @@ func testModel(provider, name, modelType, config string) *dbmodels.Model {
 
 func TestAdapterIsChosenByTheModelRow(t *testing.T) {
 	t.Setenv("REPLICATE_API_TOKEN", "test-token")
+	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	for label, test := range map[string]struct {
 		job    job
