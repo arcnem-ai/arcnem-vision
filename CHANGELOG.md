@@ -46,6 +46,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **One model for several jobs.** A database that already had `gpt-6-luna` as a chat model now gets its decision record from the bootstrap, instead of stopping there. Migration `0019` makes a model unique per type.
 - **Every run ends.** A run works for at most 30 minutes. When a step fails for good, the run is marked failed and its webhook is sent. Runs that are `queued` or `running` for more than 2 hours, for example because their event was lost, are marked failed too.
 - **A repeat does not pay twice.** When the agents stop in the middle of a run, the repeat continues it, and only the node that was cut off calls its model or tool again. Before, the whole graph ran again, and an upload left a second run that stayed `running`.
+- **Supervisor workflows with a large photo.** A photo over about 2 MB failed the run after its model calls. The run state now holds a reference to the image instead of the image.
+- **A supervisor that finishes at once.** A run whose supervisor answers `FINISH` on its first turn completes instead of failing.
 
 ## 0.3.0 (2026-12-19)
 

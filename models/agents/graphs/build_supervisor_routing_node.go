@@ -50,6 +50,7 @@ type SupervisorRoutingResult struct {
 func BuildSupervisorRoutingNode(
 	snapshotNode *SnapshotNode,
 	modelClient any,
+	images *supervisorImages,
 ) (*SupervisorRoutingResult, error) {
 	model, ok := modelClient.(llms.Model)
 	if !ok {
@@ -65,7 +66,7 @@ func BuildSupervisorRoutingNode(
 		return nil, fmt.Errorf("supervisor node %q: %w", snapshotNode.Node.NodeKey, err)
 	}
 
-	router := newSupervisorRouter(snapshotNode, cfg, model)
+	router := newSupervisorRouter(snapshotNode, cfg, model, images)
 	nodeKey := snapshotNode.Node.NodeKey
 
 	return &SupervisorRoutingResult{

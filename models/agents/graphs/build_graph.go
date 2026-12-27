@@ -92,12 +92,14 @@ func buildGraphWithModelFactory(
 	if err != nil {
 		return nil, err
 	}
+	images := newSupervisorImages(supervisors)
 	builtNodes, err := buildWorkerAndToolNodes(
 		agentGraphSnapshot,
 		mcpClient,
 		modelClients,
 		newDecider,
 		supervisorMembers,
+		images,
 	)
 	if err != nil {
 		return nil, err
@@ -108,6 +110,7 @@ func buildGraphWithModelFactory(
 		builtNodes,
 		supervisors,
 		conditions,
+		images,
 	); err != nil {
 		return nil, err
 	}

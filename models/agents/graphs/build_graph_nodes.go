@@ -51,6 +51,7 @@ func buildWorkerAndToolNodes(
 	modelClients map[string]any,
 	newDecider deciderFactory,
 	supervisorMembers map[string]string,
+	images *supervisorImages,
 ) (map[string]*NodeToAdd, error) {
 	builtNodes := make(map[string]*NodeToAdd)
 	for _, node := range agentGraphSnapshot.Nodes {
@@ -69,7 +70,7 @@ func buildWorkerAndToolNodes(
 
 		modelClient := graphNodeModelClient(node, modelClients)
 		if _, isMember := supervisorMembers[node.Node.NodeKey]; isMember && nodeType == "worker" {
-			built, err := BuildSupervisorMemberWorkerNode(node, modelClient, mcpClient)
+			built, err := BuildSupervisorMemberWorkerNode(node, modelClient, mcpClient, images)
 			if err != nil {
 				return nil, fmt.Errorf(
 					"failed to build member worker %q: %w",
@@ -101,12 +102,13 @@ func buildRoutingNodes(
 	builtNodes map[string]*NodeToAdd,
 	supervisors map[string]*supervisorInfo,
 	conditions map[string]*conditionInfo,
+	images *supervisorImages,
 ) error {
 	for _, node := range agentGraphSnapshot.Nodes {
 		nodeType := strings.ToLower(strings.TrimSpace(node.Node.NodeType))
 		switch nodeType {
 		case "supervisor":
-			result, err := BuildSupervisorRoutingNode(node, graphNodeModelClient(node, modelClients))
+			result, err := BuildSupervisorRoutingNode(node, graphNodeModelClient(node, modelClients), images)
 			if err != nil {
 				return fmt.Errorf(
 					"failed to build supervisor %q: %w",
