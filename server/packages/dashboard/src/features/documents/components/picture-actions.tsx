@@ -76,8 +76,8 @@ export function RunActions({
 }
 
 /**
- * Publishing makes the picture public, so it asks first. Taking it back hides the
- * address here and in the API, but the storage still answers to those who have it.
+ * Publishing makes the picture public, so it asks first. Taking it back closes
+ * the address.
  */
 export function PublishAction({
 	publication,
@@ -98,7 +98,7 @@ export function PublishAction({
 			toast.success(
 				isPublished
 					? "Published."
-					: "Not published any more. An address that was shared before can still open the picture.",
+					: "Not published any more. The public address is closed.",
 			);
 		} catch {
 			toast.error(
@@ -152,7 +152,7 @@ export function PublishAction({
 				onClose={() => setIsAsking(false)}
 				busy={isWorking}
 				title="Publish this result?"
-				description="The picture gets a public address. Anyone who has the address can open the picture without signing in, also after you stop publishing. The answer and the lists stay in this dashboard and in the API."
+				description="The picture gets a public address. Anyone who has the address can open the picture without signing in, until you stop publishing. The answer and the lists stay in this dashboard and in the API."
 				className="max-w-md"
 			>
 				<DialogFooter>

@@ -19,14 +19,19 @@ export type APIDocumentRow = {
 	distance?: number | string | null;
 };
 
-/** Null for a document that is not published. */
+/**
+ * The address in this API that opens a published document without a sign-in
+ * (routes/publicDocuments.ts). Null for a document that is not published.
+ */
 export function getPublicDocumentURL({
-	objectKey,
+	id,
 	visibility,
-}: Pick<APIDocumentRow, "objectKey" | "visibility">) {
+}: Pick<APIDocumentRow, "id" | "visibility">) {
 	if (visibility !== "public") return null;
-	const publicBaseURL = getAPIEnvVar(API_ENV_VAR.S3_PUBLIC_BASE_URL).trim();
-	return new URL(objectKey, `${publicBaseURL}/`).toString();
+	return new URL(
+		`/api/public/documents/${id}`,
+		getAPIEnvVar(API_ENV_VAR.BETTER_AUTH_BASE_URL),
+	).toString();
 }
 
 export function toAPIDocumentItem(row: APIDocumentRow, s3Client: S3Client) {

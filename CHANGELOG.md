@@ -34,6 +34,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Old unconfirmed uploads are deleted.** After the agents deploy, an hourly job deletes uploads that were not acknowledged within 24 hours, also those from before. The storage key of the agents must be allowed to list and delete objects. Confirmed pictures stay.
 - **Lower limits.** A picture of more than 50 megapixels is refused, and a stored workflow with `max_iterations` above 25 runs with 25. The editor refuses a higher number on the next save.
 - Migration `0027` adds the nullable column `file_name` to `documents` and `presigned_uploads`, and the table `agent_graph_run_reviews`. It changes no rows. Apply it before the new API and MCP service start: on the old schema the new API cannot list pictures or runs, and the new MCP service cannot search or save masks.
+- **Published pictures have a new address (breaking).** `publicUrl` is now `/api/public/documents/:id` on the API, and `S3_PUBLIC_BASE_URL` is no longer read. Replace the addresses that you shared, and then turn off the public access of the bucket. Nothing does it for you, and no stored picture changes. Follow [Close a bucket that was public](server/packages/site/src/content/docs/guides/deploy-railway.md#close-a-bucket-that-was-public).
 
 ### Added
 
@@ -55,7 +56,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Where things are in a picture.** `GET /api/dashboard/documents/:id/findings` returns every area and text that segmentation and OCR found, with a label, a confidence and a box in fractions of the picture, in one shape for every model.
 - **The reason of a decision.** A decision answer keeps a `reason` of at most two sentences when the model gives one. The decision APIs in the catalog do not document one today.
 - **The overview.** The first page of the dashboard shows what needs a person, with "Run again" and "Review" in each row, and then the pictures that were read today with their answers. "Add pictures" adds several files at once and can start a workflow on them. New results come in without a reload and wait for a click before they move anything. Equal failures are one line that links to its runs.
-- **A page for each picture.** It replaces the image dialog and has its own address. Beside the picture are the answer with its reason, the text read and the things found; pointing, tapping or the arrow keys light a finding on the picture. **Publish result** gives the picture a public address. **Stop publishing** hides it again, but does not end an address that was shared.
+- **A page for each picture.** It replaces the image dialog and has its own address. Beside the picture are the answer with its reason, the text read and the things found; pointing, tapping or the arrow keys light a finding on the picture. **Publish result** gives the picture a public address. **Stop publishing** closes that address.
 - **A provider that refuses the key is seen the same day.** The overview has one notice while the last three or more runs of a workflow failed, or as soon as a provider refuses the key: which workflow, why, since when, how many runs and what to do. The next run that works ends the warning. `GET /api/dashboard/failing-workflows` returns the same.
 - **Run the failed runs again together.** From that notice an owner or admin runs the newest failed runs again, as many as they choose, up to 500 at once, and the rest after them. Each picture is read once, and the limit of the organization decides how many run at a time.
 - **The reason of a failed run.** A run says that the provider refused the key, that the account has no credit left, that the model does not exist or that the provider did not answer. It names the provider and the setting of the key, never the key, and what to do. The full error stays beside it.
@@ -102,6 +103,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Pictures fit the memory.** A picture is measured before it is decoded, may have up to 50 megapixels, and each service decodes one at a time.
 - **A workflow has a highest number of steps.** `max_iterations` is at most 25.
 - **Small moments.** A picture opens from where it was pressed, a new answer arrives in the order of its steps, and pointing and the arrow keys move one choice. Reduced motion turns this off.
+- **Taking a picture back closes its public address.** The API checks on every request that a picture is published and then redirects to a signed link of 5 minutes. The local MinIO bucket has no anonymous reads.
 
 ### Removed
 

@@ -31,7 +31,7 @@ import type { HonoServerContext } from "@/types/serverContext";
 const { documentOCRResults, documents, models } = schema;
 
 function toPublication(document: {
-	objectKey: string;
+	id: string;
 	visibility: string;
 }): DocumentPublication {
 	return {
@@ -84,7 +84,7 @@ export function registerDashboardDocumentDetailRoutes(
 			const [document] = await c
 				.get("dbClient")
 				.select({
-					objectKey: documents.objectKey,
+					id: documents.id,
 					visibility: documents.visibility,
 				})
 				.from(documents)
@@ -121,7 +121,7 @@ export function registerDashboardDocumentDetailRoutes(
 				})
 				.where(eq(documents.id, requested.id))
 				.returning({
-					objectKey: documents.objectKey,
+					id: documents.id,
 					visibility: documents.visibility,
 				});
 			return document

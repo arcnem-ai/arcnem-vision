@@ -21,7 +21,7 @@ const describePostgres = databaseURL ? describe : describe.skip;
 let router: Hono<HonoServerContext>;
 beforeAll(async () => {
 	process.env.S3_BUCKET ??= "test-bucket";
-	process.env.S3_PUBLIC_BASE_URL ??= "https://public.test/bucket";
+	process.env.BETTER_AUTH_BASE_URL ??= "https://api.test";
 	({ dashboardDocumentsRouter: router } = await import(
 		"../dashboardDocuments"
 	));
@@ -361,7 +361,9 @@ describePostgres("the page of one picture in PostgreSQL", () => {
 				await put(document.id, { isPublished: true }),
 			);
 			expect(published.isPublished).toBe(true);
-			expect(published.publicUrl).toEndWith(document.objectKey);
+			expect(published.publicUrl).toEndWith(
+				`/api/public/documents/${document.id}`,
+			);
 			expect(await visibility(document.id)).toBe("public");
 			expect(
 				await read(await put(document.id, { isPublished: false })),

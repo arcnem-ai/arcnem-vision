@@ -168,6 +168,14 @@ Body:
 }
 ```
 
+### Open a published document
+
+```http
+GET /api/public/documents/:id
+```
+
+Needs no key and no session. This is the `publicUrl` of a document whose visibility is `public`. It redirects (`302`) to a signed link that works for 5 minutes, so follow redirects and keep this address, not the signed one. For every other document, and after a document is taken back, it answers `404`. A signed link from just before still works until it expires. The bucket itself must not be public: see [Who can open a picture](/guides/deploy-railway/#who-can-open-a-picture).
+
 ### OpenAPI
 
 ```http
@@ -472,7 +480,7 @@ GET /api/dashboard/documents/:id/publication
 PUT /api/dashboard/documents/:id/publication
 ```
 
-`PUT` takes `{ "isPublished": true }` or `{ "isPublished": false }`. Both answer with `isPublished` and `publicUrl`, which is `null` while the document is not published. Publishing sets the visibility to `public`, as in the service API; taking it back sets it to `org`, and changes nothing for a document that is not published. The file stays where it is, so an address that was shared before can still open it.
+`PUT` takes `{ "isPublished": true }` or `{ "isPublished": false }`. Both answer with `isPublished` and `publicUrl`, which is `null` while the document is not published. Publishing sets the visibility to `public`, as in the service API; taking it back sets it to `org`, and changes nothing for a document that is not published. `publicUrl` is the [public address](#open-a-published-document), which closes when the document is taken back.
 
 ## Grounded Collection Chat
 

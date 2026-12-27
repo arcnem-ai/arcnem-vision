@@ -22,6 +22,10 @@ Arcnem Vision is designed to run as a single-tenant deployment per operator. Org
 - A workflow run's internal tool calls are authorized against the documents and project recorded for that run. Graph-controlled arguments are never trusted for this.
 - **Roles are not enforced yet.** Every member of an organization can manage its projects, API keys and webhooks. Invite only people you would trust as administrators.
 
+**Pictures**
+- The bucket must have no public access. Pictures are opened through signed links, which the API gives only to members and keys that may read the picture.
+- A published picture also has a public address in the API. The API checks on every request that it is still published, so taking it back closes the address. An operator who used a public bucket before must [close it](server/packages/site/src/content/docs/guides/deploy-railway.md#close-a-bucket-that-was-public).
+
 **Webhooks**
 - Deliveries are signed per endpoint following Standard Webhooks.
 - Signing secrets are encrypted at rest with `WEBHOOK_SECRET_ENCRYPTION_KEY`.
@@ -37,4 +41,4 @@ Arcnem Vision is designed to run as a single-tenant deployment per operator. Org
 
 - A presigned upload URL stays valid for 5 minutes, also after the upload is acknowledged. It then writes only to a waiting place that nothing reads and that is emptied after a day.
 - Webhook delivery history is kept indefinitely.
-- Signed download URLs for documents last 5 minutes. The ones a workflow run makes for its tools last 15 minutes. None can be revoked before it expires.
+- Signed download URLs for documents last 5 minutes, also those behind the public address of a published picture. The ones a workflow run makes for its tools last 15 minutes. None can be revoked before it expires.
