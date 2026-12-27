@@ -9,11 +9,16 @@ import (
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/mcp/inference"
+	shareds3 "github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func RegisterCreateDocumentOCR(server *mcp.Server) error {
 	db, err := dbclient.NewPGClient()
+	if err != nil {
+		return err
+	}
+	s3Client, err := shareds3.NewS3Client(context.Background())
 	if err != nil {
 		return err
 	}
@@ -39,9 +44,9 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			return nil, CreateDocumentOCROutput{}, err
 		}
 
-		var sourceDocument dbmodels.Document
-		if err := db.Where("id = ?", input.DocumentID).First(&sourceDocument).Error; err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to load source document: %w", err)
+		sourceDocument, err := findDocument(ctx, db, input.DocumentID)
+		if err != nil {
+			return nil, CreateDocumentOCROutput{}, err
 		}
 
 		key := idempotencyKey(req)
@@ -50,7 +55,7 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			return nil, CreateDocumentOCROutput{}, err
 		}
 		if record == nil {
-			image, err := inference.PrepareImage(ctx, input.DocumentID+"-ocr", input.TempURL)
+			image, err := prepareDocumentImage(ctx, s3Client, sourceDocument, input.DocumentID+"-ocr")
 			if err != nil {
 				return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
 			}
@@ -93,7 +98,7 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			return nil, CreateDocumentOCROutput{}, err
 		}
 
-		publishDashboardOCREvent(ctx, sourceDocument)
+		publishDashboardOCREvent(ctx, *sourceDocument)
 
 		outJSON, _ := json.Marshal(out)
 		return &mcp.CallToolResult{

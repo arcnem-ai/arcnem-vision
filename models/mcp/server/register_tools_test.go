@@ -1,7 +1,10 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -31,5 +34,26 @@ func TestToolsRegisterWithoutProviderKeys(t *testing.T) {
 	server := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
 	if err := registerTools(server); err != nil {
 		t.Fatalf("register tools without provider keys: %v", err)
+	}
+
+	// The organization comes from the signed value and a picture from its row.
+	httpServer := httptest.NewServer(newHandler(server, testToken))
+	t.Cleanup(httpServer.Close)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil).Connect(t.Context(), withToken(httpServer.URL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	listed, err := session.ListTools(t.Context(), nil)
+	if err != nil || len(listed.Tools) != 10 {
+		t.Fatalf("%d tools, %v", len(listed.Tools), err)
+	}
+	for _, tool := range listed.Tools {
+		schema, _ := json.Marshal(tool.InputSchema)
+		for _, argument := range []string{"organization", "temp_url"} {
+			if strings.Contains(string(schema), argument) {
+				t.Errorf("%s takes %s as an argument", tool.Name, argument)
+			}
+		}
 	}
 }

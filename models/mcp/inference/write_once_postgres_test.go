@@ -15,18 +15,17 @@ import (
 )
 
 type writeOnceTest struct {
-	t         *testing.T
-	db        *gorm.DB
-	exec      func(statement string, args ...any)
-	session   *mcp.ClientSession
-	hosts     *fakeHosts
-	serverURL string
+	t       *testing.T
+	db      *gorm.DB
+	exec    func(statement string, args ...any)
+	session *mcp.ClientSession
+	hosts   *fakeHosts
 }
 
 func newWriteOnceTest(t *testing.T) *writeOnceTest {
 	t.Helper()
-	db, exec, hosts, serverURL := newToolsDatabase(t)
-	w := &writeOnceTest{t: t, db: db, exec: exec, session: connectTools(t), hosts: hosts, serverURL: serverURL}
+	db, exec, hosts := newToolsDatabase(t)
+	w := &writeOnceTest{t: t, db: db, exec: exec, session: connectTools(t), hosts: hosts}
 	for _, name := range []string{"lang", "deepseek"} {
 		model := storedModels[name]
 		w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, ?, ?::jsonb)", model.name, model.version, model.modelType, model.migrated)
@@ -52,7 +51,7 @@ func (w *writeOnceTest) params(tool string, documentID string, key string) *mcp.
 		model = storedModels["lang"]
 	}
 	params := &mcp.CallToolParams{Name: tool, Arguments: map[string]any{
-		"document_id": documentID, "temp_url": w.serverURL + "/source.jpg",
+		"document_id":    documentID,
 		"model_provider": "REPLICATE", "model_name": model.name, "model_version": model.version,
 	}}
 	if key != "" {

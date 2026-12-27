@@ -4,19 +4,23 @@ import { assertLocalOnlySettings } from "./localOnlySettings";
 const original = {
 	debug: process.env.API_DEBUG,
 	privateWebhooks: process.env.WEBHOOK_ALLOW_PRIVATE_DESTINATIONS,
+	token: process.env.MCP_INTERNAL_TOKEN,
 };
 
-function setSwitches(debug?: string, privateWebhooks?: string) {
+function setSwitches(debug?: string, privateWebhooks?: string, token?: string) {
 	for (const [name, value] of [
 		["API_DEBUG", debug],
 		["WEBHOOK_ALLOW_PRIVATE_DESTINATIONS", privateWebhooks],
+		["MCP_INTERNAL_TOKEN", token],
 	] as const) {
 		if (value === undefined) delete process.env[name];
 		else process.env[name] = value;
 	}
 }
 
-afterEach(() => setSwitches(original.debug, original.privateWebhooks));
+afterEach(() =>
+	setSwitches(original.debug, original.privateWebhooks, original.token),
+);
 
 describe("assertLocalOnlySettings", () => {
 	test("allows local switches on a local http base URL", () => {
@@ -48,6 +52,24 @@ describe("assertLocalOnlySettings", () => {
 		expect(() => assertLocalOnlySettings("https://api.example.com")).toThrow(
 			"WEBHOOK_ALLOW_PRIVATE_DESTINATIONS",
 		);
+	});
+
+	test("refuses the example token on a deployed base URL", async () => {
+		const example = await Bun.file(
+			`${import.meta.dir}/../../.env.example`,
+		).text();
+		const token = /^MCP_INTERNAL_TOKEN=(.+)$/m.exec(example)?.[1];
+		setSwitches(undefined, undefined, token);
+		expect(() =>
+			assertLocalOnlySettings("http://localhost:3000"),
+		).not.toThrow();
+		expect(() => assertLocalOnlySettings("https://api.example.com")).toThrow(
+			"the example value of MCP_INTERNAL_TOKEN",
+		);
+		setSwitches(undefined, undefined, "0123456789abcdef0123456789abcdef");
+		expect(() =>
+			assertLocalOnlySettings("https://api.example.com"),
+		).not.toThrow();
 	});
 
 	test("does nothing when both switches are off", () => {

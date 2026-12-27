@@ -18,6 +18,7 @@ import { requireWebhookSecretEncryptionKey } from "@/lib/webhooks/signing";
 import { ackUploadRouter } from "@/routes/ackUpload";
 import { authRouter } from "@/routes/auth";
 import { getInngestClient } from "./clients/inngest";
+import { requireMcpInternalToken } from "./clients/internalMcpAuth";
 import { getS3Client } from "./clients/s3";
 import { MAX_API_BODY_BYTES } from "./constants/requests";
 import { getAPIEnvVar } from "./env/getAPIEnvVar";
@@ -44,6 +45,7 @@ assertLocalOnlySettings();
 const isDebugMode = isAPIDebugModeEnabled();
 requireWebhookSecretEncryptionKey();
 requireAuthEmailDelivery();
+requireMcpInternalToken();
 
 app.use(
 	"*",

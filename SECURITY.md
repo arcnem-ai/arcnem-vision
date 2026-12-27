@@ -20,6 +20,7 @@ Arcnem Vision is designed to run as a single-tenant deployment per operator. Org
 **Authorization**
 - Every API operation checks the caller's organization and project.
 - A workflow run's internal tool calls are authorized against the documents and project recorded for that run. Graph-controlled arguments are never trusted for this.
+- The internal MCP service answers only callers that send `MCP_INTERNAL_TOKEN`. It takes the organization of a tool call from a value that the caller signs with that token, checks that each document belongs to it, and opens a picture only at the address in the document's row.
 - **Roles are not enforced yet.** Every member of an organization can manage its projects, API keys and webhooks. Invite only people you would trust as administrators.
 
 **Pictures**
@@ -32,7 +33,7 @@ Arcnem Vision is designed to run as a single-tenant deployment per operator. Org
 - Deliveries only go to public `https://` addresses. DNS is resolved once, the address is checked, and the connection is pinned to that address, so a receiver can't redirect a delivery to a private network.
 
 **Configuration**
-- Deployments must set every secret themselves. The values in the `.env` examples are for local development only.
+- Deployments must set every secret themselves. The values in the `.env` examples are for local development only. The API, the agents and the MCP service refuse to start with the example `MCP_INTERNAL_TOKEN` when they are not local: the API reads that from `BETTER_AUTH_BASE_URL`, the other two from `ENVIRONMENT`, which must be unset or `local`.
 - `API_DEBUG` bypasses session checks and relaxes API key checks for the local seed. `WEBHOOK_ALLOW_PRIVATE_DESTINATIONS` allows `http://` and private webhook receivers. Both are local-only: the API refuses to start with either enabled unless `BETTER_AUTH_BASE_URL` is a local `http://` URL.
 - `AUTH_ENABLE_SIGN_UP` and `AUTH_ENABLE_ORGANIZATION_CREATION` have no defaults. Set them to `false` unless open registration is intended, because signed-up users can spend your model provider credits.
 - API request bodies are limited to 1 MiB. Uploads go straight to object storage. A link stores only the declared size and type, up to 10 MiB, and both are checked again when the upload is acknowledged.

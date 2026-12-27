@@ -160,7 +160,7 @@ Add your provider keys:
 
 `models/agents/.env` also sets `AGENTS_ORG_CONCURRENCY_LIMIT` (default `4` in the example), the number of graph runs one organization can execute at the same time. Runs over the limit wait in the queue and start when a slot frees; nothing is dropped. The agents refuse to start without it.
 
-Everything else is wired for local development, including a development-only `WEBHOOK_SECRET_ENCRYPTION_KEY` that the API and seed share. Deployments must generate their own key with `openssl rand -base64 32`. Postgres, Redis, and MinIO come from `docker-compose.yaml`.
+Everything else is wired for local development, including a development-only `WEBHOOK_SECRET_ENCRYPTION_KEY` that the API and seed share and a development-only `MCP_INTERNAL_TOKEN` that the API, the agents and the MCP service share. Deployments must generate their own, with `openssl rand -base64 32` and `openssl rand -hex 32`. Postgres, Redis, and MinIO come from `docker-compose.yaml`.
 
 ### 2. Start the stack
 

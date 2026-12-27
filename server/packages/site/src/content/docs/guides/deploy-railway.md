@@ -49,7 +49,7 @@ Open the [Arcnem Vision template](https://railway.com/deploy/arcnem-vision) (als
 | `DOCUMENT_SEARCH_MODE` | `vision-mcp` | `hybrid`, or `lexical` to search without OpenAI embeddings. |
 | `REPLICATE_API_TOKEN` | `vision-mcp` | Your Replicate token. |
 
-Secrets such as the auth secret, database password, webhook encryption key and Inngest keys are generated for you.
+Secrets such as the auth secret, database password, webhook encryption key, internal service token and Inngest keys are generated for you.
 
 When the deploy finishes, the API has created your owner account, an organization, a **Default Project** and a starter workflow, **Describe and index images**. Redeploys keep the model and tool catalog up to date and skip the owner step, because an owner exists. After the first deploy you can remove both `BOOTSTRAP_` variables. Changing `BOOTSTRAP_OWNER_EMAIL` later does not create a second owner: the deploy log says it is ignored. Invite other people from the dashboard instead.
 
@@ -111,6 +111,8 @@ Each run's steps are shown under **Runs**.
 
 - Railway builds the application services from the Arcnem Vision repository. Pinning or updating them follows Railway's usual source settings.
 - The pgvector, Redis and Inngest data live on Railway volumes. Back up `pgvector` like any production database.
+- `vision-api`, `vision-agents` and `vision-mcp` need the same `MCP_INTERNAL_TOKEN`, at least 32 characters (the template generates it). They refuse to start without it, and `vision-mcp` answers only callers that send it. They also refuse the example value from the repository, which is public.
+- Release `vision-api`, `vision-agents` and `vision-mcp` together, and roll them back together too: they must agree on how they call each other. A workflow run that calls a tool during those minutes can fail. Start it with **Run again** in the dashboard when all three are up.
 - `vision-agents` needs `AGENTS_ORG_CONCURRENCY_LIMIT`, the number of graph runs one organization can execute at the same time (the template sets `4`). Runs over the limit wait in the queue. The agents refuse to start without it, and a change takes effect when the agents restart.
 - `SENTRY_DSN` on `vision-agents` is optional. With it, the agents send one message a day for each workflow that keeps failing. See [When a provider refuses](/guides/model-providers/#when-a-provider-refuses).
 - Leave `INNGEST_DEV` unset on every deployed service. The Go SDK treats any value, even `0`, as dev mode, so the agents refuse to start with `0` or `false`.

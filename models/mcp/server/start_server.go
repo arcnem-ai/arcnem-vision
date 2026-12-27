@@ -8,6 +8,7 @@ import (
 
 	"github.com/arcnem-ai/arcnem-vision/models/mcp/tools"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/env"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/internalauth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,10 +41,23 @@ func registerTools(server *mcp.Server) error {
 	return nil
 }
 
-func newStreamableHTTPHandler(server *mcp.Server) http.Handler {
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+// newStreamableHTTPHandler answers only callers that send the internal token.
+func newStreamableHTTPHandler(server *mcp.Server, token internalauth.Token) http.Handler {
+	return token.Require(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
 		return server
-	}, &mcp.StreamableHTTPOptions{Stateless: true})
+	}, &mcp.StreamableHTTPOptions{Stateless: true}))
+}
+
+// newHandler answers /health to everyone and all else only with the token.
+func newHandler(server *mcp.Server, token internalauth.Token) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	mux.Handle("/", newStreamableHTTPHandler(server, token))
+	return mux
 }
 
 // mcpServerVersion is the Arcnem Vision release; it must match "version" in
@@ -55,19 +69,16 @@ func StartServer() error {
 		return fmt.Errorf("load env: %w", err)
 	}
 
-	server := mcp.NewServer(&mcp.Implementation{Name: "arcnem-vision-mcp", Version: mcpServerVersion}, nil)
-	server.AddReceivingMiddleware(tools.WithProviderFailure)
-	if err := registerTools(server); err != nil {
+	token, err := internalauth.LoadToken()
+	if err != nil {
 		return err
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
-	mux.Handle("/", newStreamableHTTPHandler(server))
+	server := mcp.NewServer(&mcp.Implementation{Name: "arcnem-vision-mcp", Version: mcpServerVersion}, nil)
+	server.AddReceivingMiddleware(tools.WithProviderFailure, tools.WithOrganization(token))
+	if err := registerTools(server); err != nil {
+		return err
+	}
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -76,5 +87,5 @@ func StartServer() error {
 	addr := ":" + port
 	log.Printf("MCP streamable HTTP server listening on %s", addr)
 
-	return http.ListenAndServe(addr, mux)
+	return http.ListenAndServe(addr, newHandler(server, token))
 }

@@ -63,6 +63,7 @@ func (s *toolService) start(t *testing.T) *clients.MCPClient {
 	}))
 	t.Cleanup(httpServer.Close)
 	t.Setenv("MCP_SERVER_URL", httpServer.URL)
+	t.Setenv("MCP_INTERNAL_TOKEN", "test-token-test-token-test-token-1")
 	client, err := clients.NewMCPClient()
 	if err != nil {
 		t.Fatal(err)

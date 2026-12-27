@@ -32,8 +32,12 @@ func (s *mcpSessions) get(ctx context.Context, client *MCPClient) (*mcp.ClientSe
 		return s.current, nil
 	}
 	session, err := client.client.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint:   client.endpoint,
-		HTTPClient: &http.Client{Transport: mcpTransport{}},
+		Endpoint: client.endpoint,
+		HTTPClient: &http.Client{
+			Transport: mcpTransport{token: client.token},
+			// The token is for this address only.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}, nil)
 	if err != nil {
 		return nil, err

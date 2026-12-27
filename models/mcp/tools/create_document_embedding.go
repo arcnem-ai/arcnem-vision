@@ -10,12 +10,17 @@ import (
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/mcp/inference"
+	shareds3 "github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm/clause"
 )
 
 func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 	db, err := dbclient.NewPGClient()
+	if err != nil {
+		return err
+	}
+	s3Client, err := shareds3.NewS3Client(context.Background())
 	if err != nil {
 		return err
 	}
@@ -26,6 +31,10 @@ func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentEmbeddingInput) (*mcp.CallToolResult, CreateDocumentEmbeddingOutput, error) {
 		startedAt := time.Now()
 
+		document, err := findDocument(ctx, db, input.DocumentID)
+		if err != nil {
+			return nil, CreateDocumentEmbeddingOutput{}, err
+		}
 		model, err := findEmbeddingModel(db.WithContext(ctx), input.EmbeddingModelInput)
 		if err != nil {
 			return nil, CreateDocumentEmbeddingOutput{}, err
@@ -36,7 +45,7 @@ func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 			return nil, CreateDocumentEmbeddingOutput{}, err
 		}
 
-		image, err := inference.PrepareImage(ctx, input.DocumentID, input.TempURL)
+		image, err := prepareDocumentImage(ctx, s3Client, document, input.DocumentID)
 		if err != nil {
 			return nil, CreateDocumentEmbeddingOutput{}, imageToolError("embedding", input.DocumentID, model, startedAt, err)
 		}

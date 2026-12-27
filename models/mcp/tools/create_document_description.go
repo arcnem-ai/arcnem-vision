@@ -22,6 +22,9 @@ func RegisterCreateDocumentDescription(server *mcp.Server) error {
 		Name:        "create_document_description",
 		Description: "Save an LLM-generated text description for a document.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentDescriptionInput) (*mcp.CallToolResult, CreateDocumentDescriptionOutput, error) {
+		if _, err := findDocument(ctx, db, input.DocumentID); err != nil {
+			return nil, CreateDocumentDescriptionOutput{}, err
+		}
 		saved, err := createDocumentDescription(ctx, db, input, publishDashboardDescriptionEvent)
 		if err != nil {
 			return nil, CreateDocumentDescriptionOutput{}, err

@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
@@ -55,6 +57,32 @@ func TestReadDocumentContextStaysInsideTheSelectionPostgres(t *testing.T) {
 
 	if err := tx.Exec(`INSERT INTO document_segmentations VALUES (?, ?, NULL, NULL, '{"text_prompt":"forklift"}', now())`, project, selected).Error; err != nil {
 		t.Fatal(err)
+	}
+
+	// A mask gives its text only when it belongs to the organization of the picture.
+	const ownMask = "019f0000-0000-7000-8000-00000000000c"
+	const foreignMask = "019f0000-0000-7000-8000-00000000000d"
+	for mask, owner := range map[string]string{ownMask: organization, foreignMask: "019f1111-1111-7111-8111-111111111112"} {
+		for _, statement := range []string{
+			"INSERT INTO documents (id, organization_id, project_id, object_key) VALUES (@mask, @owner, @project, 'mask-' || @mask)",
+			"INSERT INTO document_descriptions VALUES (@mask, 'description ' || @mask, now())",
+			"INSERT INTO document_ocr_results VALUES (@mask, NULL, 'text ' || @mask, now())",
+			"INSERT INTO document_segmentations VALUES (@mask, @source, @mask, NULL, '{}', now())",
+		} {
+			if err := tx.Exec(statement, map[string]any{"mask": mask, "owner": owner, "project": project, "source": unselected}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	items, err := readDocumentContext(context.Background(), tx, ReadDocumentContextInput{
+		DocumentIDs: []string{unselected},
+		Scope:       ChatDocumentScope{OrganizationID: organization},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if content := fmt.Sprintf("%+v", items); !strings.Contains(content, "description "+ownMask) || strings.Contains(content, "description "+foreignMask) || strings.Contains(content, "text "+foreignMask) || strings.Contains(content, "mask-"+foreignMask) {
+		t.Errorf("want only the mask of the same organization: %s", content)
 	}
 
 	read := func(id string) []DocumentContextItem {

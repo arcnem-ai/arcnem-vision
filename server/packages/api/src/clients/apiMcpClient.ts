@@ -5,9 +5,13 @@ import {
 } from "@modelcontextprotocol/client";
 import { API_ENV_VAR } from "@/env/apiEnvVar";
 import { getAPIEnvVar } from "@/env/getAPIEnvVar";
+import {
+	requireMcpInternalToken,
+	signedOrganizationMeta,
+} from "./internalMcpAuth";
 
-export class ApiMcpClient {
-	private readonly client = new Client(
+async function openClient() {
+	const client = new Client(
 		{
 			name: "arcnem-vision-api",
 			version: VISION_VERSION,
@@ -18,37 +22,44 @@ export class ApiMcpClient {
 			versionNegotiation: { mode: "auto" },
 		},
 	);
-
-	private transport: StreamableHTTPClientTransport | undefined;
-
-	private connected = false;
-
-	private getTransport() {
-		this.transport ??= new StreamableHTTPClientTransport(
+	await client.connect(
+		new StreamableHTTPClientTransport(
 			new URL(getAPIEnvVar(API_ENV_VAR.MCP_SERVER_URL)),
-		);
+			{
+				requestInit: {
+					headers: { Authorization: `Bearer ${requireMcpInternalToken()}` },
+				},
+			},
+		),
+	);
+	return client;
+}
 
-		return this.transport;
+export class ApiMcpClient {
+	private client: Promise<Client> | undefined;
+
+	/** Calls at the same time share one connection. */
+	connect() {
+		this.client ??= openClient().catch((error) => {
+			// A transport starts only once, so the next call needs a new client.
+			this.client = undefined;
+			throw error;
+		});
+		return this.client;
 	}
 
-	async connect() {
-		if (this.connected) {
-			return;
-		}
-
-		await this.client.connect(this.getTransport());
-		this.connected = true;
-	}
-
+	/** Calls a tool for one organization; no argument can name another one. */
 	async callTool<TOutput>(
+		organizationId: string,
 		name: string,
 		args: Record<string, unknown>,
 	): Promise<TOutput> {
-		await this.connect();
+		const client = await this.connect();
 
-		const result = await this.client.callTool({
+		const result = await client.callTool({
 			name,
 			arguments: args,
+			_meta: signedOrganizationMeta(organizationId),
 		});
 
 		const content = (result as { content?: unknown }).content;
@@ -82,12 +93,9 @@ export class ApiMcpClient {
 	}
 
 	async close() {
-		if (!this.connected || !this.transport) {
-			return;
-		}
-
-		await this.transport.close();
-		this.connected = false;
+		const client = this.client;
+		this.client = undefined;
+		await (await client)?.close();
 	}
 }
 

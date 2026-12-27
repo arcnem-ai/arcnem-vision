@@ -106,3 +106,20 @@ func TestASharedSessionKeepsTheWaitThatARefusalAsksFor(t *testing.T) {
 		t.Errorf("got %v after %d requests, want an error after 1", err, requests.Load()-before)
 	}
 }
+
+// The transport adds the token to every request, so a redirect must not be
+// followed to another address.
+func TestTheTokenIsNotSentToTheTargetOfARedirect(t *testing.T) {
+	var redirected atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { redirected.Add(1) }))
+	defer other.Close()
+	client, ctx := testMCPClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	}))
+	if _, err := client.CallTool(ctx, "create_document_description", map[string]any{"document_id": "document"}); err == nil {
+		t.Error("the call succeeded")
+	}
+	if redirected.Load() != 0 {
+		t.Errorf("%d requests followed the redirect", redirected.Load())
+	}
+}

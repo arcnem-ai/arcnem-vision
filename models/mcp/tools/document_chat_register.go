@@ -18,6 +18,11 @@ func RegisterSearchDocumentsInScope(server *mcp.Server) error {
 		Name:        "search_documents_in_scope",
 		Description: "Search top-level documents within an authenticated scope using OCR text, descriptions, and metadata.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input SearchDocumentsInScopeInput) (*mcp.CallToolResult, SearchDocumentsInScopeOutput, error) {
+		scope, err := scopeOfCaller(ctx, input.Scope)
+		if err != nil {
+			return nil, SearchDocumentsInScopeOutput{}, err
+		}
+		input.Scope = scope
 		matches, err := searchDocumentsInScope(ctx, db, input)
 		if err != nil {
 			return nil, SearchDocumentsInScopeOutput{}, err
@@ -39,6 +44,11 @@ func RegisterBrowseDocumentsInScope(server *mcp.Server) error {
 		Name:        "browse_documents_in_scope",
 		Description: "Browse recent top-level documents within an authenticated scope using metadata, OCR text, and descriptions.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input BrowseDocumentsInScopeInput) (*mcp.CallToolResult, SearchDocumentsInScopeOutput, error) {
+		scope, err := scopeOfCaller(ctx, input.Scope)
+		if err != nil {
+			return nil, SearchDocumentsInScopeOutput{}, err
+		}
+		input.Scope = scope
 		matches, err := browseDocumentsInScope(ctx, db, input)
 		if err != nil {
 			return nil, SearchDocumentsInScopeOutput{}, err
@@ -60,6 +70,11 @@ func RegisterReadDocumentContext(server *mcp.Server) error {
 		Name:        "read_document_context",
 		Description: "Read normalized context for top-level documents in an authenticated scope, including metadata, OCR excerpts, and related segmentation excerpts.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input ReadDocumentContextInput) (*mcp.CallToolResult, ReadDocumentContextOutput, error) {
+		scope, err := scopeOfCaller(ctx, input.Scope)
+		if err != nil {
+			return nil, ReadDocumentContextOutput{}, err
+		}
+		input.Scope = scope
 		documents, err := readDocumentContext(ctx, db, input)
 		if err != nil {
 			return nil, ReadDocumentContextOutput{}, err

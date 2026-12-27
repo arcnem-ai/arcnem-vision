@@ -11,10 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/internalauth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
 	gormtests "gorm.io/gorm/utils/tests"
 )
+
+const testToken = internalauth.Token("test-token-test-token-test-token-1")
 
 func TestMCPExecutionScopeRejectsForeignArgumentsBeforeCallingTools(t *testing.T) {
 	db, err := gorm.Open(gormtests.DummyDialector{}, &gorm.Config{DryRun: true})
@@ -34,7 +37,7 @@ func TestMCPExecutionScopeRejectsForeignArgumentsBeforeCallingTools(t *testing.T
 		descriptionID := "derived-description"
 		*tx.Statement.Dest.(*[]authorizedMCPDocument) = []authorizedMCPDocument{
 			{DocumentID: "root-document"},
-			{DocumentID: "derived-document", DescriptionID: &descriptionID, Bucket: "scope-bucket", ObjectKey: "derived/image.png"},
+			{DocumentID: "derived-document", DescriptionID: &descriptionID},
 		}
 		tx.RowsAffected = 2
 	}); err != nil {
@@ -44,26 +47,20 @@ func TestMCPExecutionScopeRejectsForeignArgumentsBeforeCallingTools(t *testing.T
 	server := mcp.NewServer(&mcp.Implementation{Name: "scope-test", Version: "1"}, nil)
 	received := make(chan map[string]any, 4)
 	for _, name := range []string{"create_document_description", "create_description_embedding", "read_document_context", "create_document_embedding"} {
-		mcp.AddTool(server, &mcp.Tool{Name: name}, func(_ context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, map[string]any, error) {
+		mcp.AddTool(server, &mcp.Tool{Name: name}, func(_ context.Context, req *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, map[string]any, error) {
+			signed, _ := req.Params.Meta[internalauth.OrganizationMeta].(string)
+			if organization, err := testToken.Organization(signed); err != nil || organization != "org-1" {
+				t.Errorf("%s is for the organization %q: %v", name, organization, err)
+			}
 			received <- args
 			return nil, map[string]any{"ok": true}, nil
 		})
 	}
-	httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
+	httpServer := httptest.NewServer(testToken.Require(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})))
 	defer httpServer.Close()
-	client := &MCPClient{client: mcp.NewClient(&mcp.Implementation{Name: "scope-client", Version: "1"}, nil), endpoint: httpServer.URL, callTimeLimit: time.Minute}
-	for key, value := range map[string]string{
-		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "scope-bucket",
-		"S3_ENDPOINT": "https://storage.example.com", "S3_REGION": "auto", "S3_USE_PATH_STYLE": "true",
-	} {
-		t.Setenv(key, value)
-	}
-	s3, err := NewS3Client(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	client := &MCPClient{client: mcp.NewClient(&mcp.Implementation{Name: "scope-client", Version: "1"}, nil), endpoint: httpServer.URL, token: testToken, callTimeLimit: time.Minute}
 	roots := []string{"root-document"}
-	ctx := ContextWithMCPExecutionScope(context.Background(), db, s3, "org-1", "project-1", roots)
+	ctx := ContextWithMCPExecutionScope(context.Background(), db, nil, "org-1", "project-1", roots)
 	roots[0] = "foreign-document"
 
 	for _, attempt := range []struct {
@@ -107,7 +104,7 @@ func TestMCPExecutionScopeRejectsForeignArgumentsBeforeCallingTools(t *testing.T
 		t.Fatalf("scoped call failed: %v %#v", err, result)
 	}
 	actual := <-received
-	wantScope := map[string]any{"organization_id": "org-1", "project_ids": []any{"project-1"}, "document_ids": []any{"root-document"}}
+	wantScope := map[string]any{"project_ids": []any{"project-1"}, "document_ids": []any{"root-document"}}
 	if !reflect.DeepEqual(actual["scope"], wantScope) {
 		t.Fatalf("caller scope not replaced: %#v", actual["scope"])
 	}
@@ -120,9 +117,8 @@ func TestMCPExecutionScopeRejectsForeignArgumentsBeforeCallingTools(t *testing.T
 		t.Fatal(err)
 	}
 	actual = <-received
-	imageURL, err := url.Parse(actual["temp_url"].(string))
-	if err != nil || imageURL.Host != "storage.example.com" || imageURL.Path != "/scope-bucket/derived/image.png" {
-		t.Fatalf("image source was not bound to authorized storage: %v", err)
+	if !reflect.DeepEqual(actual, map[string]any{"document_id": "derived-document"}) {
+		t.Fatalf("the address of the picture was sent: %#v", actual)
 	}
 }
 

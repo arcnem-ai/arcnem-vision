@@ -119,6 +119,7 @@ export default defineRailway(() => {
 			INNGEST_SIGNING_KEY: inngest.env.INNGEST_SIGNING_KEY,
 			INNGEST_SERVE_ORIGIN: "http://${{RAILWAY_PRIVATE_DOMAIN}}:3000",
 			MCP_SERVER_URL: "http://${{vision-mcp.RAILWAY_PRIVATE_DOMAIN}}:3021",
+			MCP_INTERNAL_TOKEN: "${{secret(48)}}",
 			OPENAI_API_KEY: {
 				value: "",
 				description:
@@ -175,6 +176,7 @@ export default defineRailway(() => {
 		ENVIRONMENT: "production",
 		DATABASE_URL: databaseURL,
 		REDIS_URL: cache.env.REDIS_URL,
+		MCP_INTERNAL_TOKEN: api.env.MCP_INTERNAL_TOKEN,
 		S3_ENDPOINT: api.env.S3_ENDPOINT,
 		S3_REGION: api.env.S3_REGION,
 		S3_BUCKET: api.env.S3_BUCKET,

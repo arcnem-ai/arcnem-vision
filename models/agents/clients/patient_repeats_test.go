@@ -138,6 +138,7 @@ func testMCPClient(t *testing.T, handler http.Handler) (*MCPClient, context.Cont
 	httpServer := httptest.NewServer(handler)
 	t.Cleanup(httpServer.Close)
 	t.Setenv("MCP_SERVER_URL", httpServer.URL)
+	t.Setenv("MCP_INTERNAL_TOKEN", "test-token-test-token-test-token-1")
 	client, err := NewMCPClient()
 	if err != nil {
 		t.Fatal(err)
