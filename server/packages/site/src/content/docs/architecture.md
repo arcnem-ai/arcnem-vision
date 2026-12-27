@@ -181,7 +181,9 @@ A service execution is stored as `queued` until its `run-graph` step starts, the
 
 The dashboard's Docs tab sits on top of the persisted corpus:
 
-- semantic search uses stored embeddings
+- semantic search uses stored embeddings and their vector indexes; an organization, project or selection of up to 5,000 documents is compared exactly
+- text search uses stored search columns of the descriptions and OCR results, joined with the object key, project name and key name
+- a description is embedded when it is saved, and a search embeds at most 64 older descriptions that have no embedding yet
 - lexical fallback is available when no semantic seed exists
 - grounded collection chat reads document descriptions, OCR text, and related segmentation context
 

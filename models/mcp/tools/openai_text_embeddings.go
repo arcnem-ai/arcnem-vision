@@ -23,6 +23,21 @@ const openAIEmbeddingBatchSize = 64
 const openAIEmbeddingMaxChars = 12000
 const openAIEmbeddingResponsePreviewLimit = 600
 
+var errOpenAIKeyMissing = errors.New("OPENAI_API_KEY is not set on the MCP service; semantic document search uses OpenAI text embeddings, and Anthropic has no embedding model to replace them. Set the key, or set DOCUMENT_SEARCH_MODE=lexical to search without embeddings")
+
+type openAIStatusError struct {
+	StatusCode int
+	Preview    string
+}
+
+func (err openAIStatusError) Error() string {
+	return fmt.Sprintf(
+		"OpenAI embeddings request failed with status %d: %s",
+		err.StatusCode,
+		err.Preview,
+	)
+}
+
 type openAIEmbeddingsRequest struct {
 	Model          string   `json:"model"`
 	Input          []string `json:"input"`
@@ -58,7 +73,7 @@ func buildOpenAITextEmbeddings(ctx context.Context, inputs []string) ([]string, 
 
 	token := strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
 	if token == "" {
-		return nil, errors.New("OPENAI_API_KEY is not set on the MCP service; semantic document search uses OpenAI text embeddings, and Anthropic has no embedding model to replace them. Set the key, or set DOCUMENT_SEARCH_MODE=lexical to search without embeddings")
+		return nil, errOpenAIKeyMissing
 	}
 
 	normalizedInputs := make([]string, 0, len(inputs))
@@ -143,11 +158,10 @@ func requestOpenAITextEmbeddingBatch(
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf(
-			"OpenAI embeddings request failed with status %d: %s",
-			resp.StatusCode,
-			previewOpenAIResponse(responseBody),
-		)
+		return nil, openAIStatusError{
+			StatusCode: resp.StatusCode,
+			Preview:    previewOpenAIResponse(responseBody),
+		}
 	}
 
 	var payload openAIEmbeddingsResponse

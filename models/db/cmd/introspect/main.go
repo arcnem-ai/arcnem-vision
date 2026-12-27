@@ -42,7 +42,16 @@ func main() {
 
 	for _, table := range tables {
 		if table != "__drizzle_migrations" {
-			g.ApplyBasic(g.GenerateModel(table))
+			// Postgres refuses an insert that names a generated column, and only
+			// SQL queries read them, so the models leave them out.
+			var generated []string
+			if err := db.Raw(
+				"SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? AND is_generated = 'ALWAYS'",
+				table,
+			).Scan(&generated).Error; err != nil {
+				log.Fatalf("failed to read the generated columns of %s: %v", table, err)
+			}
+			g.ApplyBasic(g.GenerateModel(table, gen.FieldIgnore(generated...)))
 		}
 	}
 
