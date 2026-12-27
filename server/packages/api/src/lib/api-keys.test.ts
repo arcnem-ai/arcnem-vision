@@ -21,7 +21,7 @@ const baseRow = {
 	rateLimitTimeWindow: 60_000,
 	rateLimitMax: 2,
 	requestCount: 0,
-	lastRequest: null as Date | null,
+	rateLimitWindowStartedAt: null as Date | null,
 };
 
 function buildFakeDB(
@@ -73,7 +73,7 @@ describe("evaluateAPIKeyRateLimit", () => {
 
 		expect(result).toEqual({
 			allowed: true,
-			lastRequest: now,
+			rateLimitWindowStartedAt: now,
 			requestCount: 1,
 			retryAfterMs: null,
 		});
@@ -85,14 +85,14 @@ describe("evaluateAPIKeyRateLimit", () => {
 			{
 				...baseRow,
 				requestCount: 1,
-				lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+				rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 			},
 			now,
 		);
 
 		expect(result).toEqual({
 			allowed: true,
-			lastRequest: now,
+			rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 			requestCount: 2,
 			retryAfterMs: null,
 		});
@@ -104,17 +104,33 @@ describe("evaluateAPIKeyRateLimit", () => {
 			{
 				...baseRow,
 				requestCount: 2,
-				lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+				rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 			},
 			now,
 		);
 
 		expect(result).toEqual({
 			allowed: true,
-			lastRequest: now,
+			rateLimitWindowStartedAt: now,
 			requestCount: 1,
 			retryAfterMs: null,
 		});
+	});
+
+	test("never refuses steady traffic below the limit per window", () => {
+		const start = new Date("2026-04-16T00:00:00.000Z").getTime();
+		let row = { ...baseRow };
+		const refusedAt: number[] = [];
+		for (let seconds = 0; seconds <= 300; seconds += 40) {
+			const result = evaluateAPIKeyRateLimit(
+				row,
+				new Date(start + seconds * 1000),
+			);
+			if (!result.allowed) refusedAt.push(seconds);
+			row = { ...row, ...result };
+		}
+
+		expect(refusedAt).toEqual([]);
 	});
 
 	test("rejects requests once the window quota is exhausted", () => {
@@ -123,14 +139,14 @@ describe("evaluateAPIKeyRateLimit", () => {
 			{
 				...baseRow,
 				requestCount: 2,
-				lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+				rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 			},
 			now,
 		);
 
 		expect(result).toEqual({
 			allowed: false,
-			lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+			rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 			requestCount: 2,
 			retryAfterMs: 50_000,
 		});
@@ -143,14 +159,14 @@ describe("evaluateAPIKeyRateLimit", () => {
 				...baseRow,
 				rateLimitEnabled: false,
 				requestCount: 12,
-				lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+				rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 			},
 			now,
 		);
 
 		expect(result).toEqual({
 			allowed: true,
-			lastRequest: now,
+			rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 			requestCount: 12,
 			retryAfterMs: null,
 		});
@@ -179,7 +195,7 @@ describe("verifyAndConsumeAPIKey", () => {
 					{
 						...baseRow,
 						requestCount: 1,
-						lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+						rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 					},
 				],
 			},
@@ -195,7 +211,12 @@ describe("verifyAndConsumeAPIKey", () => {
 		}
 		expect(calls[1]).toMatchObject({
 			type: "update",
-			values: { lastRequest: now, requestCount: 2, updatedAt: now },
+			values: {
+				lastRequest: now,
+				rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
+				requestCount: 2,
+				updatedAt: now,
+			},
 		});
 	});
 
@@ -226,7 +247,7 @@ describe("verifyAndConsumeAPIKey", () => {
 					{
 						...baseRow,
 						requestCount: 2,
-						lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+						rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 					},
 				],
 			},
@@ -256,7 +277,7 @@ describe("verifyAndConsumeAPIKeyForDebugMode", () => {
 					{
 						...baseRow,
 						requestCount: 12,
-						lastRequest: new Date("2026-04-16T00:00:00.000Z"),
+						rateLimitWindowStartedAt: new Date("2026-04-16T00:00:00.000Z"),
 					},
 				],
 			},

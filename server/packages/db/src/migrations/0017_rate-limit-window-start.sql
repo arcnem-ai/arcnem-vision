@@ -1,0 +1,1 @@
+ALTER TABLE "apikeys" ADD COLUMN "rate_limit_window_started_at" timestamp;

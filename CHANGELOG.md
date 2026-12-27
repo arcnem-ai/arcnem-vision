@@ -8,10 +8,11 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
+- Apply the migrations `0017` to `0017` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
-- No migration. The catalog gains four `ANTHROPIC` chat models and a `TYPESAFE` / `jev-1.16.0` decision model; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
+- The catalog gains four `ANTHROPIC` chat models and a `TYPESAFE` / `jev-1.16.0` decision model; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
 - To use models through OpenRouter, set `OPENROUTER_API_KEY` on the agents, and on the API if chat or drafting uses them. `OPENROUTER_DATA_POLICY` on both limits which hosts may see your images and text; without it, the strictest value `zdr` applies. The catalog gains no models: add the ones you want in the workflow editor. A Railway deployment from the published template needs both settings on `vision-api` and `vision-agents`.
 
 ### Added
@@ -34,6 +35,10 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Storage links and models.** A signed storage link in a text or a tool result is replaced with `[link removed]` before a worker, supervisor or decision model reads it. Workflow state keeps the link.
 - **Retries in chat and drafting.** Every provider gets up to four attempts within about 20 seconds, and then a message that says what happened. Before, the retries could take more than 90 seconds.
 - **Model answers of a failed step.** The model, host, tokens and cost of the calls that were answered are kept when a step fails or runs out of time.
+
+### Fixed
+
+- **API key limits.** The limit of a key is measured from the start of its window and resets when the window has passed. Migration `0017` adds the column; existing keys start a new window on their next request.
 
 ## 0.3.0 (2026-12-19)
 

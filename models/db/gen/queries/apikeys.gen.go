@@ -52,6 +52,7 @@ func newApikey(db *gorm.DB, opts ...gen.DOOption) apikey {
 	_apikey.Metadata = field.NewString(tableName, "metadata")
 	_apikey.Kind = field.NewString(tableName, "kind")
 	_apikey.AgentGraphID = field.NewString(tableName, "agent_graph_id")
+	_apikey.RateLimitWindowStartedAt = field.NewTime(tableName, "rate_limit_window_started_at")
 
 	_apikey.fillFieldMap()
 
@@ -61,32 +62,33 @@ func newApikey(db *gorm.DB, opts ...gen.DOOption) apikey {
 type apikey struct {
 	apikeyDo apikeyDo
 
-	ALL                 field.Asterisk
-	ID                  field.String
-	Name                field.String
-	Start               field.String
-	Prefix              field.String
-	Key                 field.String
-	UserID              field.String
-	OrganizationID      field.String
-	ProjectID           field.String
-	RefillInterval      field.Int32
-	RefillAmount        field.Int32
-	LastRefillAt        field.Time
-	Enabled             field.Bool
-	RateLimitEnabled    field.Bool
-	RateLimitTimeWindow field.Int32
-	RateLimitMax        field.Int32
-	RequestCount        field.Int32
-	Remaining           field.Int32
-	LastRequest         field.Time
-	ExpiresAt           field.Time
-	CreatedAt           field.Time
-	UpdatedAt           field.Time
-	Permissions         field.String
-	Metadata            field.String
-	Kind                field.String
-	AgentGraphID        field.String
+	ALL                      field.Asterisk
+	ID                       field.String
+	Name                     field.String
+	Start                    field.String
+	Prefix                   field.String
+	Key                      field.String
+	UserID                   field.String
+	OrganizationID           field.String
+	ProjectID                field.String
+	RefillInterval           field.Int32
+	RefillAmount             field.Int32
+	LastRefillAt             field.Time
+	Enabled                  field.Bool
+	RateLimitEnabled         field.Bool
+	RateLimitTimeWindow      field.Int32
+	RateLimitMax             field.Int32
+	RequestCount             field.Int32
+	Remaining                field.Int32
+	LastRequest              field.Time
+	ExpiresAt                field.Time
+	CreatedAt                field.Time
+	UpdatedAt                field.Time
+	Permissions              field.String
+	Metadata                 field.String
+	Kind                     field.String
+	AgentGraphID             field.String
+	RateLimitWindowStartedAt field.Time
 
 	fieldMap map[string]field.Expr
 }
@@ -128,6 +130,7 @@ func (a *apikey) updateTableName(table string) *apikey {
 	a.Metadata = field.NewString(table, "metadata")
 	a.Kind = field.NewString(table, "kind")
 	a.AgentGraphID = field.NewString(table, "agent_graph_id")
+	a.RateLimitWindowStartedAt = field.NewTime(table, "rate_limit_window_started_at")
 
 	a.fillFieldMap()
 
@@ -152,7 +155,7 @@ func (a *apikey) GetFieldByName(fieldName string) (field.OrderExpr, bool) {
 }
 
 func (a *apikey) fillFieldMap() {
-	a.fieldMap = make(map[string]field.Expr, 25)
+	a.fieldMap = make(map[string]field.Expr, 26)
 	a.fieldMap["id"] = a.ID
 	a.fieldMap["name"] = a.Name
 	a.fieldMap["start"] = a.Start
@@ -178,6 +181,7 @@ func (a *apikey) fillFieldMap() {
 	a.fieldMap["metadata"] = a.Metadata
 	a.fieldMap["kind"] = a.Kind
 	a.fieldMap["agent_graph_id"] = a.AgentGraphID
+	a.fieldMap["rate_limit_window_started_at"] = a.RateLimitWindowStartedAt
 }
 
 func (a apikey) clone(db *gorm.DB) apikey {
