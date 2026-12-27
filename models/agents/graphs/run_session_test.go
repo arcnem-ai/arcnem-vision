@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -94,6 +95,9 @@ func imageRun(t *testing.T, storageURL string) (context.Context, string) {
 	return documentScope(t, s3Client), storageURL + "/bucket/photo.jpg?" + testSignature
 }
 
+// scopeReads counts how often a run's documents were loaded.
+var scopeReads atomic.Int32
+
 func documentScope(t *testing.T, s3Client *clients.S3Client) context.Context {
 	t.Helper()
 	db, err := gorm.Open(gormtests.DummyDialector{}, &gorm.Config{DryRun: true})
@@ -101,6 +105,7 @@ func documentScope(t *testing.T, s3Client *clients.S3Client) context.Context {
 		t.Fatal(err)
 	}
 	if err := db.Callback().Query().Replace("gorm:query", func(tx *gorm.DB) {
+		scopeReads.Add(1)
 		rows := reflect.ValueOf(tx.Statement.Dest).Elem()
 		row := reflect.New(rows.Type().Elem()).Elem()
 		row.FieldByName("DocumentID").SetString("document")

@@ -104,13 +104,7 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf("failed to save embedding: %w", err)
 		}
 
-		var saved dbmodels.DocumentDescriptionEmbedding
-		if err := db.Where("document_description_id = ? AND model_id = ? AND embedding_dim = ?", input.DocumentDescriptionID, model.ID, *model.EmbeddingDim).
-			First(&saved).Error; err != nil {
-			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf("failed to load saved embedding: %w", err)
-		}
-
-		out := CreateDescriptionEmbeddingOutput{EmbeddingID: saved.ID}
+		out := CreateDescriptionEmbeddingOutput{EmbeddingID: record.ID}
 		outJSON, _ := json.Marshal(out)
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: string(outJSON)}},

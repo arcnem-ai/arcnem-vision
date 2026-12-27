@@ -20,28 +20,29 @@ import (
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
+	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/pgtrips"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
 // migratedTestDatabase creates a database on the TEST_DATABASE_URL server with
-// the repository's migrations applied, and drops it when the test ends.
-func migratedTestDatabase(t *testing.T) *gorm.DB {
+// the repository's migrations applied, and drops it when the test ends. The counter
+// sees every round trip of the returned client.
+func migratedTestDatabase(t *testing.T) (*gorm.DB, *pgtrips.Counter) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set TEST_DATABASE_URL to run the PostgreSQL run lifecycle checks")
 	}
 	open := func(dsn string) *gorm.DB {
-		db, err := gorm.Open(postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true}), &gorm.Config{
-			Logger: logger.Default.LogMode(logger.Silent),
-		})
+		db, err := dbclient.Open(dsn)
 		if err != nil {
 			t.Fatal(err)
 		}
+		db.Logger = logger.Discard
 		t.Cleanup(func() {
 			if connection, err := db.DB(); err == nil {
 				_ = connection.Close()
@@ -59,7 +60,8 @@ func migratedTestDatabase(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	target.Path = "/" + name
-	db := open(target.String())
+	trips := pgtrips.New(t, target.String())
+	db := open(trips.URL)
 	migrations, err := filepath.Glob("../../../server/packages/db/src/migrations/*.sql")
 	if err != nil || len(migrations) == 0 {
 		t.Fatalf("no migrations found: %v", err)
@@ -76,7 +78,7 @@ func migratedTestDatabase(t *testing.T) *gorm.DB {
 			}
 		}
 	}
-	return db
+	return db, trips
 }
 
 func mustExec(t *testing.T, db *gorm.DB, sql string, values ...any) {
@@ -99,6 +101,7 @@ const (
 // fake model API and a small executor that speaks Inngest's HTTP protocol.
 type lifecycle struct {
 	db      *gorm.DB
+	trips   *pgtrips.Counter
 	handler http.Handler
 
 	mu sync.Mutex
@@ -136,7 +139,8 @@ var storageEndpoint = defaultStorageEndpoint
 
 func newLifecycle(t *testing.T) *lifecycle {
 	t.Helper()
-	l := &lifecycle{db: migratedTestDatabase(t)}
+	db, trips := migratedTestDatabase(t)
+	l := &lifecycle{db: db, trips: trips}
 
 	// The graph has two paid nodes: describe, then summarize.
 	mustExec(t, l.db, "INSERT INTO organizations (id, name, slug) VALUES (?, 'Org', 'org')", lifecycleOrg)

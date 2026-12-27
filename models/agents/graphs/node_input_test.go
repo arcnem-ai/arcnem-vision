@@ -42,9 +42,13 @@ func TestANodeOpensOnlyThePicturesOfItsRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			opened = nil
+			before := scopeReads.Load()
 			message, err := buildHumanInputMessage(ctx, tc.input, nodeInputConfig{InputMode: tc.mode}, "Describe.")
 			if tc.fails != (err != nil) || (err != nil && !strings.Contains(err.Error(), "not a picture of this run")) {
 				t.Fatalf("got error %v", err)
+			}
+			if reads := scopeReads.Load() - before; reads > 1 {
+				t.Errorf("loaded the run's documents %d times for one input, want at most once", reads)
 			}
 			var want []string
 			if tc.image {

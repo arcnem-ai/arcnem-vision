@@ -40,19 +40,22 @@ func buildHumanInputMessage(ctx context.Context, input string, cfg nodeInputConf
 	// Without a mode, the input is an image when it is the link of one of the run's
 	// pictures. Any other link is text.
 	isImage := mode == "image_url"
+	var dataURL string
+	var err error
 	if mode == "" {
-		var err error
-		if _, isImage, err = clients.SignRunImage(ctx, input); err != nil {
-			return llms.MessageContent{}, err
+		var signedURL string
+		if signedURL, isImage, err = clients.SignRunImage(ctx, input); isImage {
+			dataURL, err = prepareSignedImage(ctx, signedURL)
 		}
+	} else if isImage && strings.TrimSpace(input) != "" {
+		dataURL, err = prepareImageDataURL(ctx, input)
+	}
+	if err != nil {
+		return llms.MessageContent{}, err
 	}
 	if isImage {
 		parts := make([]llms.ContentPart, 0, 2)
-		if strings.TrimSpace(input) != "" {
-			dataURL, err := prepareImageDataURL(ctx, input)
-			if err != nil {
-				return llms.MessageContent{}, err
-			}
+		if dataURL != "" {
 			parts = append(parts, llms.ImageURLPart(dataURL))
 		}
 		if prompt != "" {
@@ -94,6 +97,11 @@ func prepareImageDataURL(ctx context.Context, link string) (string, error) {
 	if !found {
 		return "", fmt.Errorf("the image input is not a picture of this run")
 	}
+	return prepareSignedImage(ctx, imageURL)
+}
+
+// prepareSignedImage is prepareImageDataURL for an address that SignRunImage gave.
+func prepareSignedImage(ctx context.Context, imageURL string) (string, error) {
 	prepared, err := imageutil.PrepareImageForService(ctx, imageURL, imageutil.PrepareOptions{
 		MaxBytes:     serviceImageMaxBytes,
 		MaxDimension: serviceImageMaxDimension,

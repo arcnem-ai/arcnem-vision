@@ -18,8 +18,9 @@ import (
 	"testing"
 	"time"
 
+	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
-	"gorm.io/driver/postgres"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/pgtrips"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -44,15 +45,23 @@ func testDescriptionID(n int) string { return fmt.Sprintf("019f0007-0000-7000-80
 // and applies the repository's migrations, so the checks see the real indexes.
 func newSearchDatabase(t *testing.T) *gorm.DB {
 	t.Helper()
+	db, _ := newCountedSearchDatabase(t)
+	return db
+}
+
+// newCountedSearchDatabase also returns a counter of the client's round trips.
+func newCountedSearchDatabase(t *testing.T) (*gorm.DB, *pgtrips.Counter) {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("set TEST_DATABASE_URL to run the PostgreSQL search checks")
 	}
 	open := func(dsn string) *gorm.DB {
-		db, err := gorm.Open(postgres.New(postgres.Config{DSN: dsn, PreferSimpleProtocol: true}), &gorm.Config{Logger: logger.Discard})
+		db, err := dbclient.Open(dsn)
 		if err != nil {
 			t.Fatal(err)
 		}
+		db.Logger = logger.Discard
 		connection, err := db.DB()
 		if err != nil {
 			t.Fatal(err)
@@ -72,7 +81,8 @@ func newSearchDatabase(t *testing.T) *gorm.DB {
 	mustExec(t, admin, "CREATE DATABASE "+name)
 	t.Cleanup(func() { admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)") })
 	address.Path = "/" + name
-	db := open(address.String())
+	trips := pgtrips.New(t, address.String())
+	db := open(trips.URL)
 
 	files, err := filepath.Glob("../../../server/packages/db/src/migrations/*.sql")
 	if err != nil || len(files) == 0 {
@@ -101,7 +111,7 @@ func newSearchDatabase(t *testing.T) *gorm.DB {
 			('%[10]s', 'GOOGLE', 'gemini-embedding-2', 'embedding', 768)
 		ON CONFLICT (provider, name, version, type) DO UPDATE SET id = EXCLUDED.id;
 	`, testUserID, testOrgID, testOtherOrgID, testProjectID, testOtherProj, testKeyID, testChatModel, testOpenAI, testCLIP, testGemini))
-	return db
+	return db, trips
 }
 
 func mustExec(t *testing.T, db *gorm.DB, statement string) {
@@ -273,7 +283,7 @@ func TestVectorSearchUsesItsIndexes(t *testing.T) {
 	t.Run("semantic search", func(t *testing.T) {
 		vector := storedVector(t, db, "document_description_embeddings", "document_description_id", testDescriptionID(documents+7), testOpenAI)
 		before := indexScans(t, db, "document_description_embeddings_embedding_cosine_1536_idx")
-		rows, err := runDescriptionSemanticSearch(ctx, db, ChatDocumentScope{OrganizationID: testOrgID}, vector, &dbmodels.Model{ID: testOpenAI}, 10)
+		rows, err := runDescriptionSemanticSearch(ctx, db, ChatDocumentScope{OrganizationID: testOrgID}, vector, testOpenAI, 10, searchStartOf(t, db).UseIndex)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -329,7 +339,7 @@ func TestVectorSearchFindsASmallScopeAmongManyDocuments(t *testing.T) {
 	addVectors(t, db, "document_description_embeddings", testOpenAI, 1536, 1, 1512)
 	vector := storedVector(t, db, "document_description_embeddings", "document_description_id", testDescriptionID(3), testOpenAI)
 
-	rows, err := runDescriptionSemanticSearch(context.Background(), db, ChatDocumentScope{OrganizationID: testOrgID}, vector, &dbmodels.Model{ID: testOpenAI}, 10)
+	rows, err := runDescriptionSemanticSearch(context.Background(), db, ChatDocumentScope{OrganizationID: testOrgID}, vector, testOpenAI, 10, searchStartOf(t, db).UseIndex)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,9 +521,18 @@ func TestSearchFallsBackToTextMatches(t *testing.T) {
 	})
 }
 
+func searchStartOf(t *testing.T, db *gorm.DB) searchStart {
+	t.Helper()
+	start, err := loadSearchStart(context.Background(), db, ChatDocumentScope{OrganizationID: testOrgID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return start
+}
+
 func textMatches(t *testing.T, db *gorm.DB, query string) []string {
 	t.Helper()
-	rows, err := runLexicalDocumentSearch(context.Background(), db, ChatDocumentScope{OrganizationID: testOrgID}, query, 10)
+	rows, err := runLexicalQuery(context.Background(), db, ChatDocumentScope{OrganizationID: testOrgID}, query, 10, searchStartOf(t, db).UseIndex)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -620,6 +639,8 @@ func TestTextSearchFindsAPictureByItsFileName(t *testing.T) {
 	}
 }
 
+var testDocument = dbmodels.Document{ID: testDocumentID(1), OrganizationID: testOrgID}
+
 func testDescriptionInput(text string) CreateDocumentDescriptionInput {
 	return CreateDocumentDescriptionInput{
 		DocumentID: testDocumentID(1), ModelProvider: "OPENAI", ModelName: "test-chat", Text: text,
@@ -635,7 +656,7 @@ func TestWrittenDescriptionIsEmbedded(t *testing.T) {
 		t.Helper()
 		before := calls.Load()
 		published := false
-		publish := func(context.Context, *gorm.DB, string) {
+		publish := func(context.Context, dbmodels.Document, *string) {
 			published = true
 			if calls.Load() != before {
 				t.Error("the event waited for the embedding")
@@ -646,7 +667,7 @@ func TestWrittenDescriptionIsEmbedded(t *testing.T) {
 				t.Errorf("the event was published before the text was saved, got %q", stored)
 			}
 		}
-		if _, err := createDocumentDescription(context.Background(), db, testDescriptionInput(text), publish); err != nil {
+		if _, err := createDocumentDescription(context.Background(), db, testDocument, testDescriptionInput(text), publish); err != nil {
 			t.Fatal(err)
 		}
 		if !published {
@@ -685,7 +706,7 @@ func TestTwoSavesAtOnceKeepTheVectorOfTheSavedText(t *testing.T) {
 	addDocuments(t, db, 1, 1, testOrgID, testProjectID)
 	save := func(text string) {
 		t.Helper()
-		if _, err := createDocumentDescription(context.Background(), db, testDescriptionInput(text), func(context.Context, *gorm.DB, string) {}); err != nil {
+		if _, err := createDocumentDescription(context.Background(), db, testDocument, testDescriptionInput(text), func(context.Context, dbmodels.Document, *string) {}); err != nil {
 			t.Error(err)
 		}
 	}
@@ -730,7 +751,7 @@ func TestAVectorWaitsForARewriteOfItsText(t *testing.T) {
 	}
 	saved := make(chan error, 1)
 	go func() {
-		saved <- saveDescriptionEmbeddings(context.Background(), db, &dbmodels.Model{ID: testOpenAI},
+		saved <- saveDescriptionEmbeddings(context.Background(), db, testOpenAI,
 			[]missingDescriptionEmbeddingRow{{DocumentDescriptionID: testDescriptionID(1), Text: "photo of crate number1"}},
 			[]string{formatEmbeddingVector(make([]float64, openAITextEmbeddingDim))})
 	}()

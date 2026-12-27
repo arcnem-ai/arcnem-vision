@@ -63,6 +63,7 @@ func findEmbeddingModel(db *gorm.DB, input EmbeddingModelInput) (*dbmodels.Model
 	return model, nil
 }
 
+// ensureModelByIdentity finds a model's record, and adds it when it is missing.
 func ensureModelByIdentity(
 	db *gorm.DB,
 	provider string,
@@ -71,6 +72,11 @@ func ensureModelByIdentity(
 	modelType string,
 	embeddingDim *int32,
 ) (*dbmodels.Model, error) {
+	model, err := findModelByIdentity(db, provider, name, version, modelType)
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return model, err
+	}
+
 	normalizedProvider := strings.TrimSpace(provider)
 	normalizedName := strings.TrimSpace(name)
 	normalizedVersion := normalizeModelVersion(version)
