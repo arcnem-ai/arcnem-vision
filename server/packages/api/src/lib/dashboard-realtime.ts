@@ -6,6 +6,7 @@ import {
 	serializeDashboardRealtimeEvent,
 } from "@arcnem-vision/shared";
 import { getRedisClient } from "@/clients/redis";
+import type { APIKeyUsage, VerifiedAPIKey } from "./api-keys";
 
 export async function publishDashboardRealtimeEvent(
 	input: DashboardRealtimeEventInput,
@@ -20,15 +21,20 @@ export async function publishDashboardRealtimeEvent(
 	}
 }
 
-export function publishAPIKeyUsedRealtimeEvent(input: {
-	apiKeyId: string;
-	organizationId: string;
+export function publishAPIKeyUsedRealtimeEvent({
+	apiKey,
+	usage,
+}: {
+	apiKey: Pick<VerifiedAPIKey, "id" | "organizationId">;
+	usage: APIKeyUsage;
 }): void {
 	void publishDashboardRealtimeEvent(
 		createDashboardRealtimeEvent({
 			reason: DASHBOARD_REALTIME_REASON.apiKeyUsed,
-			organizationId: input.organizationId,
-			apiKeyId: input.apiKeyId,
+			organizationId: apiKey.organizationId,
+			apiKeyId: apiKey.id,
+			occurredAt: usage.lastRequest.toISOString(),
+			requestCount: usage.requestCount,
 		}),
 	);
 }

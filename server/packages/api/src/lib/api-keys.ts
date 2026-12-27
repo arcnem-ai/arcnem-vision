@@ -28,6 +28,11 @@ export type VerifiedAPIKey = {
 	metadata: Record<string, unknown> | null;
 };
 
+export type APIKeyUsage = {
+	lastRequest: Date;
+	requestCount: number;
+};
+
 type StoredAPIKeyRow = {
 	id: string;
 	userId: string;
@@ -58,6 +63,7 @@ export type VerifiedAPIKeyRequestResult =
 	| {
 			ok: true;
 			apiKey: VerifiedAPIKey;
+			usage: APIKeyUsage;
 	  }
 	| {
 			ok: false;
@@ -263,6 +269,7 @@ export async function verifyAndConsumeAPIKey(
 		return {
 			ok: true as const,
 			apiKey: toVerifiedAPIKey(row),
+			usage: { lastRequest: now, requestCount: rateLimit.requestCount },
 		};
 	});
 }
@@ -273,7 +280,7 @@ export async function verifyAndConsumeAPIKeyForDebugMode(
 	dbClient: PGDB,
 	rawKey: string,
 	now = new Date(),
-): Promise<VerifiedAPIKey | null> {
+): Promise<{ apiKey: VerifiedAPIKey; usage: APIKeyUsage } | null> {
 	const hashedKey = await hashAPIKey(rawKey);
 
 	return dbClient.transaction(async (tx) => {
@@ -305,16 +312,13 @@ export async function verifyAndConsumeAPIKeyForDebugMode(
 			return null;
 		}
 
+		const usage = { lastRequest: now, requestCount: row.requestCount + 1 };
 		await tx
 			.update(apikeys)
-			.set({
-				lastRequest: now,
-				requestCount: row.requestCount + 1,
-				updatedAt: now,
-			})
+			.set({ ...usage, updatedAt: now })
 			.where(eq(apikeys.id, row.id));
 
-		return toVerifiedAPIKey(row);
+		return { apiKey: toVerifiedAPIKey(row), usage };
 	});
 }
 

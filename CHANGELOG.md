@@ -72,6 +72,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **OCR and segmentation write once.** A repeated step gets the result that is already stored. A failure while a segmentation is saved no longer leaves a mask that looks like an uploaded document.
 - **Lists without repeats.** A document with several descriptions appears once in every list, and the pages of the run list no longer skip or repeat a run.
 - **Clear answer to a wrong ID.** A malformed ID gets a 400 that names the field, instead of a 500. Unexpected errors answer in plain words, and the detail goes to the log.
+- **A calmer dashboard.** One API request or one new document no longer reloads the whole dashboard and its images. Key forms keep unsaved edits, and the gallery keeps its search, filter and loaded pages.
 
 ## 0.3.0 (2026-12-19)
 

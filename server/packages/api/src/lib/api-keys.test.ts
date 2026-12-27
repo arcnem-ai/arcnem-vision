@@ -208,6 +208,7 @@ describe("verifyAndConsumeAPIKey", () => {
 		if (result.ok) {
 			expect(result.apiKey.id).toBe(baseRow.id);
 			expect(result.apiKey.organizationId).toBe(baseRow.organizationId);
+			expect(result.usage).toEqual({ lastRequest: now, requestCount: 2 });
 		}
 		expect(calls[1]).toMatchObject({
 			type: "update",
@@ -291,7 +292,8 @@ describe("verifyAndConsumeAPIKeyForDebugMode", () => {
 			now,
 		);
 
-		expect(result?.id).toBe(baseRow.id);
+		expect(result?.apiKey.id).toBe(baseRow.id);
+		expect(result?.usage).toEqual({ lastRequest: now, requestCount: 13 });
 		expect(calls[1]).toMatchObject({
 			type: "update",
 			values: { lastRequest: now, requestCount: 13, updatedAt: now },
@@ -313,7 +315,7 @@ describe("verifyAndConsumeAPIKeyForDebugMode", () => {
 
 		const result = await verifyAndConsumeAPIKeyForDebugMode(db, "debug-key");
 
-		expect(result?.id).toBe(baseRow.id);
+		expect(result?.apiKey.id).toBe(baseRow.id);
 		expect(calls).toHaveLength(2);
 	});
 });

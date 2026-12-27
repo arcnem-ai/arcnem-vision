@@ -83,19 +83,16 @@ authRouter.post("/auth/api-key/verify", async (c) => {
 	}
 
 	if (isDebugMode) {
-		const debugApiKey = await verifyAndConsumeAPIKeyForDebugMode(
+		const debugKey = await verifyAndConsumeAPIKeyForDebugMode(
 			c.get("dbClient"),
 			key,
 		);
-		if (debugApiKey) {
-			publishAPIKeyUsedRealtimeEvent({
-				apiKeyId: debugApiKey.id,
-				organizationId: debugApiKey.organizationId,
-			});
+		if (debugKey) {
+			publishAPIKeyUsedRealtimeEvent(debugKey);
 
 			return c.json({
 				valid: true,
-				key: debugApiKey,
+				key: debugKey.apiKey,
 			});
 		}
 
@@ -127,10 +124,7 @@ authRouter.post("/auth/api-key/verify", async (c) => {
 		);
 	}
 
-	publishAPIKeyUsedRealtimeEvent({
-		apiKeyId: verifiedKey.apiKey.id,
-		organizationId: verifiedKey.apiKey.organizationId,
-	});
+	publishAPIKeyUsedRealtimeEvent(verifiedKey);
 
 	return c.json({
 		valid: true,

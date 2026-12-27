@@ -19,20 +19,17 @@ export const requireAPIKey = createMiddleware<HonoServerContext>(
 
 		if (isDebugMode) {
 			const dbClient = c.get("dbClient");
-			const debugApiKey = await verifyAndConsumeAPIKeyForDebugMode(
+			const debugKey = await verifyAndConsumeAPIKeyForDebugMode(
 				dbClient,
 				apiKey,
 			);
 
-			if (!debugApiKey) {
+			if (!debugKey) {
 				return c.json({ message: "Unauthorized" }, 401);
 			}
 
-			c.set("apiKey", debugApiKey);
-			publishAPIKeyUsedRealtimeEvent({
-				apiKeyId: debugApiKey.id,
-				organizationId: debugApiKey.organizationId,
-			});
+			c.set("apiKey", debugKey.apiKey);
+			publishAPIKeyUsedRealtimeEvent(debugKey);
 			await next();
 			return;
 		}
@@ -54,10 +51,7 @@ export const requireAPIKey = createMiddleware<HonoServerContext>(
 			);
 		}
 		c.set("apiKey", verifiedKey.apiKey);
-		publishAPIKeyUsedRealtimeEvent({
-			apiKeyId: verifiedKey.apiKey.id,
-			organizationId: verifiedKey.apiKey.organizationId,
-		});
+		publishAPIKeyUsedRealtimeEvent(verifiedKey);
 
 		await next();
 	},
