@@ -17,6 +17,13 @@ import (
 // search.
 const descriptionEmbeddingTimeout = 15 * time.Second
 
+// A person waits for the search, which still has its text matches when this ends.
+const queryEmbeddingTimeout = 10 * time.Second
+
+// errQueryNotEmbedded marks a search text that OpenAI did not embed, so that the
+// search can go on without it. Every other error of a search ends it.
+var errQueryNotEmbedded = errors.New("the search text was not embedded")
+
 type missingDescriptionEmbeddingRow struct {
 	DocumentDescriptionID string `gorm:"column:document_description_id"`
 	Text                  string `gorm:"column:text"`
@@ -28,7 +35,13 @@ func buildSemanticQueryEmbedding(ctx context.Context, query string) (string, err
 		return "", nil
 	}
 
-	return buildOpenAITextEmbedding(ctx, semanticQuery)
+	embedCtx, cancel := context.WithTimeout(ctx, queryEmbeddingTimeout)
+	defer cancel()
+	embedding, err := buildOpenAITextEmbedding(embedCtx, semanticQuery)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, errOpenAIKeyMissing) {
+		return "", fmt.Errorf("%w: %w", errQueryNotEmbedded, err)
+	}
+	return embedding, err
 }
 
 func ensureOpenAITextEmbeddingModel(db *gorm.DB) (*dbmodels.Model, error) {
@@ -117,8 +130,12 @@ func embedWrittenDescription(ctx context.Context, db *gorm.DB, descriptionID str
 	}
 }
 
-// logDescriptionEmbeddingFailure leaves out the provider's own text.
 func logDescriptionEmbeddingFailure(err error) {
+	log.Printf("descriptions not embedded for document search, a later search tries again: %s", embeddingFailureReason(err))
+}
+
+// embeddingFailureReason leaves out the provider's own text.
+func embeddingFailureReason(err error) string {
 	reason := "the request or the save failed"
 	var status openAIStatusError
 	if errors.As(err, &status) {
@@ -128,7 +145,7 @@ func logDescriptionEmbeddingFailure(err error) {
 	} else if errors.Is(err, context.DeadlineExceeded) {
 		reason = "the request timed out"
 	}
-	log.Printf("descriptions not embedded for document search, a later search tries again: %s", reason)
+	return reason
 }
 
 func embedDescriptions(

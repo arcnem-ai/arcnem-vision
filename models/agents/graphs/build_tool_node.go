@@ -136,14 +136,14 @@ func resolveToolInputMappingValue(mappingValue any, state map[string]any) (any, 
 }
 
 func decodeToolOutput(result *mcp.CallToolResult, outputFields []string) (map[string]any, error) {
+	if result != nil && result.IsError {
+		return nil, &toolError{text: toolErrorText(result), failure: toolProviderFailure(result)}
+	}
 	if len(outputFields) == 0 {
 		return map[string]any{}, nil
 	}
 	if result == nil {
 		return nil, fmt.Errorf("tool returned no result")
-	}
-	if result.IsError {
-		return nil, &toolError{text: toolErrorText(result), failure: toolProviderFailure(result)}
 	}
 
 	if parsed, ok, err := parseStructuredOutput(result.StructuredContent); err != nil {

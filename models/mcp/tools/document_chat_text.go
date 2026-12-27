@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 func buildSearchSnippet(query string, description string, ocrText string, name string, projectName string, apiKeyName *string) (string, string) {
@@ -102,6 +103,7 @@ func buildDocumentLabel(name string, documentID string) string {
 	return "Document"
 }
 
+// excerptAroundTerms gives about maxLen characters around the first term.
 func excerptAroundTerms(text string, terms []string, maxLen int) string {
 	normalized := normalizeWhitespace(text)
 	if normalized == "" {
@@ -123,33 +125,32 @@ func excerptAroundTerms(text string, terms []string, maxLen int) string {
 		return ""
 	}
 
-	start := firstIndex - maxLen/3
-	if start < 0 {
-		start = 0
-	}
-	end := start + maxLen
-	if end > len(normalized) {
-		end = len(normalized)
-	}
-	snippet := strings.TrimSpace(normalized[start:end])
+	// ToLower can change the bytes of a character but not the number of
+	// characters, so only a position in characters fits both texts.
+	characters := []rune(normalized)
+	start := max(utf8.RuneCountInString(lower[:firstIndex])-maxLen/3, 0)
+	end := min(start+maxLen, len(characters))
+	snippet := strings.TrimSpace(string(characters[start:end]))
 	if start > 0 {
 		snippet = "..." + strings.TrimLeft(snippet, ".,;:!? ")
 	}
-	if end < len(normalized) {
+	if end < len(characters) {
 		snippet = strings.TrimRight(snippet, ".,;:!? ") + "..."
 	}
 	return snippet
 }
 
+// clipText gives at most maxLen characters.
 func clipText(text string, maxLen int) string {
 	normalized := normalizeWhitespace(text)
 	if normalized == "" {
 		return ""
 	}
-	if len(normalized) <= maxLen {
+	characters := []rune(normalized)
+	if len(characters) <= maxLen {
 		return normalized
 	}
-	return strings.TrimSpace(normalized[:maxLen-3]) + "..."
+	return strings.TrimSpace(string(characters[:maxLen-3])) + "..."
 }
 
 func normalizeWhitespace(text string) string {

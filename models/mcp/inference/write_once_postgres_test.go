@@ -2,6 +2,7 @@ package inference_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"reflect"
@@ -134,6 +135,20 @@ func TestRepeatedImageToolCallWritesOncePostgres(t *testing.T) {
 }
 
 // Two attempts can overlap when the first one's caller gave up waiting.
+// requireOnlySavedMasks compares the pictures in storage with the documents.
+func (w *writeOnceTest) requireOnlySavedMasks() {
+	w.t.Helper()
+	var saved []string
+	if err := w.db.Raw("SELECT '/' || bucket || '/' || object_key FROM documents WHERE object_key LIKE 'derived/%' ORDER BY 1").Scan(&saved).Error; err != nil {
+		w.t.Fatal(err)
+	}
+	w.hosts.mu.Lock()
+	defer w.hosts.mu.Unlock()
+	if stored := slices.Sorted(maps.Keys(w.hosts.stored)); !slices.Equal(stored, saved) {
+		w.t.Errorf("storage has the masks %v, the documents name %v", stored, saved)
+	}
+}
+
 func TestOverlappingImageToolCallsWriteOncePostgres(t *testing.T) {
 	w := newWriteOnceTest(t)
 	for tool, table := range writeOnceTools {
@@ -171,6 +186,7 @@ func TestOverlappingImageToolCallsWriteOncePostgres(t *testing.T) {
 				if masks := w.count("documents") - documents; masks != 1 {
 					t.Errorf("%d mask documents, want 1", masks)
 				}
+				w.requireOnlySavedMasks()
 			}
 		})
 	}
@@ -190,6 +206,7 @@ func TestFailedSegmentationLeavesNoMaskDocumentPostgres(t *testing.T) {
 	if masks := w.count("documents") - documents; masks != 0 {
 		t.Errorf("the failed call left %d mask documents, want 0", masks)
 	}
+	w.requireOnlySavedMasks()
 
 	w.exec("ALTER TABLE document_segmentations DROP CONSTRAINT test_refuse")
 	w.output("create_document_segmentation", testDocumentID, "step-1")

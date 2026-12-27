@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"strings"
 
 	"gorm.io/gorm"
@@ -48,7 +50,11 @@ func searchDocumentsInScope(ctx context.Context, db *gorm.DB, input SearchDocume
 			normalizedQuery,
 			candidateLimit,
 		)
-		if semanticErr != nil {
+		if errors.Is(semanticErr, errQueryNotEmbedded) && len(lexicalRows) > 0 {
+			// Without text matches the error stays: an empty answer would say that
+			// no such document exists.
+			log.Printf("document search gives its text matches only: %s", embeddingFailureReason(semanticErr))
+		} else if semanticErr != nil {
 			return nil, fmt.Errorf(
 				"search_documents_in_scope semantic pipeline unavailable in hybrid mode: %w",
 				semanticErr,

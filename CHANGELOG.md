@@ -45,6 +45,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
      OR (lower(btrim(type)) = 'ocr' AND NOT config ? 'text_reader_adapter')
      OR (lower(btrim(type)) = 'embedding' AND provider <> 'OPENAI' AND NOT config ? 'embedding_adapter');
   ```
+- The storage key of the MCP service must be allowed to delete objects. Without that, the picture of a mask whose segmentation was not saved stays in the bucket, and the log says so.
 
 ### Added
 
@@ -150,6 +151,11 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Settings as JSON** in the editor keeps the typed text until you leave the field.
 - **Webhook deliveries that cannot be sent.** An attempt that cannot be signed or addressed ends as rejected and the delivery as failed, instead of staying pending.
 - **Two template saves at once.** The second one answers 409.
+- **Search answers when OpenAI does not.** When the embedding of the search text fails or takes more than 10 seconds, a hybrid search returns its text matches. Before, it waited up to 60 seconds and returned an error. With no text match, or without `OPENAI_API_KEY`, it still returns the error.
+- **Japanese text in excerpts.** Snippets, citations and context excerpts are cut between characters, and their length counts characters instead of bytes, so Japanese excerpts are about three times as long. Some rare letters no longer end the search with an error.
+- **OpenAI answers say what is wrong.** An answer that is cut off, refused, failed or empty shows `status=incomplete`, `refused`, `failed`, `unsupported_input` or `invalid_response` instead of `status=error`. An outage or a rate limit that OpenAI reports inside a 200 answer is repeated, as for the other providers.
+- **No mask picture without its segmentation.** When a segmentation is not saved, for example because an overlapping call was first, its mask picture is deleted from storage. Pictures that were left before stay.
+- **A tool without output fields can fail.** Its error now fails the step.
 
 ## 0.3.0 (2026-12-19)
 

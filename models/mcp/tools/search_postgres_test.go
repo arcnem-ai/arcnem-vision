@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -456,6 +457,58 @@ func TestSearchAnswersWhenDescriptionsCannotBeEmbedded(t *testing.T) {
 	if len(matches) != 3 {
 		t.Fatalf("expected the 3 text matches, got %d", len(matches))
 	}
+}
+
+func TestSearchFallsBackToTextMatches(t *testing.T) {
+	db := newSearchDatabase(t)
+	addDocuments(t, db, 1, 3, testOrgID, testProjectID)
+	search := func(ctx context.Context, query string) ([]DocumentSearchMatch, error) {
+		return searchDocumentsInScope(ctx, db, SearchDocumentsInScopeInput{
+			Query: query, Scope: ChatDocumentScope{OrganizationID: testOrgID},
+		})
+	}
+	wantTextMatches := func(t *testing.T) {
+		t.Helper()
+		matches, err := search(context.Background(), "crate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(matches) != 3 {
+			t.Fatalf("expected the 3 text matches, got %d", len(matches))
+		}
+	}
+
+	t.Run("the embedding call fails", func(t *testing.T) {
+		calls := fakeOpenAI(t, func([]string) int { return http.StatusServiceUnavailable })
+		wantTextMatches(t)
+		if calls.Load() != 1 {
+			t.Fatalf("expected no other call after the failed one, got %d calls", calls.Load())
+		}
+	})
+	t.Run("the embedding call hangs", func(t *testing.T) {
+		fakeOpenAI(t, nil)
+		http.DefaultClient.Transport = roundTripper(func(request *http.Request) (*http.Response, error) {
+			// Stands in for the wait, so that the test does not take that long.
+			if deadline, ok := request.Context().Deadline(); !ok || time.Until(deadline) > 15*time.Second {
+				t.Errorf("a person waits for this call, but it may take until %v", deadline)
+			}
+			return nil, context.DeadlineExceeded
+		})
+		wantTextMatches(t)
+	})
+	t.Run("nothing to fall back to", func(t *testing.T) {
+		fakeOpenAI(t, func([]string) int { return http.StatusServiceUnavailable })
+		if matches, err := search(context.Background(), "zeppelin"); err == nil {
+			t.Fatalf("a failed search says that nothing exists: %v", matches)
+		}
+	})
+	t.Run("no key", func(t *testing.T) {
+		fakeOpenAI(t, nil)
+		t.Setenv("OPENAI_API_KEY", "")
+		if _, err := search(context.Background(), "crate"); !errors.Is(err, errOpenAIKeyMissing) {
+			t.Fatalf("got %v, want the setting that is missing", err)
+		}
+	})
 }
 
 func textMatches(t *testing.T, db *gorm.DB, query string) []string {

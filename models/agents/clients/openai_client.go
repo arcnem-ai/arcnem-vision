@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"reflect"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
@@ -58,15 +59,8 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	if err != nil {
 		return nil, err
 	}
-	if response.Error != nil {
-		return nil, fmt.Errorf("Responses failed (%s)", response.Error.Code)
-	}
-	if response.Status != openai.ResponseStatusCompleted {
-		reason := ""
-		if response.IncompleteDetails != nil {
-			reason = response.IncompleteDetails.Reason
-		}
-		return nil, fmt.Errorf("Responses status %s (%s)", response.Status, reason)
+	if response.Error != nil || response.Status != openai.ResponseStatusCompleted {
+		return nil, unusableResponse(response)
 	}
 	choice, err := responsesChoice(response.Output)
 	if err != nil {
@@ -76,6 +70,38 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	log.Printf("openai responses id=%s model=%s reasoning_effort=%s status=%s", response.ID, req.Model, s.config.ReasoningEffort, response.Status)
 	s.rememberResponses(messages, append(input, response.Output...), choice)
 	return &llms.ContentResponse{Choices: []*llms.ContentChoice{choice}}, nil
+}
+
+// unusableResponse says why OpenAI answered with a 200 but not with a completed
+// response. It leaves out OpenAI's own text.
+func unusableResponse(response openai.CreateResponseResponse) error {
+	if response.Error != nil {
+		switch code := sanitizeDecisionErrorCode(response.Error.Code); code {
+		case "server_error":
+			return &openai.APIError{Code: code, HTTPStatusCode: http.StatusInternalServerError}
+		case "rate_limit_exceeded":
+			return &openai.APIError{Code: code, HTTPStatusCode: http.StatusTooManyRequests}
+		case "image_content_policy_violation":
+			return &ModelResponseError{Status: modelResponseRefused, Message: "OpenAI refused the image"}
+		case "invalid_image", "invalid_image_format", "invalid_base64_image", "invalid_image_url", "invalid_image_mode",
+			"image_too_large", "image_too_small", "image_file_too_large", "image_parse_error",
+			"unsupported_image_media_type", "empty_image_file", "failed_to_download_image", "image_file_not_found":
+			return &ModelResponseError{Status: modelInputUnsupported, Message: "OpenAI cannot take the image (" + code + ")"}
+		default:
+			return &ModelResponseError{Status: modelResponseFailed, Message: "the OpenAI response failed (" + code + ")"}
+		}
+	}
+	if response.Status == openai.ResponseStatusFailed {
+		return &ModelResponseError{Status: modelResponseFailed, Message: "the OpenAI response failed"}
+	}
+	reason := ""
+	if response.IncompleteDetails != nil {
+		reason = response.IncompleteDetails.Reason
+	}
+	if reason == "content_filter" {
+		return &ModelResponseError{Status: modelResponseRefused, Message: "a content filter stopped the answer"}
+	}
+	return &ModelResponseError{Status: modelResponseIncomplete, Message: fmt.Sprintf("the OpenAI response is incomplete (%s %s)", response.Status, reason)}
 }
 
 // responsesRequest maps one model call to the Responses API, for every provider
@@ -161,17 +187,21 @@ func responsesRequest(s *generationSession, modelName string, messages []llms.Me
 	return req, input, nil
 }
 
-// responsesChoice reads the output items of a completed response.
+// responsesChoice reads the output items of a completed response. Its errors are
+// ModelResponseErrors.
 func responsesChoice(output []any) (*llms.ContentChoice, error) {
+	invalid := func(message string) error {
+		return &ModelResponseError{Status: modelResponseInvalid, Message: message}
+	}
 	choice := &llms.ContentChoice{StopReason: "stop"}
 	for _, raw := range output {
 		data, err := json.Marshal(raw)
 		if err != nil {
-			return nil, err
+			return nil, invalid("Responses output item could not be read")
 		}
 		var item openai.ResponseOutputItem
 		if err := json.Unmarshal(data, &item); err != nil {
-			return nil, err
+			return nil, invalid("Responses output item could not be read")
 		}
 		switch item.Type {
 		case "reasoning":
@@ -183,20 +213,20 @@ func responsesChoice(output []any) (*llms.ContentChoice, error) {
 				case "refusal":
 					return nil, &ModelResponseError{Status: modelResponseRefused, Message: "Responses refused the request"}
 				default:
-					return nil, fmt.Errorf("unsupported Responses output content %q", part.Type)
+					return nil, invalid(fmt.Sprintf("unsupported Responses output content %q", part.Type))
 				}
 			}
 		case "function_call":
 			if item.CallID == "" || item.Name == "" || !json.Valid([]byte(item.Arguments)) {
-				return nil, fmt.Errorf("invalid Responses function call")
+				return nil, invalid("invalid Responses function call")
 			}
 			choice.ToolCalls = append(choice.ToolCalls, llms.ToolCall{ID: item.CallID, Type: "function", FunctionCall: &llms.FunctionCall{Name: item.Name, Arguments: item.Arguments}})
 		default:
-			return nil, fmt.Errorf("unsupported Responses output item %q", item.Type)
+			return nil, invalid(fmt.Sprintf("unsupported Responses output item %q", item.Type))
 		}
 	}
 	if choice.Content == "" && len(choice.ToolCalls) == 0 {
-		return nil, fmt.Errorf("Responses returned no text or tool calls")
+		return nil, invalid("Responses returned no text or tool calls")
 	}
 	if len(choice.ToolCalls) > 0 {
 		choice.StopReason = "tool_calls"

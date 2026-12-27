@@ -379,7 +379,7 @@ GET /api/dashboard/documents?organizationId=<orgId>&query=<text>&limit=<n>&curso
 - `organizationId` は、認証済みのダッシュボードセッション文脈がない場合にのみ必要です。
 - `query` は任意です。
 - 検索では常に語彙検索を含めます。ファイル名の一部でも画像が見つかります。
-- `DOCUMENT_SEARCH_MODE=hybrid` の場合は、埋め込みがあると説明文ベースのセマンティック検索もブレンドします。
+- `DOCUMENT_SEARCH_MODE=hybrid` の場合は、埋め込みがあると説明文ベースのセマンティック検索もブレンドします。OpenAIが10秒以内にクエリを埋め込めない場合は、テキストの一致だけを返します。一致が1件もなければ、「見つからない」とは答えずにエラーになります。`OPENAI_API_KEY` がない場合、`hybrid` の検索は常にエラーになります。
 
 レスポンスには次のようなフィールドが含まれます。
 

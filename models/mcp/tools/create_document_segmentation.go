@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
 )
+
+const maskCleanupTimeout = 15 * time.Second
 
 func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 	db, err := dbclient.NewPGClient()
@@ -83,7 +86,7 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 					return nil, CreateDocumentSegmentationOutput{}, err
 				}
 			}
-			record, err = saveSegmentation(db, &dbmodels.DocumentSegmentation{
+			record, err = storeSegmentation(ctx, db, s3Client, &dbmodels.DocumentSegmentation{
 				SourceDocumentID: input.DocumentID,
 				ModelID:          model.ID,
 				Input:            inputJSON,
@@ -136,6 +139,37 @@ func uploadMask(ctx context.Context, s3Client *shareds3.S3Client, source dbmodel
 		ProjectID:      source.ProjectID,
 		APIKeyID:       source.APIKeyID,
 	}, nil
+}
+
+// storeSegmentation saves a segmentation with its mask and returns the row that
+// is stored. When that is the row of an overlapping call, or none, the uploaded
+// picture of the mask belongs to nothing and is deleted.
+func storeSegmentation(ctx context.Context, db *gorm.DB, s3Client *shareds3.S3Client, record *dbmodels.DocumentSegmentation, mask *dbmodels.Document) (*dbmodels.DocumentSegmentation, error) {
+	stored, err := saveSegmentation(db, record, mask)
+	if mask != nil && stored != record {
+		// The caller may be gone already.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), maskCleanupTimeout)
+		defer cancel()
+		if cleanupErr := deleteUnsavedMask(ctx, db, s3Client, mask); cleanupErr != nil {
+			log.Printf("the picture of an unsaved mask stays in storage: %v", cleanupErr)
+		}
+	}
+	return stored, err
+}
+
+// deleteUnsavedMask keeps a picture that a document names. A save can fail for
+// the caller, for example with a lost connection, and still be in the database.
+func deleteUnsavedMask(ctx context.Context, db *gorm.DB, s3Client *shareds3.S3Client, mask *dbmodels.Document) error {
+	var documents int64
+	if err := db.WithContext(ctx).Model(&dbmodels.Document{}).
+		Where("bucket = ? AND object_key = ?", mask.Bucket, mask.ObjectKey).
+		Count(&documents).Error; err != nil {
+		return fmt.Errorf("failed to look for the document of key=%s: %w", mask.ObjectKey, err)
+	}
+	if documents > 0 {
+		return nil
+	}
+	return s3Client.Delete(ctx, mask.Bucket, mask.ObjectKey)
 }
 
 // segmentationOutput describes a stored segmentation, with a new link to its mask.
