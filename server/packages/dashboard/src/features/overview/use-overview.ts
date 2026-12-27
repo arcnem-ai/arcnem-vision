@@ -3,6 +3,7 @@ import {
 	DASHBOARD_REALTIME_SCOPE,
 	type DashboardRealtimeReason,
 } from "@arcnem-vision/shared";
+import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
@@ -33,6 +34,7 @@ let lastAnswer: { organizationId: string; overview: Overview } | null = null;
  * is null until the first answer.
  */
 export function useOverview(organizationId: string) {
+	const router = useRouter();
 	const fetchOverview = useServerFn(getOverview);
 	const [latest, setLatest] = useState(() =>
 		lastAnswer?.organizationId === organizationId ? lastAnswer.overview : null,
@@ -72,6 +74,7 @@ export function useOverview(organizationId: string) {
 		try {
 			const next = await fetchOverview({
 				data: {
+					organizationId,
 					startOfToday: startOfToday().toISOString(),
 					needsLimit: needsLimitRef.current,
 				},
@@ -79,6 +82,12 @@ export function useOverview(organizationId: string) {
 			// Only an older answer is dropped: waiting for the newest would show
 			// nothing when requests start faster than they are answered.
 			if (requestId <= answeredIdRef.current) return;
+			if (!next) {
+				// The page shows the active organization after this.
+				await router.invalidate();
+				if (requestIdRef.current === requestId) setIsStale(true);
+				return;
+			}
 			answeredIdRef.current = requestId;
 			const isAsked =
 				askedIdRef.current !== null && requestId >= askedIdRef.current;

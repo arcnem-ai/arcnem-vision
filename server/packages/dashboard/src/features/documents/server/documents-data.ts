@@ -11,7 +11,7 @@ import type {
 	DocumentsResponse,
 	PictureItem,
 } from "@/features/documents/types";
-import { fetchDashboardAPI } from "@/lib/api-server";
+import { fetchDashboardAPI, fetchOfOrganization } from "@/lib/api-server";
 
 type ListFilters = {
 	projectId?: string;
@@ -28,20 +28,28 @@ function filterParams(filters: ListFilters) {
 	return params;
 }
 
+/** Null when the session has another organization than the page. */
 export const getDocuments = createServerFn({ method: "GET" })
 	.validator(
 		(
-			input: ListFilters & { cursor?: string; limit?: number; query?: string },
+			input: ListFilters & {
+				organizationId: string;
+				cursor?: string;
+				limit?: number;
+				query?: string;
+			},
 		) => input,
 	)
-	.handler(async ({ data }): Promise<DocumentsResponse> => {
+	.handler(async ({ data }): Promise<DocumentsResponse | null> => {
 		const params = filterParams(data);
 		if (data.limit) params.set("limit", String(data.limit));
 		if (data.cursor) params.set("cursor", data.cursor);
 		if (data.query?.trim()) params.set("query", data.query.trim());
 
-		return fetchDashboardAPI<DocumentsResponse>(
-			`/dashboard/documents?${params}`,
+		return fetchOfOrganization<DocumentsResponse>(
+			data.organizationId,
+			"/dashboard/documents",
+			params,
 			{
 				method: "GET",
 				fallbackErrorMessage: "Failed to fetch documents.",

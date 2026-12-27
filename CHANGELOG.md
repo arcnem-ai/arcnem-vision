@@ -159,6 +159,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **OpenAI answers say what is wrong.** An answer that is cut off, refused, failed or empty shows `status=incomplete`, `refused`, `failed`, `unsupported_input` or `invalid_response` instead of `status=error`. An outage or a rate limit that OpenAI reports inside a 200 answer is repeated, as for the other providers.
 - **No mask picture without its segmentation.** When a segmentation is not saved, for example because an overlapping call was first, its mask picture is deleted from storage. Pictures that were left before stay.
 - **A tool without output fields can fail.** Its error now fails the step.
+- **Two organizations in two tabs.** A list always belongs to the organization that its page shows. After a switch in another tab the page loads itself again. The dashboard's list requests take an optional `organizationId`, and answer 409 when it is not the active one.
+- **A hidden tab** asks for its list once when you come back to it.
 
 ## 0.3.0 (2026-12-19)
 

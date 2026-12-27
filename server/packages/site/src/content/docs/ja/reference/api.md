@@ -258,10 +258,10 @@ POST   /api/service/webhook-deliveries/:id/resend
 ## ダッシュボードの概要API
 
 ```http
-GET /api/dashboard/overview?startOfToday=<time>&needsLimit=<n>
+GET /api/dashboard/overview?startOfToday=<time>&needsLimit=<n>&organizationId=<orgId>
 ```
 
-概要画面に表示する内容を1回の応答で返します。`startOfToday` は利用者の1日が始まる時刻（UTC）です。`needsLimit` は 1 から 100 で、既定値は 20 です。
+概要画面に表示する内容を1回の応答で返します。`startOfToday` は利用者の1日が始まる時刻（UTC）です。`needsLimit` は 1 から 100 で、既定値は 20 です。`organizationId` は任意で、セッションで有効な組織と異なる場合は `409` を返します。
 
 - `failing`: 毎回失敗しているワークフローと、復旧したものの再実行できる失敗が残っているワークフローです。
 - `needsPerson` と `read`: [ダッシュボードの結果API](#ダッシュボードの結果api)の2つの一覧です。それぞれ `results`、`count`、`nextCursor` を持ちます。`read` は最大8行です。
@@ -389,7 +389,7 @@ GET /api/dashboard/documents?organizationId=<orgId>&query=<text>&limit=<n>&curso
 
 補足:
 
-- `organizationId` は、認証済みのダッシュボードセッション文脈がない場合にのみ必要です。
+- `organizationId` は任意です。画面に表示中の組織を指定します。セッションで有効な組織と異なる場合は `409` を返します。`GET /api/dashboard/runs` と `GET /api/dashboard/overview` でも指定できます。
 - `query` は任意です。
 - 検索では常に語彙検索を含めます。ファイル名の一部でも画像が見つかります。
 - `DOCUMENT_SEARCH_MODE=hybrid` の場合は、埋め込みがあると説明文ベースのセマンティック検索もブレンドします。OpenAIが10秒以内にクエリを埋め込めない場合は、テキストの一致だけを返します。一致が1件もなければ、「見つからない」とは答えずにエラーになります。`OPENAI_API_KEY` がない場合、`hybrid` の検索は常にエラーになります。

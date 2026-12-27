@@ -187,10 +187,10 @@ This spec is generated from the shared service contracts so the public surface a
 ## Dashboard Overview
 
 ```http
-GET /api/dashboard/overview?startOfToday=<time>&needsLimit=<n>
+GET /api/dashboard/overview?startOfToday=<time>&needsLimit=<n>&organizationId=<orgId>
 ```
 
-Everything that the overview shows, in one answer. `startOfToday` is the UTC time at which the day of the person started. `needsLimit` is 1 to 100, 20 by default.
+Everything that the overview shows, in one answer. `startOfToday` is the UTC time at which the day of the person started. `needsLimit` is 1 to 100, 20 by default. `organizationId` is optional: the answer is `409` when it is not the active organization of the session.
 
 - `failing`: the workflows that fail every time, and those that work again and still have failed runs to run again.
 - `needsPerson` and `read`: the two lists of [Dashboard Results](#dashboard-results), each with `results`, `count` and `nextCursor`. `read` has at most 8 lines.
@@ -390,7 +390,7 @@ GET /api/dashboard/documents?organizationId=<orgId>&query=<text>&limit=<n>&curso
 
 Notes:
 
-- `organizationId` is only needed when there is no authenticated dashboard session context.
+- `organizationId` is optional. It names the organization that the page shows, and the answer is `409` when that is not the active one of the session. `GET /api/dashboard/runs` and `GET /api/dashboard/overview` take it too.
 - `query` is optional.
 - Search always includes lexical ranking, and finds a picture by a part of its file name.
 - When `DOCUMENT_SEARCH_MODE=hybrid`, the API also blends in semantic description matches when embeddings are available. When OpenAI does not embed the query within 10 seconds, the answer has the text matches only. If there are none, the search fails instead of saying that nothing was found. Without `OPENAI_API_KEY` a hybrid search always fails.

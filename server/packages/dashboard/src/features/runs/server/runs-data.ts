@@ -6,8 +6,9 @@ import {
 	runsResponseSchema,
 } from "@arcnem-vision/shared";
 import { createServerFn } from "@tanstack/react-start";
-import { fetchDashboardAPI } from "@/lib/api-server";
+import { fetchDashboardAPI, fetchOfOrganization } from "@/lib/api-server";
 
+/** Null when the session has another organization than the page. */
 export const getAgentGraphRuns = createServerFn({ method: "GET" })
 	.validator(
 		(input: {
@@ -33,8 +34,10 @@ export const getAgentGraphRuns = createServerFn({ method: "GET" })
 		}
 		if (typeof data.limit === "number") params.set("limit", String(data.limit));
 
-		return fetchDashboardAPI(
-			`/dashboard/runs${params.size > 0 ? `?${params.toString()}` : ""}`,
+		return fetchOfOrganization(
+			data.organizationId,
+			"/dashboard/runs",
+			params,
 			{
 				method: "GET",
 				fallbackErrorMessage: "Failed to load workflow runs.",

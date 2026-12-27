@@ -8,7 +8,10 @@ import {
 import type { S3Client } from "bun";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
+import {
+	refuseOtherOrganization,
+	requireDashboardOrganizationContext,
+} from "@/lib/dashboard-auth";
 import { readId, readValidatedInput } from "@/lib/request-validation";
 import { findFailingRunIds } from "@/lib/run-results/failing-workflows";
 import {
@@ -86,6 +89,9 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 	if (!access.ok) {
 		return access.response;
 	}
+
+	const refused = refuseOtherOrganization(c, access.context.organizationId);
+	if (refused) return refused;
 
 	const workflowId = c.req.query("workflowId");
 	const reason = c.req.query("reason");
