@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	describe,
+	expect,
+	mock,
+	spyOn,
+	test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
@@ -7,10 +15,14 @@ import {
 	hashAPIKey,
 	type ServiceDocumentItem,
 } from "@arcnem-vision/shared";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { RedisClient } from "bun";
-import { TransactionRollbackError } from "drizzle-orm";
+import { inArray, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Hono } from "hono";
+import { MCP_SCOPES } from "@/lib/mcp-auth-plugin";
+import { createVisionMcpServer } from "@/lib/mcp-server";
 import type { HonoServerContext } from "@/types/serverContext";
 
 // TEST_DATABASE_URL enables this check against a migrated PostgreSQL database.
@@ -29,6 +41,8 @@ beforeAll(async () => {
 	).mockReturnValue({ publish: async () => 0 } as unknown as RedisClient);
 	restoreRedis = () => redis.mockRestore();
 	process.env.S3_BUCKET ??= "test-bucket";
+	process.env.AUTH_ENABLE_SIGN_UP ??= "true";
+	process.env.AUTH_ENABLE_ORGANIZATION_CREATION ??= "true";
 	routers = [
 		(await import("./documents")).documentsRouter,
 		(await import("./service")).serviceRouter,
@@ -129,6 +143,9 @@ async function seed(db: PGDB) {
 		c.set("s3Client", {
 			presign: (key: string) => `https://storage.test/${key}`,
 		} as unknown as HonoServerContext["Variables"]["s3Client"]);
+		c.set("inngestClient", {
+			send: async () => ({ ids: [] }),
+		} as unknown as HonoServerContext["Variables"]["inngestClient"]);
 		await next();
 	});
 	for (const router of routers) app.route("/api", router);
@@ -145,7 +162,7 @@ async function seed(db: PGDB) {
 				...(options.key ? { "x-api-key": keys[options.key].raw } : {}),
 			},
 		});
-	return { organization, project, workflow, keys, request };
+	return { userId: user.id, organization, project, workflow, keys, request };
 }
 
 type Seeded = Awaited<ReturnType<typeof seed>>;
@@ -481,5 +498,186 @@ describePostgres("a wrong id", () => {
 		} finally {
 			logged.mockRestore();
 		}
+	});
+});
+
+describePostgres("document IDs of the service API", () => {
+	const callTool = mock(async (_org: string, tool: string, _input: object) =>
+		tool === "search_documents_in_scope" ? { matches: [] } : { documents: [] },
+	);
+	let restoreMcp: () => void;
+	beforeAll(async () => {
+		const client = spyOn(
+			await import("@/clients/apiMcpClient"),
+			"getApiMcpClient",
+		).mockReturnValue({ callTool } as never);
+		restoreMcp = () => client.mockRestore();
+	});
+	afterAll(() => restoreMcp?.());
+
+	test("an ID in capitals finds its document", async () => {
+		await withRollback(async (db) => {
+			const seeded = await seed(db);
+			const id = await addDocument(db, seeded, []);
+			const capitals = id.toUpperCase();
+			expect(capitals).not.toBe(id);
+
+			const executed = await seeded.request("/service/workflow-executions", {
+				key: "service",
+				body: {
+					workflowId: seeded.workflow.id.toUpperCase(),
+					documentIds: [capitals],
+				},
+			});
+			expect([executed.status, await executed.json()]).toMatchObject([
+				202,
+				{ workflowId: seeded.workflow.id, documentIds: [id] },
+			]);
+
+			const searched = await seeded.request("/service/documents/search", {
+				key: "service",
+				body: { query: "invoice", documentIds: [capitals] },
+			});
+			expect(searched.status).toBe(200);
+			expect(callTool.mock.lastCall?.[2]).toMatchObject({
+				scope: { document_ids: [id] },
+			});
+
+			const server = createVisionMcpServer(
+				{
+					db,
+					s3: { presign: () => "https://storage.test/a" } as never,
+					inngest: {} as never,
+					webhookDestinations: { allowPrivateHttp: false },
+				},
+				{
+					userId: seeded.userId,
+					clientId: "test",
+					scopes: [...MCP_SCOPES],
+				},
+			);
+			const client = new Client({ name: "ids-test", version: "1.0.0" });
+			const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+			await server.connect(serverSide);
+			await client.connect(clientSide);
+			try {
+				const read = await client.callTool({
+					name: "get_document",
+					arguments: {
+						projectId: seeded.project.id.toUpperCase(),
+						documentId: capitals,
+					},
+				});
+				expect(read.isError ? read.content : undefined).toBeUndefined();
+				expect(callTool.mock.lastCall?.[2]).toMatchObject({
+					document_ids: [id],
+				});
+			} finally {
+				await client.close();
+				await server.close();
+			}
+		});
+	});
+
+	test("a visibility update takes the same document twice", async () => {
+		await withRollback(async (db) => {
+			const seeded = await seed(db);
+			const first = await addDocument(db, seeded, []);
+			const second = await addDocument(db, seeded, []);
+			const update = (documentIds: string[]) =>
+				seeded.request("/service/documents/visibility", {
+					key: "service",
+					body: { documentIds, visibility: "public" },
+				});
+
+			const response = await update([first, second, first]);
+			expect([response.status, await response.json()]).toEqual([
+				200,
+				{ documentIds: [first, second], visibility: "public" },
+			]);
+			const rows = await db
+				.select({ visibility: schema.documents.visibility })
+				.from(schema.documents)
+				.where(inArray(schema.documents.id, [first, second]));
+			expect(rows).toEqual([
+				{ visibility: "public" },
+				{ visibility: "public" },
+			]);
+
+			expect((await update([first, first, ID])).status).toBe(404);
+		});
+	});
+});
+
+describePostgres("a name in the dashboard", () => {
+	const paths: {
+		path: string;
+		field: string;
+		body?: (seeded: Seeded) => object;
+	}[] = [
+		{ path: "/dashboard/projects", field: "Project name" },
+		{ path: "/dashboard/organizations", field: "Organization name" },
+		{
+			path: "/dashboard/workflow-api-keys",
+			field: "API key name",
+			body: ({ project, workflow }) => ({
+				projectId: project.id,
+				agentGraphId: workflow.id,
+			}),
+		},
+		{
+			path: "/dashboard/workflow-api-keys/update",
+			field: "API key name",
+			body: ({ keys, workflow }) => ({
+				apiKeyId: keys.workflow.id,
+				enabled: true,
+				agentGraphId: workflow.id,
+			}),
+		},
+		{
+			path: "/dashboard/service-api-keys",
+			field: "API key name",
+			body: ({ project }) => ({ projectId: project.id }),
+		},
+		{
+			path: "/dashboard/service-api-keys/update",
+			field: "API key name",
+			body: ({ keys }) => ({ apiKeyId: keys.service.id, enabled: true }),
+		},
+	];
+
+	test.each(paths)(
+		"$path refuses 81 characters and a blank name with a 400",
+		async ({ path, field, body }) => {
+			await withRollback(async (db) => {
+				const seeded = await seed(db);
+				for (const [name, message] of [
+					["n".repeat(81), `${field} must be 80 characters or fewer.`],
+					["   ", `${field} is required.`],
+				]) {
+					const response = await seeded.request(path, {
+						body: { ...body?.(seeded), name },
+					});
+					expect([response.status, await response.text()]).toEqual([
+						400,
+						JSON.stringify({ message }),
+					]);
+				}
+			});
+		},
+	);
+
+	test("80 characters are a name, without the spaces around them", async () => {
+		await withRollback(async (db) => {
+			const { request } = await seed(db);
+			const name = "n".repeat(80);
+			const response = await request("/dashboard/projects", {
+				body: { name: ` ${name} ` },
+			});
+			expect([response.status, await response.json()]).toMatchObject([
+				200,
+				{ name },
+			]);
+		});
 	});
 });

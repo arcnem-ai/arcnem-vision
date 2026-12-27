@@ -143,6 +143,13 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Renaming a node keeps its edges.** Clearing a name, or typing through the name of another node, left edges that nobody could remove.
 - **Search and chat recover after a failed connection.** When the API's first connection to the MCP service failed, every later call failed until the API restarted. The next call now connects again.
 - **Document context reads a mask only within the organization of its picture.**
+- **Chat answers keep their shape.** Line breaks, lists and indents stay.
+- **Names of more than 80 characters.** A project, key or organization with such a name, or a blank one, is refused with the reason.
+- **IDs in capitals.** The API and the MCP server find them.
+- **Visibility updates** count a document once when its ID is repeated.
+- **Settings as JSON** in the editor keeps the typed text until you leave the field.
+- **Webhook deliveries that cannot be sent.** An attempt that cannot be signed or addressed ends as rejected and the delivery as failed, instead of staying pending.
+- **Two template saves at once.** The second one answers 409.
 
 ## 0.3.0 (2026-12-19)
 

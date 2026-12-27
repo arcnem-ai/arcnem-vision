@@ -107,24 +107,18 @@ export function extractLastAssistantText(messages: unknown): string {
 	return "";
 }
 
+/** Cuts an answer after a word, so the pieces together are the whole answer. */
 export function chunkAssistantText(text: string): string[] {
-	const normalized = text.trim();
-	if (!normalized) {
-		return [];
-	}
-
-	const words = normalized.split(/\s+/);
 	const chunks: string[] = [];
 	let currentChunk = "";
 
-	for (const word of words) {
-		const candidate = currentChunk ? `${currentChunk} ${word}` : word;
-		if (candidate.length > 80 && currentChunk) {
-			chunks.push(`${currentChunk} `);
-			currentChunk = word;
-			continue;
+	// Each word keeps the space after it, which can be a line break or an indent.
+	for (const word of text.trim().match(/\S+\s*/g) ?? []) {
+		if (currentChunk && (currentChunk + word).trimEnd().length > 80) {
+			chunks.push(currentChunk);
+			currentChunk = "";
 		}
-		currentChunk = candidate;
+		currentChunk += word;
 	}
 
 	if (currentChunk) {

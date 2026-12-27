@@ -1,5 +1,6 @@
 import { idInput } from "@arcnem-vision/shared";
 import type { Context } from "hono";
+import { z } from "zod";
 import type { HonoServerContext } from "@/types/serverContext";
 
 type SafeParseResult<T> =
@@ -65,6 +66,29 @@ export function readId(
 	const parsed = readValidatedInput(idInput(name), value?.trim());
 	return parsed.ok
 		? { ok: true as const, id: parsed.data }
+		: {
+				ok: false as const,
+				response: c.json({ message: parsed.message }, 400),
+			};
+}
+
+// Reads the name of a project, a key or an organization. The dashboard shows
+// the message to the person who typed the name.
+export function readDisplayName(
+	c: Context<HonoServerContext>,
+	field: string,
+	value: string,
+) {
+	const parsed = readValidatedInput(
+		z
+			.string()
+			.trim()
+			.min(1, `${field} is required.`)
+			.max(80, `${field} must be 80 characters or fewer.`),
+		value,
+	);
+	return parsed.ok
+		? { ok: true as const, name: parsed.data }
 		: {
 				ok: false as const,
 				response: c.json({ message: parsed.message }, 400),

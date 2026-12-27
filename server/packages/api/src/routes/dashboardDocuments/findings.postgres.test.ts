@@ -188,6 +188,27 @@ describePostgres("findings of a document in PostgreSQL", () => {
 		});
 	});
 
+	test("an ID in capitals gives the same findings", async () => {
+		await withRollback(async (db) => {
+			const { active, model, list } = await setUp(db);
+			const documentId = active.document.id;
+			const runId = await active.run({ document_id: documentId });
+			await db.insert(schema.documentOCRResults).values({
+				documentId,
+				modelId: model.id,
+				text: "raw",
+				result: {},
+				findings: recorded.dots,
+				agentGraphRunId: runId,
+			});
+			const results = await list(
+				documentId.toUpperCase(),
+				`?runId=${runId.toUpperCase()}`,
+			);
+			expect(results.map((result) => result.runId)).toEqual([runId]);
+		});
+	});
+
 	test("an old result opens without places", async () => {
 		await withRollback(async (db) => {
 			const { active, model, list } = await setUp(db);

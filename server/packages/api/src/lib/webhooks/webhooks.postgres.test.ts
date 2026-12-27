@@ -23,6 +23,7 @@ import {
 	revokeWebhookEndpoint,
 	type WebhookOwner,
 } from "./operations";
+import { encryptSigningSecret } from "./signing";
 
 // TEST_DATABASE_URL enables this check against a migrated PostgreSQL
 // database. Every test runs in a transaction that is rolled back.
@@ -272,6 +273,58 @@ describePostgres("workflow webhooks (PostgreSQL)", () => {
 				{ attemptNumber: 2, outcome: "retryable", errorCategory: "timeout" },
 				{ attemptNumber: 3, outcome: "rejected", errorCategory: null },
 			]);
+		});
+	});
+
+	test("a delivery that cannot be signed or addressed ends as failed", async () => {
+		await withRollback(async (db) => {
+			const { owner, run } = await seedServiceKey(db);
+			for (const [broken, message] of [
+				[
+					{
+						signingSecretCiphertext: encryptSigningSecret(
+							"whsec_c2VjcmV0",
+							randomBytes(32).toString("base64"),
+						),
+					},
+					"The signing secret of the endpoint could not be read",
+				],
+				[{ url: "not an address" }, "The address of the endpoint is not valid"],
+			] as const) {
+				const { endpoint } = await createWebhookEndpoint(
+					db,
+					owner,
+					{ url: "https://receiver.example/hooks" },
+					policy,
+				);
+				await db
+					.update(schema.webhookEndpoints)
+					.set(broken)
+					.where(eq(schema.webhookEndpoints.id, endpoint.id));
+				const delivery = await queueDelivery(db, endpoint.id, run.id);
+				const receiver = fakePoster();
+
+				const result = await attemptWebhookDelivery(
+					db,
+					dispatchOf(delivery),
+					policy,
+					receiver.post,
+				).catch((error: Error) => error);
+
+				const attempts = await db
+					.select({
+						outcome: schema.webhookDeliveryAttempts.outcome,
+						finishedAt: schema.webhookDeliveryAttempts.finishedAt,
+					})
+					.from(schema.webhookDeliveryAttempts)
+					.where(eq(schema.webhookDeliveryAttempts.deliveryId, delivery.id));
+				expect(attempts).toEqual([
+					{ outcome: "rejected", finishedAt: expect.any(Date) },
+				]);
+				expect(await deliveryStatus(db, delivery.id)).toBe("failed");
+				expect(result).toEqual({ outcome: "rejected", message });
+				expect(receiver.requests).toHaveLength(0);
+			}
 		});
 	});
 

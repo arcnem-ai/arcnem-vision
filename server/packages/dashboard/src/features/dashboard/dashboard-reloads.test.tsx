@@ -215,11 +215,14 @@ function inputWith(container: Element, value: string) {
 	return input;
 }
 
-async function type(input: HTMLInputElement, value: string) {
+async function type(
+	input: HTMLInputElement | HTMLTextAreaElement,
+	value: string,
+) {
 	await act(async () => {
 		// React listens for a change it did not make itself.
 		Object.getOwnPropertyDescriptor(
-			page.HTMLInputElement.prototype,
+			Object.getPrototypeOf(input),
 			"value",
 		)?.set?.call(input, value);
 		input.dispatchEvent(
@@ -411,7 +414,7 @@ test("a used API key changes its counter and does not run the loader", async () 
 	const { container } = await mount(() => (
 		<KeysPanel dashboard={dashboardData()} showArchived={false} />
 	));
-	expect(container.textContent).toContain("4 requests");
+	expect(container.textContent).toContain("4 requests in 24 h");
 
 	await send({
 		reason: "api-key-used",
@@ -421,8 +424,19 @@ test("a used API key changes its counter and does not run the loader", async () 
 	// The loader ran one second after the event.
 	await act(() => Bun.sleep(1_100));
 
-	expect(container.textContent).toContain("5 requests");
+	expect(container.textContent).toContain("5 requests in 24 h");
 	expect(loaderRuns).not.toHaveBeenCalled();
+});
+
+test("the count of a key without a limit has no time window", async () => {
+	const { container } = await mount(() => (
+		<KeysPanel
+			dashboard={dashboardData({ rateLimitEnabled: false })}
+			showArchived={false}
+		/>
+	));
+	expect(container.textContent).toContain("4 requests");
+	expect(container.textContent).not.toContain("24 h");
 });
 
 test("newer loader data wins over an older counter event", async () => {
@@ -443,7 +457,7 @@ test("newer loader data wins over an older counter event", async () => {
 	});
 	await render();
 
-	expect(container.textContent).toContain("9 requests");
+	expect(container.textContent).toContain("9 requests in 24 h");
 });
 
 test("an unsaved key name survives a loader run", async () => {
@@ -895,7 +909,7 @@ test("a result from before places shows its text and offers no outlines", async 
 			{
 				ocrResultId: "ocr-1",
 				text: "USAID\nSAFETY FIRST",
-				createdAt: CREATED_AT,
+				ocrCreatedAt: CREATED_AT,
 			} as unknown as OCRResultItem,
 		],
 	});
@@ -1739,7 +1753,12 @@ async function mountEditor() {
 			edges: draft?.edges,
 		};
 	};
-	return { node, nameField, save };
+	const config = async (nodeKey: string) => {
+		await save();
+		return saved.at(-1)?.nodes.find((saved) => saved.nodeKey === nodeKey)
+			?.config;
+	};
+	return { node, nameField, save, config };
 }
 
 test("a node whose name was cleared first takes its edges to the new name", async () => {
@@ -1811,4 +1830,56 @@ test("a clicked node has the focus, so that the keys work on it", async () => {
 	// This click gives no focus by itself, as in Safari.
 	await click(node("store"));
 	expect(document.activeElement).toBe(node("store"));
+});
+
+test("settings as JSON keep what is typed until the person leaves the field", async () => {
+	const { node, nameField, config } = await mountEditor();
+	await click(node("store"));
+	const field = () =>
+		document.querySelector("#canvas-node-config-json") as HTMLTextAreaElement;
+	const leave = () =>
+		act(async () => {
+			field().dispatchEvent(
+				new page.FocusEvent("focusout", {
+					bubbles: true,
+				}) as unknown as Event,
+			);
+		});
+
+	for (const text of [
+		'{"threshold": 0}',
+		'{"threshold": 0.}',
+		'{"threshold": 0.0}',
+		'{"threshold": 0.05}',
+	]) {
+		await type(field(), text);
+		expect(field().value).toBe(text);
+	}
+	expect(document.body.textContent).not.toContain("Config JSON is invalid.");
+	expect(await config("store")).toMatchObject({ threshold: 0.05 });
+
+	// After that the field shows what the node has, with its defaults.
+	await leave();
+	expect(JSON.parse(field().value)).toEqual({
+		threshold: 0.05,
+		input_mapping: {},
+		output_mapping: {},
+	});
+
+	// Text that is not JSON stays, with the reason, until the node changes.
+	await type(field(), '{"threshold": ');
+	await leave();
+	expect(field().value).toBe('{"threshold": ');
+	expect(document.body.textContent).toContain("Config JSON is invalid.");
+	await type(nameField(), "keep");
+	expect(JSON.parse(field().value)).toMatchObject({ threshold: 0.05 });
+	expect(document.body.textContent).not.toContain("Config JSON is invalid.");
+
+	// Another node shows its own settings.
+	await type(field(), '{"threshold": 0.0}');
+	await click(node("read"));
+	expect(JSON.parse(field().value)).toEqual({
+		input_mapping: {},
+		output_mapping: {},
+	});
 });

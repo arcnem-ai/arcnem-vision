@@ -58,6 +58,15 @@ describe("chunkAssistantText", () => {
 		expect(chunks.length).toBeGreaterThan(1);
 		expect(chunks.join("")).toContain("assistant text is broken");
 	});
+
+	test("keeps the paragraphs, lists and indents of the answer", () => {
+		const answer =
+			"Two invoices are overdue.\n\n- Invoice 7, from the supplier in Osaka\n  - sent twice\n- Invoice 9\n\nBoth were due in December, so ask for them again this week.";
+		const chunks = chunkAssistantText(`\n${answer}\n`);
+
+		expect(chunks.length).toBeGreaterThan(1);
+		expect(chunks.join("")).toBe(answer);
+	});
 });
 
 describe("dedupeCitations", () => {

@@ -22,12 +22,13 @@ import {
 	KeyDialog,
 	NewKeyDialog,
 	NewProjectDialog,
+	requestWindow,
 } from "./key-dialogs";
 
 type Project = DashboardData["projects"][number];
 
 const columnsClassName =
-	"lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_5rem_6rem_1rem]";
+	"lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_6.5rem_6rem_1rem]";
 
 function KeyRow({ apiKey, onOpen }: { apiKey: APIKey; onOpen: () => void }) {
 	// The server does not know the time of the reader.
@@ -58,13 +59,13 @@ function KeyRow({ apiKey, onOpen }: { apiKey: APIKey; onOpen: () => void }) {
 					<span className="block truncate text-sm text-muted-foreground">
 						{apiKey.kind === "service" ? "Service key" : "Workflow key"} ·{" "}
 						{apiKey.start ?? apiKey.prefix ?? apiKey.id.slice(0, 8)}
-						<span className="tabular-nums lg:hidden">
-							{" "}
-							· {plural(apiKey.requestCount, "request")}
-						</span>
 					</span>
 					<span className="block truncate text-sm text-muted-foreground lg:hidden">
 						{runs}
+					</span>
+					<span className="block truncate text-sm text-muted-foreground tabular-nums lg:hidden">
+						{plural(apiKey.requestCount, "request")}
+						{requestWindow(apiKey)}
 					</span>
 				</span>
 				<span className="hidden truncate text-sm text-secondary-foreground lg:block">
@@ -75,6 +76,7 @@ function KeyRow({ apiKey, onOpen }: { apiKey: APIKey; onOpen: () => void }) {
 				</Status>
 				<span className="hidden text-sm text-muted-foreground tabular-nums lg:block">
 					{apiKey.requestCount.toLocaleString("en-GB")}
+					{requestWindow(apiKey)}
 				</span>
 				<span className="hidden text-sm text-muted-foreground tabular-nums lg:block">
 					{lastUsed}

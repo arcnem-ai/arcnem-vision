@@ -1,11 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import { ensureCatalog } from "@arcnem-vision/db/catalog";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { insertWorkflowTemplate } from "@arcnem-vision/db/workflow-graph";
 import type { WorkflowNodeConfig } from "@arcnem-vision/shared";
-import { eq, TransactionRollbackError } from "drizzle-orm";
+import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Hono } from "hono";
 import type { HonoServerContext } from "@/types/serverContext";
@@ -16,6 +16,28 @@ import { dashboardWorkflowRecordsRouter } from "./workflows";
 // Every test runs in a transaction that is rolled back.
 const databaseURL = process.env.TEST_DATABASE_URL;
 const describePostgres = databaseURL ? describe : describe.skip;
+
+function postAs(db: PGDB, user: { id: string }, organizationId: string) {
+	const app = new Hono<HonoServerContext>();
+	app.use("*", async (c, next) => {
+		c.set("user", user as never);
+		c.set("session", {
+			id: "session",
+			userId: user.id,
+			activeOrganizationId: organizationId,
+		} as never);
+		c.set("dbClient", db);
+		await next();
+	});
+	app.route("/api", dashboardWorkflowRecordsRouter);
+	app.route("/api", dashboardWorkflowTemplatesRouter);
+	return async (path: string, body: object) =>
+		app.request(`/api/dashboard${path}`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		});
+}
 
 async function withOrganization(
 	fn: (context: {
@@ -50,31 +72,13 @@ async function withOrganization(
 				organizationId: organization.id,
 				role: "owner",
 			});
-			const app = new Hono<HonoServerContext>();
-			app.use("*", async (c, next) => {
-				c.set("user", user as never);
-				c.set("session", {
-					id: "session",
-					userId: user.id,
-					activeOrganizationId: organization.id,
-				} as never);
-				c.set("dbClient", db);
-				await next();
-			});
-			app.route("/api", dashboardWorkflowRecordsRouter);
-			app.route("/api", dashboardWorkflowTemplatesRouter);
 			await fn({
 				db,
 				organizationId: organization.id,
 				modelId: catalog.models.gpt41Mini,
 				decisionModelId: catalog.models.gpt6LunaDecisions,
 				toolId: catalog.tools.createDocOCR,
-				post: async (path, body) =>
-					app.request(`/api/dashboard${path}`, {
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: JSON.stringify(body),
-					}),
+				post: postAs(db, user, organization.id),
 			});
 			tx.rollback();
 		});
@@ -234,5 +238,90 @@ describePostgres("template routes check what the agents check", () => {
 			});
 			expect(copied.status).toBe(200);
 		});
+	});
+
+	// Two transactions must see each other, so these rows are stored and then
+	// deleted.
+	test("the second of two saves at the same moment gets a 409", async () => {
+		const db = drizzle({
+			connection: { connectionString: databaseURL },
+			casing: "snake_case",
+			schema,
+		}) as PGDB;
+		const [user] = await db
+			.insert(schema.users)
+			.values({ name: "Member", email: `${randomUUID()}@example.test` })
+			.returning();
+		const [organization] = await db
+			.insert(schema.organizations)
+			.values({ name: "Test", slug: randomUUID() })
+			.returning();
+		const [model] = await db
+			.insert(schema.models)
+			.values({ provider: "OPENAI", name: randomUUID(), type: "chat" })
+			.returning();
+		const logged = spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await db.insert(schema.members).values({
+				userId: user.id,
+				organizationId: organization.id,
+				role: "owner",
+			});
+			const template = await insertWorkflowTemplate(db as never, {
+				organizationId: organization.id,
+				visibility: "organization",
+				snapshot: { ...graph(model.id), stateSchema: null },
+			});
+			const post = postAs(db, user, organization.id);
+			const save = async (name: string) =>
+				post("/workflow-templates/update", {
+					...graph(model.id),
+					name,
+					templateId: template.id,
+					visibility: "organization",
+				});
+
+			let second: Promise<Response> | undefined;
+			await db.transaction(async (first) => {
+				await first.insert(schema.agentGraphTemplateVersions).values({
+					agentGraphTemplateId: template.id,
+					version: 2,
+					snapshot: { ...graph(model.id), stateSchema: null },
+				});
+				const { rows } = await first.execute<{ pid: number }>(
+					sql`select pg_backend_pid() as pid`,
+				);
+				second = save("Second");
+				for (let tries = 0; ; tries += 1) {
+					const waiting = await db.execute(
+						sql`select 1 from pg_stat_activity where ${rows[0]?.pid}::int = any(pg_blocking_pids(pid))`,
+					);
+					if (waiting.rows.length > 0) break;
+					if (tries === 200) throw new Error("the second save never waited");
+					await Bun.sleep(10);
+				}
+			});
+
+			const response = await second;
+			expect([response?.status, await response?.text()]).toEqual([
+				409,
+				JSON.stringify({
+					message:
+						"Template changed while it was saved. Reload the template, then reapply your edits.",
+				}),
+			]);
+			expect((await save("Third")).status).toBe(200);
+		} finally {
+			logged.mockRestore();
+			await db
+				.delete(schema.agentGraphTemplates)
+				.where(eq(schema.agentGraphTemplates.organizationId, organization.id));
+			await db
+				.delete(schema.organizations)
+				.where(eq(schema.organizations.id, organization.id));
+			await db.delete(schema.users).where(eq(schema.users.id, user.id));
+			await db.delete(schema.models).where(eq(schema.models.id, model.id));
+			await db.$client.end();
+		}
 	});
 });

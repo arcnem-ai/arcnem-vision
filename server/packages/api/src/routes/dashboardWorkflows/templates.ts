@@ -13,6 +13,7 @@ import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
 import { readValidatedBody } from "@/lib/request-validation";
 import { ServiceError } from "@/lib/service-error";
+import { isUniqueViolation } from "@/lib/unique-violation";
 import { validateTemplateSnapshot } from "@/lib/workflow-operations";
 import type { HonoServerContext } from "@/types/serverContext";
 import { handleDashboardWorkflowError } from "./errors";
@@ -298,7 +299,21 @@ dashboardWorkflowTemplatesRouter.post(
 					version: nextVersion,
 					snapshot,
 				})
-				.returning({ id: schema.agentGraphTemplateVersions.id });
+				.returning({ id: schema.agentGraphTemplateVersions.id })
+				.catch((error: unknown) => {
+					// Another save took this version number first.
+					if (
+						isUniqueViolation(
+							error,
+							"agent_graph_template_versions_template_version_uidx",
+						)
+					)
+						throw new ServiceError(
+							409,
+							"Template changed while it was saved. Reload the template, then reapply your edits.",
+						);
+					throw error;
+				});
 			if (!createdVersion) {
 				throw new Error("Failed to create template version.");
 			}
