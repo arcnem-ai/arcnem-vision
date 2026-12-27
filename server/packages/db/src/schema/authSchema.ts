@@ -143,6 +143,7 @@ export const apikeys = pgTable(
 			.notNull(),
 		rateLimitMax: integer("rate_limit_max").default(10).notNull(),
 		requestCount: integer("request_count").default(0).notNull(),
+		rateLimitWindowStartedAt: timestamp("rate_limit_window_started_at"),
 		remaining: integer("remaining"),
 		lastRequest: timestamp("last_request"),
 		expiresAt: timestamp("expires_at"),

@@ -43,12 +43,12 @@ type StoredAPIKeyRow = {
 	rateLimitTimeWindow: number;
 	rateLimitMax: number;
 	requestCount: number;
-	lastRequest: Date | string | null;
+	rateLimitWindowStartedAt: Date | string | null;
 };
 
 export type APIKeyRateLimitOutcome = {
 	allowed: boolean;
-	lastRequest: Date;
+	rateLimitWindowStartedAt: Date | null;
 	requestCount: number;
 	retryAfterMs: number | null;
 };
@@ -126,7 +126,8 @@ function toDate(value: Date | string | null): Date | null {
 		return value;
 	}
 
-	const parsed = new Date(value);
+	// Raw queries return timestamp columns as UTC text without a zone.
+	const parsed = new Date(value.endsWith("Z") ? value : `${value}Z`);
 	return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
@@ -137,34 +138,27 @@ export function evaluateAPIKeyRateLimit(
 		| "rateLimitTimeWindow"
 		| "rateLimitMax"
 		| "requestCount"
-		| "lastRequest"
+		| "rateLimitWindowStartedAt"
 	>,
 	now = new Date(),
 ): APIKeyRateLimitOutcome {
+	const windowStartedAt = toDate(input.rateLimitWindowStartedAt);
 	if (!input.rateLimitEnabled) {
 		return {
 			allowed: true,
-			lastRequest: now,
+			rateLimitWindowStartedAt: windowStartedAt,
 			requestCount: input.requestCount,
 			retryAfterMs: null,
 		};
 	}
 
-	const previousRequestAt = toDate(input.lastRequest);
-	if (!previousRequestAt) {
+	const elapsedMs = windowStartedAt
+		? now.getTime() - windowStartedAt.getTime()
+		: null;
+	if (elapsedMs === null || elapsedMs >= input.rateLimitTimeWindow) {
 		return {
 			allowed: true,
-			lastRequest: now,
-			requestCount: 1,
-			retryAfterMs: null,
-		};
-	}
-
-	const elapsedMs = now.getTime() - previousRequestAt.getTime();
-	if (elapsedMs > input.rateLimitTimeWindow) {
-		return {
-			allowed: true,
-			lastRequest: now,
+			rateLimitWindowStartedAt: now,
 			requestCount: 1,
 			retryAfterMs: null,
 		};
@@ -173,15 +167,15 @@ export function evaluateAPIKeyRateLimit(
 	if (input.requestCount >= input.rateLimitMax) {
 		return {
 			allowed: false,
-			lastRequest: previousRequestAt,
+			rateLimitWindowStartedAt: windowStartedAt,
 			requestCount: input.requestCount,
-			retryAfterMs: Math.max(0, input.rateLimitTimeWindow - elapsedMs),
+			retryAfterMs: input.rateLimitTimeWindow - elapsedMs,
 		};
 	}
 
 	return {
 		allowed: true,
-		lastRequest: now,
+		rateLimitWindowStartedAt: windowStartedAt,
 		requestCount: input.requestCount + 1,
 		retryAfterMs: null,
 	};
@@ -211,7 +205,7 @@ export async function verifyAndConsumeAPIKey(
 				${apikeys.rateLimitTimeWindow} AS "rateLimitTimeWindow",
 				${apikeys.rateLimitMax} AS "rateLimitMax",
 				${apikeys.requestCount} AS "requestCount",
-				${apikeys.lastRequest} AS "lastRequest"
+				${apikeys.rateLimitWindowStartedAt} AS "rateLimitWindowStartedAt"
 			FROM ${apikeys}
 			WHERE ${apikeys.key} = ${hashedKey}
 			LIMIT 1
@@ -252,7 +246,8 @@ export async function verifyAndConsumeAPIKey(
 		await tx
 			.update(apikeys)
 			.set({
-				lastRequest: rateLimit.lastRequest,
+				lastRequest: now,
+				rateLimitWindowStartedAt: rateLimit.rateLimitWindowStartedAt,
 				requestCount: rateLimit.requestCount,
 				updatedAt: now,
 			})
@@ -289,7 +284,7 @@ export async function verifyAndConsumeAPIKeyForDebugMode(
 				${apikeys.rateLimitTimeWindow} AS "rateLimitTimeWindow",
 				${apikeys.rateLimitMax} AS "rateLimitMax",
 				${apikeys.requestCount} AS "requestCount",
-				${apikeys.lastRequest} AS "lastRequest"
+				${apikeys.rateLimitWindowStartedAt} AS "rateLimitWindowStartedAt"
 			FROM ${apikeys}
 			WHERE ${apikeys.key} = ${hashedKey}
 			LIMIT 1
