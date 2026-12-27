@@ -1,8 +1,12 @@
-import { type ChatModelProvider, chatModelProviderLabel } from "./chat-model";
+import {
+	ChatModelError,
+	type ChatModelProvider,
+	chatModelProviderLabel,
+} from "./chat-model";
 import { GOOGLE_BLOCKED_STATUS } from "./google";
 
 // The model refused the request, as opposed to failing to answer it.
-export class ModelRefusalError extends Error {
+export class ModelRefusalError extends ChatModelError {
 	constructor(provider: ChatModelProvider) {
 		super(`${chatModelProviderLabel(provider)} declined this request.`);
 		this.name = "ModelRefusalError";
@@ -60,7 +64,7 @@ export function assertModelResponseComplete(
 	const outcome = OUTCOMES[provider](message?.response_metadata);
 	if (outcome === "refused") throw new ModelRefusalError(provider);
 	if (outcome === "incomplete") {
-		throw new Error(
+		throw new ChatModelError(
 			`${chatModelProviderLabel(provider)} did not complete the response. Please retry.`,
 		);
 	}

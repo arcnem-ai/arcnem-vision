@@ -5,6 +5,7 @@ import { toAgentMessages } from "@/lib/document-chat/helpers";
 import { resolveRequestedChatScope } from "@/lib/document-chat/scope";
 import { createDocumentChatResponse } from "@/lib/document-chat/stream";
 import { readValidatedBody } from "@/lib/request-validation";
+import { ServiceError } from "@/lib/service-error";
 import type { HonoServerContext } from "@/types/serverContext";
 
 export const dashboardChatRouter = new Hono<HonoServerContext>({
@@ -40,12 +41,8 @@ dashboardChatRouter.post("/dashboard/documents/chat", async (c) => {
 			scope,
 		});
 	} catch (error) {
-		return c.json(
-			{
-				message:
-					error instanceof Error ? error.message : "Document chat failed",
-			},
-			400,
-		);
+		if (error instanceof ServiceError)
+			return c.json({ message: error.message }, error.status);
+		throw error;
 	}
 });

@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { idInput } from "./ids";
 
 export const chatScopeSchema = z.object({
 	kind: z.literal("organization"),
-	organizationId: z.string().min(1),
-	projectIds: z.array(z.string().min(1)).optional(),
-	apiKeyIds: z.array(z.string().min(1)).optional(),
-	documentIds: z.array(z.string().min(1)).optional(),
+	organizationId: idInput("organizationId"),
+	projectIds: z.array(idInput("projectIds")).optional(),
+	apiKeyIds: z.array(idInput("apiKeyIds")).optional(),
+	documentIds: z.array(idInput("documentIds")).optional(),
 });
 
 export type ChatScope = z.infer<typeof chatScopeSchema>;

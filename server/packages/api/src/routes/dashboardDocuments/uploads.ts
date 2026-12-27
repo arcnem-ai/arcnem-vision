@@ -15,6 +15,7 @@ import {
 	respondWithAcknowledgement,
 	toDocumentUploadErrorResponse,
 } from "@/lib/document-uploads";
+import { readId } from "@/lib/request-validation";
 import { requireSession } from "@/middleware/requireSession";
 import type { HonoServerContext } from "@/types/serverContext";
 
@@ -33,12 +34,14 @@ export function registerDashboardDocumentUploadRoutes(
 				if (typeof projectId !== "string" || projectId.trim().length === 0) {
 					return c.json({ message: "projectId is required" }, 400);
 				}
+				const requestedProject = readId(c, "projectId", projectId);
+				if (!requestedProject.ok) return requestedProject.response;
 
 				const { contentType } = parsePresignRequestBody(body);
 				const dbClient = c.get("dbClient");
 				const uploadTarget = await findDashboardProjectUploadTarget(
 					dbClient,
-					projectId.trim(),
+					requestedProject.id,
 				);
 
 				if (!uploadTarget) {

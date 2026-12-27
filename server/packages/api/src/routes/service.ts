@@ -29,6 +29,7 @@ import {
 	respondWithAcknowledgement,
 	toDocumentUploadErrorResponse,
 } from "@/lib/document-uploads";
+import { readId } from "@/lib/request-validation";
 import {
 	getServiceDocument,
 	getServiceExecution,
@@ -514,6 +515,10 @@ serviceRouter.get(
 					},
 				},
 			},
+			400: {
+				description: "Invalid executionId",
+				content: { "application/json": { schema: jsonErrorSchema } },
+			},
 			401: {
 				description: "Unauthorized",
 				content: { "application/json": { schema: jsonErrorSchema } },
@@ -534,9 +539,11 @@ serviceRouter.get(
 	async (c) => {
 		const apiKey = c.get("apiKey");
 		if (!apiKey) return c.json({ message: "Unauthorized" }, 401);
+		const requested = readId(c, "executionId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
 		try {
 			return c.json(
-				await getServiceExecution(c.get("dbClient"), apiKey, c.req.param("id")),
+				await getServiceExecution(c.get("dbClient"), apiKey, requested.id),
 			);
 		} catch (error) {
 			if (error instanceof ServiceError)
@@ -734,6 +741,10 @@ serviceRouter.get(
 					},
 				},
 			},
+			400: {
+				description: "Invalid documentId",
+				content: { "application/json": { schema: jsonErrorSchema } },
+			},
 			401: {
 				description: "Unauthorized",
 				content: { "application/json": { schema: jsonErrorSchema } },
@@ -754,13 +765,15 @@ serviceRouter.get(
 	async (c) => {
 		const apiKey = c.get("apiKey");
 		if (!apiKey) return c.json({ message: "Unauthorized" }, 401);
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
 		try {
 			return c.json(
 				await getServiceDocument(
 					c.get("dbClient"),
 					c.get("s3Client"),
 					apiKey,
-					c.req.param("id"),
+					requested.id,
 				),
 			);
 		} catch (error) {

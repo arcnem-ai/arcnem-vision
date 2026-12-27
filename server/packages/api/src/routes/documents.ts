@@ -1,7 +1,9 @@
 import { schema } from "@arcnem-vision/db";
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { Hono, type Context as HonoContext } from "hono";
 import { findSimilarKeyDocuments, toAPIDocumentItem } from "@/lib/document-api";
+import { latestDocumentDescription } from "@/lib/document-descriptions";
+import { readId } from "@/lib/request-validation";
 import {
 	requireAPIKey,
 	requireAPIKeyPermission,
@@ -9,7 +11,7 @@ import {
 } from "@/middleware/requireAPIKey";
 import type { HonoServerContext } from "@/types/serverContext";
 
-const { apikeys, documents, documentDescriptions } = schema;
+const { apikeys, documents } = schema;
 
 export const documentsRouter = new Hono<HonoServerContext>({
 	strict: false,
@@ -61,14 +63,17 @@ documentsRouter.get(
 		}
 
 		const limitParam = c.req.query("limit");
-		const cursor = c.req.query("cursor");
+		const cursorParam = c.req.query("cursor");
+		const cursor = cursorParam ? readId(c, "cursor", cursorParam) : null;
+		if (cursor && !cursor.ok) return cursor.response;
 		const limit = Math.min(Math.max(Number(limitParam) || 20, 1), 100);
 
 		const conditions = [eq(documents.apiKeyId, keyContext.apiKeyId)];
 		if (cursor) {
-			conditions.push(lt(documents.id, cursor));
+			conditions.push(lt(documents.id, cursor.id));
 		}
 
+		const latestDescription = latestDocumentDescription(dbClient);
 		const rows = await dbClient
 			.select({
 				id: documents.id,
@@ -76,15 +81,12 @@ documentsRouter.get(
 				contentType: documents.contentType,
 				sizeBytes: documents.sizeBytes,
 				createdAt: documents.createdAt,
-				description: documentDescriptions.text,
+				description: latestDescription.text,
 				visibility: documents.visibility,
 				apiKeyId: documents.apiKeyId,
 			})
 			.from(documents)
-			.leftJoin(
-				documentDescriptions,
-				eq(documents.id, documentDescriptions.documentId),
-			)
+			.leftJoinLateral(latestDescription, sql`true`)
 			.where(and(...conditions))
 			.orderBy(desc(documents.id))
 			.limit(limit + 1);
@@ -108,8 +110,11 @@ documentsRouter.get(
 		const keyContext = await findDocumentAPIKeyContext(c);
 		const s3Client = c.get("s3Client");
 		const dbClient = c.get("dbClient");
-		const documentId = c.req.param("id");
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+		const documentId = requested.id;
 
+		const latestDescription = latestDocumentDescription(dbClient);
 		const [row] = await dbClient
 			.select({
 				id: documents.id,
@@ -117,16 +122,13 @@ documentsRouter.get(
 				contentType: documents.contentType,
 				sizeBytes: documents.sizeBytes,
 				createdAt: documents.createdAt,
-				description: documentDescriptions.text,
+				description: latestDescription.text,
 				apiKeyId: documents.apiKeyId,
 				organizationId: documents.organizationId,
 				visibility: documents.visibility,
 			})
 			.from(documents)
-			.leftJoin(
-				documentDescriptions,
-				eq(documents.id, documentDescriptions.documentId),
-			)
+			.leftJoinLateral(latestDescription, sql`true`)
 			.where(eq(documents.id, documentId))
 			.limit(1);
 
@@ -151,7 +153,9 @@ documentsRouter.get(
 		const keyContext = await findDocumentAPIKeyContext(c);
 		const s3Client = c.get("s3Client");
 		const dbClient = c.get("dbClient");
-		const documentId = c.req.param("id");
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+		const documentId = requested.id;
 
 		const limitParam = c.req.query("limit");
 		const limit = Math.min(Math.max(Number(limitParam) || 5, 1), 20);

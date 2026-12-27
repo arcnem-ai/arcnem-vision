@@ -109,7 +109,7 @@ describe("document chat payloads", () => {
 			data: {
 				scope: {
 					kind: "organization",
-					organizationId: "org-1",
+					organizationId: "019f0000-0000-7000-8000-000000000001",
 				},
 			},
 		});

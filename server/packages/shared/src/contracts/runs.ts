@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idInput } from "./ids";
 import { jsonValueSchema } from "./json";
 
 export const runItemSchema = z.object({
@@ -42,7 +43,7 @@ export type RunStepsResponse = z.infer<typeof runStepsResponseSchema>;
 
 export const getRunsQuerySchema = z.object({
 	organizationId: z.string().optional(),
-	cursor: z.string().optional(),
+	cursor: idInput("cursor").optional(),
 	limit: z.number().int().min(1).max(100).optional(),
 });
 

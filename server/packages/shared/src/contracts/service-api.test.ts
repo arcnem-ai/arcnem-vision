@@ -22,7 +22,7 @@ describe("service API schemas", () => {
 
 	test("rejects contradictory api key filters", () => {
 		const parsed = serviceDocumentScopeSchema.safeParse({
-			apiKeyIds: ["key-1"],
+			apiKeyIds: ["019f0000-0000-7000-8000-000000000001"],
 			apiKeyBound: false,
 		});
 
@@ -36,7 +36,7 @@ describe("service API schemas", () => {
 
 	test("requires workflow execution requests to include document ids or scope", () => {
 		const parsed = serviceWorkflowExecutionRequestSchema.safeParse({
-			workflowId: "workflow-1",
+			workflowId: "019f0000-0000-7000-8000-000000000002",
 		});
 
 		expect(parsed.success).toBe(false);
@@ -49,9 +49,9 @@ describe("service API schemas", () => {
 
 	test("accepts scoped workflow execution requests with json initial state", () => {
 		const parsed = serviceWorkflowExecutionRequestSchema.safeParse({
-			workflowId: "workflow-1",
+			workflowId: "019f0000-0000-7000-8000-000000000002",
 			scope: {
-				apiKeyIds: ["key-1"],
+				apiKeyIds: ["019f0000-0000-7000-8000-000000000001"],
 				apiKeyBound: true,
 			},
 			initialState: {
@@ -68,7 +68,7 @@ describe("service API schemas", () => {
 
 	test("rejects contradictory document list filters", () => {
 		const parsed = serviceDocumentListQuerySchema.safeParse({
-			apiKeyIds: ["key-1"],
+			apiKeyIds: ["019f0000-0000-7000-8000-000000000001"],
 			apiKeyBound: false,
 		});
 
@@ -110,8 +110,8 @@ describe("service API schemas", () => {
 		).toBe(false);
 		expect(
 			serviceWorkflowExecutionRequestSchema.safeParse({
-				workflowId: "workflow-1",
-				documentIds: ["document-1"],
+				workflowId: "019f0000-0000-7000-8000-000000000002",
+				documentIds: ["019f0000-0000-7000-8000-000000000003"],
 				idempotencyKey: "x".repeat(201),
 			}).success,
 		).toBe(false);
@@ -146,7 +146,7 @@ describe("service API schemas", () => {
 		expect(
 			serviceDocumentSearchRequestSchema.safeParse({
 				query: "   ",
-				documentIds: ["doc-1"],
+				documentIds: ["019f0000-0000-7000-8000-000000000003"],
 			}).success,
 		).toBe(false);
 	});
@@ -155,12 +155,18 @@ describe("service API schemas", () => {
 		expect(
 			serviceDocumentSearchRequestSchema.parse({
 				query: "  green tea  ",
-				documentIds: ["doc-1", "doc-2"],
+				documentIds: [
+					"019f0000-0000-7000-8000-000000000003",
+					"019f0000-0000-7000-8000-000000000004",
+				],
 				limit: 8,
 			}),
 		).toEqual({
 			query: "green tea",
-			documentIds: ["doc-1", "doc-2"],
+			documentIds: [
+				"019f0000-0000-7000-8000-000000000003",
+				"019f0000-0000-7000-8000-000000000004",
+			],
 			limit: 8,
 		});
 	});

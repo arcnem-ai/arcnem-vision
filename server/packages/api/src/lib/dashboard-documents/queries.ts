@@ -1,6 +1,7 @@
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
-import { and, desc, eq, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { latestDocumentDescription } from "@/lib/document-descriptions";
 import { topLevelDocumentCondition } from "./access";
 import type {
 	DashboardDocumentPage,
@@ -9,13 +10,7 @@ import type {
 	DashboardProjectUploadTarget,
 } from "./types";
 
-const {
-	documents,
-	documentDescriptions,
-	organizations,
-	presignedUploads,
-	projects,
-} = schema;
+const { documents, organizations, presignedUploads, projects } = schema;
 
 export async function findDashboardProjectUploadTarget(
 	dbClient: PGDB,
@@ -82,6 +77,7 @@ export async function listDashboardDocumentPage(
 		conditions.push(lt(documents.id, filters.cursor));
 	}
 
+	const latestDescription = latestDocumentDescription(dbClient);
 	const rows = await dbClient
 		.select({
 			id: documents.id,
@@ -89,15 +85,12 @@ export async function listDashboardDocumentPage(
 			contentType: documents.contentType,
 			sizeBytes: documents.sizeBytes,
 			createdAt: documents.createdAt,
-			description: documentDescriptions.text,
+			description: latestDescription.text,
 			projectId: documents.projectId,
 			apiKeyId: documents.apiKeyId,
 		})
 		.from(documents)
-		.leftJoin(
-			documentDescriptions,
-			eq(documents.id, documentDescriptions.documentId),
-		)
+		.leftJoinLateral(latestDescription, sql`true`)
 		.where(and(...conditions))
 		.orderBy(desc(documents.id))
 		.limit(filters.limit + 1);

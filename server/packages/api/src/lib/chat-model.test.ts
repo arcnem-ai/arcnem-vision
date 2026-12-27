@@ -362,6 +362,32 @@ describe.each(["OPENAI", "ANTHROPIC", "GOOGLE", "OPENROUTER"] as const)(
 			);
 		});
 
+		test("document chat keeps an unexpected error's text for the log", async () => {
+			const { chatModel } = start(provider, "DOCUMENT_CHAT_MODEL", []);
+			const chat = buildDocumentChat(chatModel);
+			const invoke = spyOn(chat.agent, "invoke").mockRejectedValue(
+				new Error("connect ECONNREFUSED 10.0.0.7:3021"),
+			);
+			const logged = spyOn(console, "error").mockImplementation(() => {});
+			stops.push(
+				() => invoke.mockRestore(),
+				() => logged.mockRestore(),
+			);
+
+			const response = createDocumentChatResponse({
+				messages: [],
+				conversationId: "conversation",
+				organizationId: "org",
+				userId: "user",
+				scope: { kind: "organization", organizationId: "org" },
+				chat,
+			});
+			const text = await response.text();
+			expect(text).toContain("Document chat failed. Please try again.");
+			expect(text).not.toContain("ECONNREFUSED");
+			expect(JSON.stringify(logged.mock.calls)).toContain("ECONNREFUSED");
+		});
+
 		test("document chat continues after an answer that failed", async () => {
 			const { chatModel } = start(provider, "DOCUMENT_CHAT_MODEL", [
 				{ text: "Hello." },

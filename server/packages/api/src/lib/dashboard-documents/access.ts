@@ -2,6 +2,7 @@ import { schema } from "@arcnem-vision/db";
 import { and, eq, sql } from "drizzle-orm";
 import type { Context as HonoContext } from "hono";
 import { getDashboardSessionContext } from "@/lib/dashboard-auth";
+import { latestDocumentDescription } from "@/lib/document-descriptions";
 import type { HonoServerContext } from "@/types/serverContext";
 import { toDocumentItem } from "./presenters";
 import type {
@@ -11,7 +12,7 @@ import type {
 	DashboardOrganizationResolution,
 } from "./types";
 
-const { documents, documentDescriptions } = schema;
+const { documents } = schema;
 
 export const topLevelDocumentCondition = sql`NOT EXISTS (
 	SELECT 1
@@ -92,6 +93,7 @@ export async function findDashboardDocumentById(
 	documentId: string,
 ): Promise<DashboardDocumentItem | null> {
 	const dbClient = c.get("dbClient");
+	const latestDescription = latestDocumentDescription(dbClient);
 	const [targetDocument] = await dbClient
 		.select({
 			id: documents.id,
@@ -99,16 +101,13 @@ export async function findDashboardDocumentById(
 			contentType: documents.contentType,
 			sizeBytes: documents.sizeBytes,
 			createdAt: documents.createdAt,
-			description: documentDescriptions.text,
+			description: latestDescription.text,
 			projectId: documents.projectId,
 			apiKeyId: documents.apiKeyId,
 			organizationId: documents.organizationId,
 		})
 		.from(documents)
-		.leftJoin(
-			documentDescriptions,
-			eq(documents.id, documentDescriptions.documentId),
-		)
+		.leftJoinLateral(latestDescription, sql`true`)
 		.where(and(eq(documents.id, documentId), topLevelDocumentCondition))
 		.limit(1);
 

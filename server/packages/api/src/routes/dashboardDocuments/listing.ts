@@ -5,6 +5,7 @@ import {
 	searchDashboardDocumentsByMeaning,
 	toDocumentItem,
 } from "@/lib/dashboard-documents";
+import { readId } from "@/lib/request-validation";
 import { requireSession } from "@/middleware/requireSession";
 import type { HonoServerContext } from "@/types/serverContext";
 
@@ -23,12 +24,21 @@ export function registerDashboardDocumentListingRoutes(
 		const { organizationId } = organizationResolution;
 
 		const limitParam = c.req.query("limit");
-		const cursor = c.req.query("cursor");
+		const cursor = c.req.query("cursor")?.trim() ?? "";
 		const query = c.req.query("query")?.trim() ?? "";
 		const projectId = c.req.query("projectId")?.trim() ?? "";
 		const apiKeyId = c.req.query("apiKeyId")?.trim() ?? "";
 		const dashboardUploadsOnly = c.req.query("dashboardUploadsOnly") === "true";
 		const limit = Math.min(Math.max(Number(limitParam) || 20, 1), 100);
+
+		for (const [name, value] of Object.entries({
+			cursor,
+			projectId,
+			apiKeyId,
+		})) {
+			const checked = value ? readId(c, name, value) : null;
+			if (checked && !checked.ok) return checked.response;
+		}
 
 		if (apiKeyId && dashboardUploadsOnly) {
 			return c.json(

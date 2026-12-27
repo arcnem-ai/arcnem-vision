@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { workflowSchemaObjectSchema } from "./dashboard-shapes";
 import { searchDocumentsInScopeOutputSchema } from "./document-chat";
+import { idInput } from "./ids";
 import { jsonValueSchema } from "./json";
 
 export const serviceDocumentScopeSchema = z
 	.object({
-		apiKeyIds: z.array(z.string().min(1)).optional(),
-		documentIds: z.array(z.string().min(1)).optional(),
+		apiKeyIds: z.array(idInput("apiKeyIds")).optional(),
+		documentIds: z.array(idInput("documentIds")).optional(),
 		apiKeyBound: z.boolean().optional(),
 	})
 	.refine(
@@ -34,9 +35,9 @@ export type ServiceDocumentScope = z.infer<typeof serviceDocumentScopeSchema>;
 export const serviceDocumentListQuerySchema = z
 	.object({
 		limit: z.number().int().positive().max(100).optional(),
-		cursor: z.string().min(1).optional(),
-		documentIds: z.array(z.string().min(1)).optional(),
-		apiKeyIds: z.array(z.string().min(1)).optional(),
+		cursor: idInput("cursor").optional(),
+		documentIds: z.array(idInput("documentIds")).optional(),
+		apiKeyIds: z.array(idInput("apiKeyIds")).optional(),
 		apiKeyBound: z.boolean().optional(),
 	})
 	.refine(
@@ -104,8 +105,8 @@ export type ServiceUploadAcknowledgeResponse = z.infer<
 
 export const serviceWorkflowExecutionRequestSchema = z
 	.object({
-		workflowId: z.string().min(1),
-		documentIds: z.array(z.string().min(1)).optional(),
+		workflowId: idInput("workflowId"),
+		documentIds: z.array(idInput("documentIds")).optional(),
 		scope: serviceDocumentScopeSchema.optional(),
 		initialState: z.record(z.string(), jsonValueSchema).optional(),
 		idempotencyKey: serviceIdempotencyKeySchema.optional(),
@@ -151,7 +152,7 @@ export type ServiceWorkflowExecutionItem = z.infer<
 >;
 
 export const serviceDocumentVisibilityUpdateSchema = z.object({
-	documentIds: z.array(z.string().min(1)).min(1),
+	documentIds: z.array(idInput("documentIds")).min(1),
 	visibility: z.enum(["private", "org", "public"]),
 });
 
@@ -161,7 +162,7 @@ export type ServiceDocumentVisibilityUpdate = z.infer<
 
 export const serviceDocumentSearchRequestSchema = z.object({
 	query: z.string().trim().min(1),
-	documentIds: z.array(z.string().min(1)).min(1).max(500),
+	documentIds: z.array(idInput("documentIds")).min(1).max(500),
 	limit: z.number().int().positive().max(8).optional(),
 });
 

@@ -1,9 +1,9 @@
 import { agentGraphRuns, agentGraphs } from "@arcnem-vision/db/schema";
 import { getRunsQuerySchema } from "@arcnem-vision/shared";
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
-import { readValidatedInput } from "@/lib/request-validation";
+import { readId, readValidatedInput } from "@/lib/request-validation";
 import type { HonoServerContext } from "@/types/serverContext";
 
 const PAGE_SIZE = 20;
@@ -30,12 +30,19 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 
 	const db = c.get("dbClient");
 	const limit = parsed.data.limit ?? PAGE_SIZE;
-	const conditions = [
-		eq(agentGraphs.organizationId, access.context.organizationId),
-	];
-	if (parsed.data.cursor) {
-		conditions.push(lt(agentGraphRuns.id, parsed.data.cursor));
-	}
+	const inOrganization = eq(
+		agentGraphs.organizationId,
+		access.context.organizationId,
+	);
+	// The page starts after the cursor's run in the order of the list. Ids alone
+	// do not follow the start times.
+	const cursorRun = parsed.data.cursor
+		? db
+				.select({ startedAt: agentGraphRuns.startedAt, id: agentGraphRuns.id })
+				.from(agentGraphRuns)
+				.innerJoin(agentGraphs, eq(agentGraphRuns.agentGraphId, agentGraphs.id))
+				.where(and(inOrganization, eq(agentGraphRuns.id, parsed.data.cursor)))
+		: undefined;
 
 	const rows = await db
 		.select({
@@ -49,8 +56,15 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 		})
 		.from(agentGraphRuns)
 		.innerJoin(agentGraphs, eq(agentGraphRuns.agentGraphId, agentGraphs.id))
-		.where(and(...conditions))
-		.orderBy(desc(agentGraphRuns.startedAt))
+		.where(
+			and(
+				inOrganization,
+				cursorRun
+					? sql`(${agentGraphRuns.startedAt}, ${agentGraphRuns.id}) < ${cursorRun}`
+					: undefined,
+			),
+		)
+		.orderBy(desc(agentGraphRuns.startedAt), desc(agentGraphRuns.id))
 		.limit(limit + 1);
 
 	const hasMore = rows.length > limit;
@@ -78,6 +92,9 @@ dashboardRunsRouter.get("/dashboard/runs/:id", async (c) => {
 		return access.response;
 	}
 
+	const requested = readId(c, "runId", c.req.param("id"));
+	if (!requested.ok) return requested.response;
+
 	const db = c.get("dbClient");
 	const [row] = await db
 		.select({
@@ -93,7 +110,7 @@ dashboardRunsRouter.get("/dashboard/runs/:id", async (c) => {
 		.innerJoin(agentGraphs, eq(agentGraphRuns.agentGraphId, agentGraphs.id))
 		.where(
 			and(
-				eq(agentGraphRuns.id, c.req.param("id")),
+				eq(agentGraphRuns.id, requested.id),
 				eq(agentGraphs.organizationId, access.context.organizationId),
 			),
 		)
@@ -120,6 +137,9 @@ dashboardRunsRouter.get("/dashboard/runs/:id/steps", async (c) => {
 		return access.response;
 	}
 
+	const requested = readId(c, "runId", c.req.param("id"));
+	if (!requested.ok) return requested.response;
+
 	const db = c.get("dbClient");
 	const [run] = await db
 		.select({
@@ -131,7 +151,7 @@ dashboardRunsRouter.get("/dashboard/runs/:id/steps", async (c) => {
 		.innerJoin(agentGraphs, eq(agentGraphRuns.agentGraphId, agentGraphs.id))
 		.where(
 			and(
-				eq(agentGraphRuns.id, c.req.param("id")),
+				eq(agentGraphRuns.id, requested.id),
 				eq(agentGraphs.organizationId, access.context.organizationId),
 			),
 		)
@@ -147,7 +167,7 @@ dashboardRunsRouter.get("/dashboard/runs/:id/steps", async (c) => {
 	}
 
 	const steps = await db.query.agentGraphRunSteps.findMany({
-		where: (row, { eq }) => eq(row.runId, c.req.param("id")),
+		where: (row, { eq }) => eq(row.runId, requested.id),
 		orderBy: (row, { asc }) => [asc(row.stepOrder)],
 	});
 
