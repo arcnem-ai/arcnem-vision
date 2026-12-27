@@ -39,15 +39,18 @@ local_resource('model_deps',
 
 # Database
 
+# Writes a migration file, so it runs only when you ask for it.
 local_resource('db_generate',
   cmd='cd server/packages/db && bun run db:generate',
   resource_deps=['server_deps'],
-  labels=['database']
+  labels=['database'],
+  trigger_mode=TRIGGER_MODE_MANUAL,
+  auto_init=False
 )
 
 local_resource('db_migrate',
   cmd='cd server/packages/db && bun run db:migrate',
-  resource_deps=['postgres', 'db_generate'],
+  resource_deps=['postgres', 'server_deps'],
   labels=['database']
 )
 

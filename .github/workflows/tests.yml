@@ -100,7 +100,7 @@ jobs:
         run: bun run --filter arcnem-vision-docs build
 
   go-tests:
-    name: Go Tests (${{ matrix.module }})
+    name: Go Checks
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -114,14 +114,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    strategy:
-      fail-fast: false
-      matrix:
-        module:
-          - models/agents
-          - models/db
-          - models/mcp
-          - models/shared
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -130,60 +122,32 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: models/go.work
+          # One job, so the cache holds what all four modules build. A cache is
+          # only saved under a new key; go.work keeps this one apart from the
+          # keys that a single module's build was saved under.
           cache-dependency-path: |
+            models/go.work
             models/agents/go.sum
             models/db/go.sum
             models/mcp/go.sum
             models/shared/go.sum
 
-      - name: Check formatting
-        working-directory: ${{ matrix.module }}
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-
-      - name: Check go.mod is tidy
-        working-directory: ${{ matrix.module }}
-        run: go mod tidy -diff
-
-      - name: Vet
-        working-directory: ${{ matrix.module }}
-        run: go vet ./...
-
-      - name: Run Go tests
-        working-directory: ${{ matrix.module }}
-        run: go test ./...
-
-  images:
-    name: Image (${{ matrix.image.name }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - name: api
-            dockerfile: server/packages/api/Dockerfile
-            context: server
-          - name: dashboard
-            dockerfile: server/packages/dashboard/Dockerfile
-            context: server
-            build-args: API_URL=http://localhost:3000
-          - name: db
-            dockerfile: server/packages/db/Dockerfile
-            context: server
-          - name: agents
-            dockerfile: models/agents/Dockerfile
-            context: models
-          - name: mcp
-            dockerfile: models/mcp/Dockerfile
-            context: models
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Build image
-        env:
-          BUILD_ARGS: ${{ matrix.image.build-args }}
-        run: >-
-          docker build
-          ${BUILD_ARGS:+--build-arg "$BUILD_ARGS"}
-          -f ${{ matrix.image.dockerfile }}
-          ${{ matrix.image.context }}
+      # One job, because each job is billed in whole minutes. Every module is
+      # checked even when an earlier one fails. -count=1: some tests read the
+      # migrations outside their module, which the test cache does not notice.
+      - name: Check formatting, go.mod, vet and tests
+        working-directory: models
+        run: |
+          check() {
+            cd "$1" || return
+            unformatted="$(gofmt -l .)" || return
+            test -z "$unformatted" || { echo "$unformatted"; return 1; }
+            go mod tidy -diff && go vet ./... && go test -count=1 ./...
+          }
+          failed=""
+          for module in agents db mcp shared; do
+            echo "::group::models/$module"
+            (check "$module") || failed="$failed models/$module"
+            echo "::endgroup::"
+          done
+          test -z "$failed" || { echo "::error::Go checks failed in:$failed"; exit 1; }

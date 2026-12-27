@@ -11,13 +11,17 @@ COPY packages/shared/package.json ./packages/shared/
 COPY packages/db/package.json ./packages/db/
 COPY packages/api/package.json ./packages/api/
 
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile --production
 
 FROM deps AS builder
 
 COPY packages/shared ./packages/shared
 COPY packages/db ./packages/db
 COPY packages/api ./packages/api
+
+# The seed and the schema snapshots are for development. Migrating needs only the
+# SQL files and their journal.
+RUN rm -r packages/db/seed.ts packages/db/seed-images packages/db/src/migrations/meta/*_snapshot.json
 
 WORKDIR /app/packages/api
 
@@ -37,14 +41,9 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
-COPY --from=deps --chown=app:app /app/node_modules ./node_modules
-COPY --from=deps --chown=app:app /app/packages/db/node_modules ./packages/db/node_modules
-COPY --from=deps --chown=app:app /app/packages/shared/node_modules ./packages/shared/node_modules
-COPY --from=deps --chown=app:app /app/packages/api/node_modules ./packages/api/node_modules
+COPY --from=builder --chown=app:app /app/node_modules ./node_modules
 COPY --chown=app:app package.json bun.lock ./
-COPY --chown=app:app packages/shared ./packages/shared
-COPY --chown=app:app packages/db ./packages/db
-COPY --chown=app:app packages/api ./packages/api
+COPY --from=builder --chown=app:app /app/packages ./packages
 COPY --from=builder --chown=app:app /app/server ./server
 
 USER app

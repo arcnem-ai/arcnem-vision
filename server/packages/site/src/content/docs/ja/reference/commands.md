@@ -20,7 +20,7 @@ cd server/packages/db && bun run db:studio     # Drizzle Studio UI
 cd server/packages/db && bun run db:seed       # シードデータ
 ```
 
-Tiltは起動時に`db:generate`と`db:migrate`を自動実行。シードとイントロスペクトはTilt UIの手動トリガーとして利用可能。
+Tiltは起動時に`db:migrate`を自動実行。マイグレーション生成、シード、イントロスペクトはTilt UIの手動トリガーとして利用可能。
 
 ### 本番環境のブートストラップ
 

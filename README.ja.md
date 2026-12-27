@@ -246,11 +246,46 @@ arcnem-vision/
     └── shared/             S3やリアルタイム配信の共通処理
 ```
 
+## テスト
+
+日常の確認には、CI で安全に実行できるテストを使います。
+
+- `cd server && bun test`
+- `cd models/agents && go test ./...`
+
+サービス API の一連の流れをローカルで確認するには、次を実行します。
+
+```sh
+make live-service-test
+```
+
+このコマンドだけで完結します。インフラを起動し、データベースのマイグレーションとシードを行い、必要なサービスを起動してヘルスチェックしたあと、実際の画像をアップロードして確定し、選んだワークフローを実行して完了までポーリングし、ドキュメントを公開できることを確認します。
+
+シークレットとサービス設定には既存の `.env.docker` ファイルを使いますが、実行時にインフラの接続先を上書きするため、普段の開発環境ではなく、別のローカル Postgres、Redis、MinIO に対して実行されます。分離された API コンテナにはローカルの `S3_PUBLIC_BASE_URL` も明示的に設定するので、公開のステップではフォールバックではなく実際の公開 URL を検証します。
+
+テストが起動したスタックを停止し、分離されたボリュームを削除するには、`make live-service-stack-down` を実行します。
+
+## サービスAPI
+
+サービス API は、サービス連携などダッシュボード以外のクライアント向けの、プロジェクト単位のオーケストレーション用インターフェースです。
+
+- `GET /api/service/workflows` は、API キーの組織で使えるワークフローを一覧で返します。
+- `POST /api/service/uploads/presign` は、公開範囲を含むアップロードの意図を宣言します。
+- `POST /api/service/uploads/ack` は、オブジェクトを検証してドキュメントを作成します。
+- `POST /api/service/workflow-executions` は、指定したドキュメント ID またはスコープで選んだドキュメントに対してワークフローをキューに登録します。
+- `GET /api/service/workflow-executions/:id` は、実行の状態を返します。
+- `POST /api/service/webhook-endpoints` は、署名付きの `workflow.completed` / `workflow.failed` イベントを受け取るエンドポイントを登録します。これによりポーリングが不要になります。`/api/service/webhook-deliveries` 以下のルートで配信履歴の確認と再送ができます。[Webhook ガイド](server/packages/site/src/content/docs/ja/guides/workflow-webhooks.md)を参照してください。
+- `GET /api/service/documents` と `POST /api/service/documents/visibility` で、ドキュメントの確認と公開を行います。
+- `POST /api/service/documents/search` は、サービスキーのプロジェクト内で、明示した許可リストのドキュメントを検索します。
+- `GET /api/openapi.json` は、このインターフェースの OpenAPI 仕様を返します。
+
+アップロードの確定とワークフローの実行には、任意の `idempotencyKey` を指定できます。同じサービスキーで同じリクエストを繰り返すと、元のドキュメントまたは実行が返ります。同じキーを別の入力で再利用すると `409` になります。
+
 ## OAuth MCP
 
 外部エージェントを API ホストの `/api/mcp` に接続すると、プロジェクトの参照、グラフの編集、実験の実行、ドキュメントと実行結果の確認ができます。ブラウザーの OAuth 同意画面で参照・編集・実行の権限を許可します。クライアントには CIMD と PKCE を使う OAuth への対応が必要です。
 
-12 個のツール、接続設定、リビジョン確認、実験手順、接続の取り消しについては [OAuth MCP ガイド](server/packages/site/src/content/docs/ja/guides/oauth-mcp.md) を参照してください。
+18 個のツール（Webhook の管理を含む）、接続設定、リビジョン確認、実験手順、接続の取り消しについては [OAuth MCP ガイド](server/packages/site/src/content/docs/ja/guides/oauth-mcp.md) を参照してください。
 
 ## ドキュメント
 

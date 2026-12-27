@@ -1,0 +1,62 @@
+name: Images
+
+# Only changes that can break an image build on their own run this: Railway
+# builds the same images after each merge and keeps the old version if one fails.
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "**/Dockerfile"
+      - "**/.dockerignore"
+      - server/package.json
+      - server/bun.lock
+      - server/packages/*/package.json
+      - models/go.work*
+      - models/*/go.mod
+      - models/*/go.sum
+      - .github/workflows/images.yml
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Image (${{ matrix.image.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - name: api
+            dockerfile: server/packages/api/Dockerfile
+            context: server
+          - name: dashboard
+            dockerfile: server/packages/dashboard/Dockerfile
+            context: server
+            build-args: API_URL=http://localhost:3000
+          - name: db
+            dockerfile: server/packages/db/Dockerfile
+            context: server
+          - name: agents
+            dockerfile: models/agents/Dockerfile
+            context: models
+          - name: mcp
+            dockerfile: models/mcp/Dockerfile
+            context: models
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Build image
+        env:
+          BUILD_ARGS: ${{ matrix.image.build-args }}
+        run: >-
+          docker build
+          ${BUILD_ARGS:+--build-arg "$BUILD_ARGS"}
+          -f ${{ matrix.image.dockerfile }}
+          ${{ matrix.image.context }}

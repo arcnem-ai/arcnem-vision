@@ -13,8 +13,11 @@ Thanks for your interest in contributing! Here's how to get started.
 ## Development Setup
 
 ```bash
+bun install   # once, at the repository root: installs the pre-commit hook
 tilt up
 ```
+
+The hook runs Biome on the staged files under `server/` and stages what it fixes.
 
 See [README.md](README.md) for setup and architecture. If you use AI coding agents, also read [AGENTS.md](AGENTS.md).
 

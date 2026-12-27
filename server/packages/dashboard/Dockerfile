@@ -10,7 +10,6 @@ FROM base AS deps
 
 COPY package.json bun.lock ./
 COPY packages/shared/package.json ./packages/shared/
-COPY packages/db/package.json ./packages/db/
 COPY packages/dashboard/package.json ./packages/dashboard/
 
 RUN bun install --frozen-lockfile
@@ -18,12 +17,10 @@ RUN bun install --frozen-lockfile
 FROM base AS builder
 
 COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/packages/db/node_modules ./packages/db/node_modules
 COPY --from=deps /app/packages/shared/node_modules ./packages/shared/node_modules
 COPY --from=deps /app/packages/dashboard/node_modules ./packages/dashboard/node_modules
 COPY package.json bun.lock ./
 COPY packages/shared ./packages/shared
-COPY packages/db ./packages/db
 COPY packages/dashboard ./packages/dashboard
 
 WORKDIR /app/packages/dashboard

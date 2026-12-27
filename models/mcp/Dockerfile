@@ -20,7 +20,6 @@ WORKDIR /app
 
 COPY shared ./shared
 COPY db ./db
-COPY agents ./agents
 COPY mcp ./mcp
 
 WORKDIR /app/mcp

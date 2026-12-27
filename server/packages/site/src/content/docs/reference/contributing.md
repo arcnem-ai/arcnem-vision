@@ -33,7 +33,7 @@ cd models/db && go run ./cmd/introspect
 ## Documentation expectations
 
 - Update `/server/packages/site` pages for onboarding-impacting changes.
-- Update `/docs` deep dives when behavior/design details change.
+- Update `/docs/dashboard-look.md` when the rules for how the dashboard looks change.
 - Keep English and Japanese docs aligned when possible.
 
 ## GitHub templates

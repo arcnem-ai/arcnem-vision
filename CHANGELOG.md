@@ -74,6 +74,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Upright photos, small ones too.** A small photo that its EXIF data turns is re-encoded upright before a model sees it, so that boxes fit the picture.
 - **Pictures, runs, workflows and keys.** Each picture and each run shows its latest answer or a plain reason. A failed run can run again from its row. Workflows is a short library with one **New workflow** menu, and a key opens in its own dialog.
 - `GET /api/dashboard/documents` gives each document a `name` and its `latestResult`, and no longer has `distance`, which was always `null`. `GET /api/dashboard/runs` gives each run its `state`, `answer`, `question`, `reason`, `document` and `documentCount`.
+- **A smaller API image.** It has no development dependencies and no seed. To seed a database, run `bun run db:seed` from the source.
+- In Tilt, `db_generate` runs only when you start it. `db_migrate` still runs at startup.
 
 ### Removed
 
