@@ -32,9 +32,7 @@ export function WorkflowDraftGenerationDialog({
 	const submitDraftGeneration = () => {
 		const trimmedDescription = workflowDescription.trim();
 		if (trimmedDescription.length < MIN_WORKFLOW_DESCRIPTION_LENGTH) {
-			setErrorMessage(
-				"Describe the workflow in a little more detail so the graph can be generated reliably.",
-			);
+			setErrorMessage("Say a little more about what the workflow should do.");
 			return;
 		}
 
@@ -58,7 +56,6 @@ export function WorkflowDraftGenerationDialog({
 			onClose={onClose}
 			busy={isGenerating}
 			title="Generate a workflow with AI"
-			description="The draft opens in the editor. Nothing is saved until you save it."
 			className="max-w-2xl"
 		>
 			<DialogBody className="space-y-4">

@@ -96,7 +96,6 @@ function mapDashboardSearchMatchToRow(
 		sizeBytes: match.sizeBytes,
 		createdAt: match.createdAt,
 		description: match.snippet,
-		distance: null,
 		projectId: match.projectId,
 		apiKeyId: match.apiKeyId,
 	};

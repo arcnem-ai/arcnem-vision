@@ -9,6 +9,7 @@ import {
 	toDocumentItem,
 } from "@/lib/dashboard-documents";
 import { readId } from "@/lib/request-validation";
+import { withLatestResults } from "@/lib/run-results/list-results";
 import { requireSession } from "@/middleware/requireSession";
 import type { HonoServerContext } from "@/types/serverContext";
 
@@ -80,7 +81,15 @@ export function registerDashboardDocumentListingRoutes(
 				toDocumentItem(row, c.get("s3Client")),
 			);
 
-			return c.json({ documents: docs, nextCursor: null });
+			return c.json({
+				documents: await withLatestResults(
+					dbClient,
+					c.get("s3Client"),
+					organizationId,
+					docs,
+				),
+				nextCursor: null,
+			});
 		}
 
 		const page = await listDashboardDocumentPage(dbClient, {
@@ -92,7 +101,15 @@ export function registerDashboardDocumentListingRoutes(
 
 		const docs = page.rows.map((row) => toDocumentItem(row, c.get("s3Client")));
 
-		return c.json({ documents: docs, nextCursor: page.nextCursor });
+		return c.json({
+			documents: await withLatestResults(
+				dbClient,
+				c.get("s3Client"),
+				organizationId,
+				docs,
+			),
+			nextCursor: page.nextCursor,
+		});
 	});
 	router.get(
 		"/dashboard/documents/:id/neighbors",

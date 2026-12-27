@@ -7,8 +7,9 @@ import type { RunsResponse } from "@/features/runs/types";
 /** What the frame of the dashboard loaded once, for every section in it. */
 export type DashboardContextValue = {
 	dashboard: DashboardData;
-	documents: DocumentsResponse;
-	runs: RunsResponse;
+	/** Null when they could not be loaded. */
+	documents: DocumentsResponse | null;
+	runs: RunsResponse | null;
 	showArchived: boolean;
 	/** Goes up when the person runs the same picture search again. */
 	searchRun: number;

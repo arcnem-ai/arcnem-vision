@@ -6,10 +6,10 @@ import {
 } from "@arcnem-vision/shared";
 import { createServerFn } from "@tanstack/react-start";
 import type {
-	DocumentItem,
 	DocumentOCRResultsResponse,
 	DocumentSegmentationsResponse,
 	DocumentsResponse,
+	PictureItem,
 } from "@/features/documents/types";
 import { fetchDashboardAPI } from "@/lib/api-server";
 
@@ -75,8 +75,8 @@ export const getDocumentOCRResults = createServerFn({ method: "GET" })
 
 export const getDocument = createServerFn({ method: "GET" })
 	.validator((input: { documentId: string }) => input)
-	.handler(async ({ data }): Promise<DocumentItem> => {
-		return fetchDashboardAPI<DocumentItem>(
+	.handler(async ({ data }): Promise<PictureItem> => {
+		return fetchDashboardAPI<PictureItem>(
 			`/dashboard/documents/${encodeURIComponent(data.documentId)}`,
 			{
 				method: "GET",

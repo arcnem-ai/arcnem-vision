@@ -110,6 +110,9 @@ async function setUp(db: PGDB) {
 		c.set("session", session);
 		c.set("user", user);
 		c.set("dbClient", db);
+		c.set("s3Client", {
+			presign: (key: string) => `https://storage.test/${key}`,
+		} as unknown as HonoServerContext["Variables"]["s3Client"]);
 		await next();
 	});
 	app.route("/api", router);
@@ -117,7 +120,7 @@ async function setUp(db: PGDB) {
 		active,
 		other,
 		request: (path: string, init?: RequestInit) =>
-			app.request(`/api/dashboard/documents/${path}`, init),
+			app.request(`/api/dashboard/documents${path && `/${path}`}`, init),
 	};
 }
 
@@ -234,6 +237,56 @@ describePostgres("the page of one picture in PostgreSQL", () => {
 						finishedAt: "2026-12-24T09:00:02.100Z",
 					},
 				],
+			});
+		});
+	});
+
+	test("a picture in the list has a name and the result of its newest run", async () => {
+		await withRollback(async (db) => {
+			const { active, other, request } = await setUp(db);
+			const unread = await active.addDocument();
+			const read = await active.addDocument();
+			await db
+				.update(schema.documents)
+				.set({ objectKey: `pictures/${randomUUID()}/receipt-12.jpg` })
+				.where(eq(schema.documents.id, read.id));
+			const mine = await addReceiptWorkflow(db, active.id);
+			const theirs = await addReceiptWorkflow(db, other.id);
+			const addRun = (graphId: string, documentId: string, minute: number) =>
+				db.insert(schema.agentGraphRuns).values({
+					agentGraphId: graphId,
+					status: "completed",
+					initialState: { document_id: documentId },
+					finalState: {
+						decision: {
+							total_readable: {
+								type: "predicate",
+								probability: minute === 1 ? 0.03 : 0.97,
+							},
+						},
+					},
+					startedAt: new Date(Date.UTC(2026, 11, 24, 9, minute)),
+				});
+			await addRun(mine.id, read.id, 1);
+			await addRun(mine.id, read.id, 0);
+			// Another organization can write any document into the state of its run.
+			await addRun(theirs.id, read.id, 2);
+			await addRun(theirs.id, unread.id, 2);
+
+			const latestResult = {
+				state: "done",
+				answer: "No",
+				question: "Total readable",
+			};
+			const list = await (await request("")).json();
+			expect(list.documents).toMatchObject([
+				{ id: read.id, name: "receipt-12.jpg", latestResult },
+				{ id: unread.id, name: null, latestResult: null },
+			]);
+			const one = await (await request(read.id)).json();
+			expect(one).toMatchObject({
+				name: "receipt-12.jpg",
+				latestResult,
 			});
 		});
 	});

@@ -5,6 +5,7 @@ import {
 	formatResultsCursor,
 	type GetResultsQuery,
 	idInput,
+	type LatestResult,
 	type ResultLine,
 	type ResultState,
 	type ResultsCursor,
@@ -15,7 +16,7 @@ import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { getImageLink } from "@/lib/dashboard-documents";
 import { latestDocumentDescription } from "@/lib/document-descriptions";
 import { describeFailure } from "./failure";
-import { fileName, shorten } from "./labels";
+import { documentName } from "./labels";
 import {
 	describeReview,
 	type FoundAnswer,
@@ -25,8 +26,10 @@ import {
 import {
 	CONDITION_NEXT_PREFIX,
 	currentRuns,
+	latestDocumentRuns,
 	NEEDS_PERSON_DAYS,
 	type ReviewCause,
+	runsById,
 } from "./review-rule";
 
 const { agentGraphNodes, agentGraphRunSteps, agentGraphRuns, documents } =
@@ -322,6 +325,71 @@ export async function listResults(
 	};
 }
 
+async function describeRuns(
+	db: PGDB,
+	s3Client: S3Client,
+	organizationId: string,
+	runs: SQL,
+) {
+	const rows = await queryRows<{ run: CurrentRun }>(
+		db,
+		sql`SELECT ${runAsJSON} AS run FROM (${runs}) run`,
+	);
+	if (rows.length === 0) return [];
+	return describeLines(
+		db,
+		s3Client,
+		organizationId,
+		rows.map(({ run }) => ({ run, runIds: [run.id] })),
+	);
+}
+
+/** The line of each given run, by the ID of the run. */
+export async function findRunLines(
+	db: PGDB,
+	s3Client: S3Client,
+	organizationId: string,
+	runIds: string[],
+) {
+	if (runIds.length === 0) return new Map<string, ResultLine>();
+	const lines = await describeRuns(
+		db,
+		s3Client,
+		organizationId,
+		runsById(organizationId, runIds),
+	);
+	return new Map(lines.map((line) => [line.runId, line]));
+}
+
+/** Each document with the line of its latest run, or null when none read it. */
+export async function withLatestResults<Item extends { id: string }>(
+	db: PGDB,
+	s3Client: S3Client,
+	organizationId: string,
+	items: Item[],
+): Promise<(Item & { latestResult: LatestResult | null })[]> {
+	if (items.length === 0) return [];
+	const lines = await describeRuns(
+		db,
+		s3Client,
+		organizationId,
+		latestDocumentRuns(
+			organizationId,
+			items.map((item) => item.id),
+		),
+	);
+	const byDocument = new Map(lines.map((line) => [line.document?.id, line]));
+	return items.map((item) => {
+		const line = byDocument.get(item.id);
+		return {
+			...item,
+			latestResult: line
+				? { state: line.state, answer: line.answer, question: line.question }
+				: null,
+		};
+	});
+}
+
 async function describeLines(
 	db: PGDB,
 	s3Client: S3Client,
@@ -367,9 +435,7 @@ async function describeLines(
 			document: document
 				? {
 						id: document.id,
-						name:
-							fileName(document.objectKey) ??
-							(document.description ? shorten(document.description) : null),
+						name: documentName(document),
 						description: document.description,
 						thumbnailUrl: getImageLink(document.objectKey, s3Client),
 					}

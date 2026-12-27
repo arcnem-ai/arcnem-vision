@@ -2,9 +2,6 @@ import { ImageIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
-export const pictureGridClassName =
-	"grid grid-cols-1 gap-x-6 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
-
 export function MissingPicture() {
 	return (
 		<div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-muted-foreground">
@@ -54,5 +51,38 @@ export function PictureImage({
 				onError();
 			}}
 		/>
+	);
+}
+
+/** The small picture at the start of a row. */
+export function Thumbnail({
+	url,
+	onError,
+}: {
+	/** Null when there is no picture. */
+	url: string | null;
+	onError: () => void;
+}) {
+	const [failedUrl, setFailedUrl] = useState<string | null>(null);
+	return (
+		<span className="block h-9 w-13.5 shrink-0 overflow-hidden rounded-sm bg-muted">
+			{url && failedUrl !== url ? (
+				<img
+					loading="lazy"
+					src={url}
+					// The name is beside it.
+					alt=""
+					className="h-full w-full object-cover"
+					onError={() => {
+						setFailedUrl(url);
+						onError();
+					}}
+				/>
+			) : (
+				<span className="grid h-full place-items-center text-muted-foreground">
+					<ImageIcon aria-hidden="true" />
+				</span>
+			)}
+		</span>
 	);
 }

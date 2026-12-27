@@ -1,4 +1,5 @@
 export type {
+	LatestResult,
 	RunItem,
 	RunStep,
 	RunStepsResponse,

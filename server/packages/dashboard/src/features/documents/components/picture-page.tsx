@@ -25,7 +25,6 @@ import {
 	formatBytes,
 	formatFileType,
 	getDocumentSourceLabel,
-	getPictureName,
 	isWorkflowAPIKey,
 } from "@/features/documents/document-facts";
 import { useGalleryDocuments } from "@/features/documents/gallery-documents";
@@ -58,7 +57,7 @@ import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
-import { dayAndTime, fullTime } from "@/lib/time";
+import { dayAndTime, duration, fullTime } from "@/lib/time";
 import { errorMessage } from "@/lib/utils";
 import { PublishAction, RunActions } from "./picture-actions";
 import { ModelResults, Part } from "./picture-details";
@@ -267,7 +266,7 @@ export function PicturePage({
 					<BackLink />
 					<div className="flex min-w-0 flex-col lg:flex-row lg:items-baseline lg:gap-4">
 						<h1 className="truncate text-lg font-semibold">
-							{getPictureName(document)}
+							{document.name ?? "Picture"}
 						</h1>
 						<p className="truncate text-sm text-muted-foreground tabular-nums">
 							{result ? `${result.workflowName} · ` : null}
@@ -704,12 +703,6 @@ function OutlineChoice({
 	);
 }
 
-function formatSeconds(startedAt: string, finishedAt: string | null) {
-	if (!finishedAt) return null;
-	const seconds = (Date.parse(finishedAt) - Date.parse(startedAt)) / 1000;
-	return `${seconds.toFixed(1)} s`;
-}
-
 function Steps({ steps }: { steps: DocumentResult["steps"] }) {
 	return (
 		<ol
@@ -726,7 +719,7 @@ function Steps({ steps }: { steps: DocumentResult["steps"] }) {
 					) : null}
 					<span>
 						<span className="text-secondary-foreground">{step.label}</span>{" "}
-						{formatSeconds(step.startedAt, step.finishedAt)}
+						{step.finishedAt ? duration(step.startedAt, step.finishedAt) : null}
 					</span>
 				</li>
 			))}

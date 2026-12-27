@@ -121,6 +121,12 @@ const documentIds = sql`coalesce(
 	jsonb_build_array(run.initial_state ->> 'document_id')
 )`;
 
+// The same expression as the index agent_graph_runs_document_id_idx.
+const firstDocumentId = sql`coalesce(
+	run.initial_state #>> '{scope,documentIds,0}',
+	run.initial_state ->> 'document_id'
+)`;
+
 // The start of the period to read, or null for every run. Leaving older runs out
 // changes no answer: only a newer run can replace one.
 type Since = ReturnType<typeof sql> | null;
@@ -128,11 +134,14 @@ type Since = ReturnType<typeof sql> | null;
 // The organization's runs with what the rule needs to know of their workflow: the
 // keys its nodes write, the answers that its conditions read, and whether any node
 // can cause a review at all. Opening the states is most of the work, so OFFSET 0
-// makes PostgreSQL apply the organization, the start and the document first. The
-// document is compared with the expression of agent_graph_runs_document_id_idx.
+// makes PostgreSQL apply the organization and the other filters first.
 const organizationRuns = (
 	organizationId: string,
-	{ since, documentId }: { since?: Since; documentId?: string },
+	{
+		since,
+		documentIds,
+		runIds,
+	}: { since?: Since; documentIds?: string[]; runIds?: string[] },
 ) => sql`
 	SELECT run.*, workflow.name AS workflow_name, workflow.output_keys,
 		workflow.gated_answers, workflow.can_need_review
@@ -159,12 +168,13 @@ const organizationRuns = (
 	) workflow
 	JOIN agent_graph_runs run ON run.agent_graph_id = workflow.id
 		${since ? sql`AND run.started_at >= ${since}` : sql``}
+		${documentIds ? sql`AND ${firstDocumentId} IN (${textList(documentIds)})` : sql``}
 		${
-			documentId
-				? sql`AND coalesce(
-					run.initial_state #>> '{scope,documentIds,0}',
-					run.initial_state ->> 'document_id'
-				) = ${documentId}`
+			runIds
+				? sql`AND run.id IN (${sql.join(
+						runIds.map((id) => sql`${id}::uuid`),
+						sql`, `,
+					)})`
 				: sql``
 		}
 	OFFSET 0`;
@@ -181,7 +191,7 @@ const stoppedNodeKey = sql`
 	ORDER BY coalesce(jsonb_exists(step.state_delta, 'error'), false) DESC, step.step_order DESC
 	LIMIT 1`;
 
-// The given runs, each with its state.
+// Any runs, each with its state.
 const withStates = (runs: ReturnType<typeof sql>) => sql`
 	SELECT line.*, stopped.node_key AS stopped_node_key
 	FROM (
@@ -227,4 +237,17 @@ export const currentRuns = (organizationId: string, since: Since) =>
 export const documentRuns = (organizationId: string, documentId: string) =>
 	withStates(sql`
 		SELECT run.*, ${documentIds} AS document_ids
-		FROM (${organizationRuns(organizationId, { documentId })}) run`);
+		FROM (${organizationRuns(organizationId, { documentIds: [documentId] })}) run`);
+
+// The given runs, each with its state.
+export const runsById = (organizationId: string, runIds: string[]) =>
+	withStates(sql`
+		SELECT run.*, ${documentIds} AS document_ids
+		FROM (${organizationRuns(organizationId, { runIds })}) run`);
+
+// The latest run of each given document that is the first one of any run.
+export const latestDocumentRuns = (organizationId: string, ids: string[]) =>
+	withStates(sql`
+		SELECT DISTINCT ON (${firstDocumentId}) run.*, ${documentIds} AS document_ids
+		FROM (${organizationRuns(organizationId, { documentIds: ids })}) run
+		ORDER BY ${firstDocumentId}, run.started_at DESC, run.id DESC`);

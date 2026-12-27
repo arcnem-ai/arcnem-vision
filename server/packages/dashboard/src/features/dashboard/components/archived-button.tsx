@@ -6,7 +6,7 @@ export function ArchivedButton({ showArchived }: { showArchived: boolean }) {
 	const navigate = useNavigate();
 	return (
 		<Button
-			variant="outline"
+			variant="ghost"
 			onClick={() =>
 				void navigate({
 					to: ".",
@@ -19,7 +19,9 @@ export function ArchivedButton({ showArchived }: { showArchived: boolean }) {
 			}
 		>
 			<Archive />
-			{showArchived ? "Hide archived" : "Show archived"}
+			<span className="max-sm:sr-only">
+				{showArchived ? "Hide archived" : "Show archived"}
+			</span>
 		</Button>
 	);
 }

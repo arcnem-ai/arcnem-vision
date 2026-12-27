@@ -29,36 +29,21 @@ function PicturesSection() {
 			// Another organization starts with its own gallery.
 			key={dashboard.organization.id}
 			initialData={documents}
-			organizationId={dashboard.organization.id}
-			organizationName={dashboard.organization.name}
-			projects={dashboard.projects}
-			workflowApiKeys={dashboard.workflowApiKeys}
-			serviceApiKeys={dashboard.serviceApiKeys}
+			organization={dashboard.organization}
+			dashboard={dashboard}
 			showArchived={showArchived}
 			searchQuery={q}
 			searchRun={searchRun}
 			filters={{ project, source }}
-			onFiltersChange={(filters) =>
+			onSearchChange={(changes) =>
 				void navigate({
-					search: (previous) => ({ ...previous, ...filters }),
-					replace: true,
+					search: (previous) => ({ ...previous, ...changes }),
+					// Going back returns to a search, but not to each filter.
+					replace: !("q" in changes),
 					resetScroll: false,
-				})
-			}
-			onAdded={(id, filters) =>
-				void navigate({
-					to: "/pictures/$pictureId",
-					params: { pictureId: id },
-					search: (previous) => ({ ...previous, ...filters, q: undefined }),
 				})
 			}
 			openPicture={pictureId ? <Outlet /> : null}
-			onClearSearch={() =>
-				void navigate({
-					search: (previous) => ({ ...previous, q: undefined }),
-					resetScroll: false,
-				})
-			}
 		/>
 	);
 }

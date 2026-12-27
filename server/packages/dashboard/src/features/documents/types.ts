@@ -1,3 +1,5 @@
+import type { LatestResult } from "@arcnem-vision/shared";
+
 export type {
 	DocumentFindings,
 	DocumentNeighbors,
@@ -9,6 +11,8 @@ export type {
 export type DocumentItem = {
 	id: string;
 	objectKey: string;
+	/** The file name, or the start of the description. */
+	name: string | null;
 	contentType: string;
 	sizeBytes: number;
 	createdAt: string;
@@ -16,11 +20,13 @@ export type DocumentItem = {
 	projectId: string;
 	apiKeyId: string | null;
 	thumbnailUrl: string;
-	distance: number | null;
 };
 
+/** A picture of a list, with what its latest run answered. */
+export type PictureItem = DocumentItem & { latestResult: LatestResult | null };
+
 export type DocumentsResponse = {
-	documents: DocumentItem[];
+	documents: PictureItem[];
 	nextCursor: string | null;
 };
 

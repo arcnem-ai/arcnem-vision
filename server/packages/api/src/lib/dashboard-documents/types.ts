@@ -5,7 +5,6 @@ export type DocumentRow = {
 	sizeBytes: number | string;
 	createdAt: Date | string;
 	description: string | null;
-	distance: number | string | null;
 	projectId: string;
 	apiKeyId: string | null;
 };
@@ -29,11 +28,12 @@ export type DocumentOCRRow = {
 export type DashboardDocumentItem = {
 	id: string;
 	objectKey: string;
+	// The file name, or the start of the description when the upload kept none.
+	name: string | null;
 	contentType: string;
 	sizeBytes: number;
 	createdAt: string;
 	description: string | null;
-	distance: number | null;
 	projectId: string;
 	apiKeyId: string | null;
 	thumbnailUrl: string;

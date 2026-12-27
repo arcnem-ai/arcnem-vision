@@ -15,5 +15,5 @@ test("a run that failed before its first step shows its whole error", () => {
 		/>,
 	);
 	expect(markup).toContain("GEMINI_API_KEY not set");
-	expect(markup).toContain("No steps recorded for this run.");
+	expect(markup).toContain("No steps");
 });

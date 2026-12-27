@@ -23,9 +23,9 @@ import { assistantSourcesEventSchema } from "@/features/documents-chat/types";
 import { cn } from "@/lib/utils";
 
 const starterPrompts = [
-	"What themes show up across the recent documents?",
-	"Do any documents mention serial numbers or IDs?",
-	"Which documents look most relevant to onboarding or instructions?",
+	"What themes show up across the recent pictures?",
+	"Do any pictures show serial numbers or IDs?",
+	"Which pictures look most relevant to onboarding or instructions?",
 ];
 
 function messageText(parts: Array<{ type: string; content?: unknown }>) {
@@ -57,6 +57,8 @@ export function DocumentCollectionChat({
 	organizationName: string;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
+	const openButtonRef = useRef<HTMLButtonElement | null>(null);
+	const hasClosedRef = useRef(false);
 	const [draft, setDraft] = useState("");
 	const [conversationId] = useState(() => crypto.randomUUID());
 	const [citationsByMessageId, setCitationsByMessageId] = useState<
@@ -100,11 +102,11 @@ export function DocumentCollectionChat({
 	const latestMessageId = messages[messages.length - 1]?.id;
 
 	useEffect(() => {
-		if (!isOpen) {
-			return;
+		if (isOpen) {
+			textareaRef.current?.focus();
+		} else if (hasClosedRef.current) {
+			openButtonRef.current?.focus();
 		}
-
-		textareaRef.current?.focus();
 	}, [isOpen]);
 
 	useEffect(() => {
@@ -138,6 +140,11 @@ export function DocumentCollectionChat({
 		void submitDraft();
 	};
 
+	const close = () => {
+		hasClosedRef.current = true;
+		setIsOpen(false);
+	};
+
 	const resetConversation = () => {
 		setMessages([]);
 		setCitationsByMessageId({});
@@ -148,23 +155,27 @@ export function DocumentCollectionChat({
 		<>
 			{!isOpen ? (
 				<Button
+					ref={openButtonRef}
 					variant="outline"
 					onClick={() => setIsOpen(true)}
 					className="fixed right-4 bottom-4 z-40 h-10 px-4 shadow-float sm:right-6 sm:bottom-6"
 				>
 					<MessageSquare />
-					Ask the collection
+					Ask your pictures
 				</Button>
 			) : null}
 
 			{isOpen ? (
 				<section
-					aria-label="Ask the collection"
+					aria-label="Ask your pictures"
+					onKeyDown={(event) => {
+						if (event.key === "Escape") close();
+					}}
 					className="fixed inset-x-3 bottom-3 z-40 flex h-[72dvh] flex-col rounded-lg border bg-background shadow-float sm:inset-x-auto sm:right-6 sm:bottom-6 sm:h-[min(720px,calc(100dvh-7rem))] sm:w-107.5"
 				>
 					<div className="flex items-center gap-2 border-b py-3 pr-3 pl-4">
 						<div className="mr-auto min-w-0">
-							<h2 className="font-semibold">Ask the collection</h2>
+							<h2 className="font-semibold">Ask your pictures</h2>
 							<p className="truncate text-sm text-muted-foreground">
 								{organizationName}
 							</p>
@@ -177,7 +188,7 @@ export function DocumentCollectionChat({
 							variant="ghost"
 							size="icon"
 							aria-label="Close chat"
-							onClick={() => setIsOpen(false)}
+							onClick={close}
 						>
 							<X />
 						</Button>
@@ -189,10 +200,6 @@ export function DocumentCollectionChat({
 					>
 						{messages.length === 0 ? (
 							<div className="space-y-2">
-								<p className="text-secondary-foreground">
-									Answers come from the descriptions and the text read in this
-									organization's pictures.
-								</p>
 								{starterPrompts.map((prompt) => (
 									<button
 										key={prompt}
@@ -262,13 +269,10 @@ export function DocumentCollectionChat({
 							onChange={(event) => setDraft(event.target.value)}
 							onKeyDown={handleComposerKeyDown}
 							rows={3}
-							placeholder="Ask about the pictures"
+							placeholder="Your question"
 							className="resize-none"
 						/>
-						<div className="flex items-center justify-between gap-3">
-							<p className="text-sm text-muted-foreground">
-								Shift+Enter for a new line
-							</p>
+						<div className="flex justify-end">
 							<Button type="submit" disabled={!draft.trim() || isLoading}>
 								{isLoading ? (
 									<Loader2 className="animate-spin" />

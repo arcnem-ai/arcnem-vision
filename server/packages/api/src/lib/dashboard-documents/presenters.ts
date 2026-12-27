@@ -1,4 +1,5 @@
 import type { S3Client } from "bun";
+import { documentName } from "@/lib/run-results/labels";
 import type {
 	DashboardDocumentItem,
 	DashboardOCRResultItem,
@@ -41,6 +42,7 @@ export function toDocumentItem(
 	return {
 		id: row.id,
 		objectKey: row.objectKey,
+		name: documentName(row),
 		contentType: row.contentType,
 		sizeBytes: Number(row.sizeBytes),
 		createdAt:
@@ -48,7 +50,6 @@ export function toDocumentItem(
 				? row.createdAt.toISOString()
 				: row.createdAt,
 		description: row.description,
-		distance: row.distance == null ? null : Number(row.distance),
 		projectId: row.projectId,
 		apiKeyId: row.apiKeyId,
 		thumbnailUrl: getImageLink(row.objectKey, s3Client),

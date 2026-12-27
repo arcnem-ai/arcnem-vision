@@ -1,13 +1,26 @@
-import { Archive, Play, Plus, Search, Sparkles } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import {
+	Archive,
+	Ellipsis,
+	LayoutTemplate,
+	Plus,
+	Search,
+	Sparkles,
+} from "lucide-react";
+import {
+	type ReactNode,
+	useDeferredValue,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import { PageHead, PartHead } from "@/components/page-head";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogFooter } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
 import {
 	Select,
@@ -22,7 +35,7 @@ import type {
 	WorkflowTemplateDraft,
 	WorkflowTemplateVisibility,
 } from "@/features/dashboard/types";
-import { plural } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 import { ArchivedButton } from "./archived-button";
 import { NodeTypeIcon } from "./node-type";
 import { WorkflowDraftGenerationDialog } from "./workflow-draft-generation-dialog";
@@ -30,8 +43,30 @@ import { WorkflowDraftGenerationDialog } from "./workflow-draft-generation-dialo
 type WorkflowTemplate = DashboardData["workflowTemplates"][number];
 type WorkflowSummary = DashboardData["workflows"][number];
 
-function formatTemplateVisibilityLabel(visibility: WorkflowTemplateVisibility) {
-	return visibility === "public" ? "Shared" : "Internal";
+function TemplateBadges({ template }: { template: WorkflowTemplate }) {
+	return (
+		<>
+			<Badge>v{template.version}</Badge>
+			<Badge>{template.visibility === "public" ? "Shared" : "Internal"}</Badge>
+		</>
+	);
+}
+
+function ArchiveItem({
+	isArchived,
+	isBusy,
+	onSelect,
+}: {
+	isArchived: boolean;
+	isBusy: boolean;
+	onSelect: () => void;
+}) {
+	return (
+		<MenuItem disabled={isBusy} onSelect={onSelect}>
+			<Archive />
+			{isArchived ? "Restore" : "Archive"}
+		</MenuItem>
+	);
 }
 
 function summarizeTemplateSearchText(template: WorkflowTemplate) {
@@ -51,58 +86,120 @@ function summarizeTemplateSearchText(template: WorkflowTemplate) {
 		.toLowerCase();
 }
 
-/** The node types that a graph has, such as "2 workers". */
-function nodeTypeFacts(counts: WorkflowSummary["nodeTypeCounts"]) {
-	return (
-		["worker", "supervisor", "condition", "tool", "decision"] as const
-	).flatMap((nodeType) =>
-		counts[nodeType] > 0 ? [plural(counts[nodeType], nodeType)] : [],
-	);
-}
+const nodeTypes = [
+	"decision",
+	"worker",
+	"supervisor",
+	"condition",
+	"tool",
+] as const;
 
-function templateFacts(template: WorkflowTemplate) {
-	return [
-		plural(template.versionCount, "version"),
-		`${template.startedWorkflowCount} started`,
-		`Entry ${template.entryNode}`,
-		plural(template.edgeCount, "edge"),
-		...nodeTypeFacts(template.nodeTypeCounts),
-	];
-}
-
-function Facts({ facts }: { facts: string[] }) {
+/** How many steps of each type a graph has, with the icons of the editor. */
+function StepCounts({ counts }: { counts: WorkflowSummary["nodeTypeCounts"] }) {
+	const used = nodeTypes.filter((nodeType) => counts[nodeType] > 0);
+	if (used.length === 0) return "No steps";
 	return (
-		<p className="text-sm wrap-anywhere text-muted-foreground tabular-nums">
-			{facts.join(" · ")}
-		</p>
-	);
-}
-
-function NodeList({ nodes }: { nodes: WorkflowSummary["nodeSamples"] }) {
-	if (nodes.length === 0) {
-		return <p className="text-sm text-muted-foreground">No nodes yet.</p>;
-	}
-	return (
-		<ul>
-			{nodes.map((node) => (
+		<ul className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+			{used.map((nodeType) => (
 				<li
-					key={node.id}
-					className="flex min-h-7 items-center gap-2 text-sm"
-					title={node.nodeType}
+					key={nodeType}
+					title={plural(counts[nodeType], nodeType)}
+					className="flex items-center gap-1"
 				>
-					<NodeTypeIcon
-						nodeType={node.nodeType}
-						className="text-muted-foreground"
-					/>
-					<span className="min-w-0 truncate">{node.nodeKey}</span>
-					<span className="ml-auto min-w-0 truncate text-muted-foreground">
-						{node.toolNames.length > 0
-							? node.toolNames.join(", ")
-							: node.nodeType}
-					</span>
+					<NodeTypeIcon nodeType={nodeType} />
+					<span aria-hidden="true">{counts[nodeType]}</span>
+					<span className="sr-only">{plural(counts[nodeType], nodeType)}</span>
 				</li>
 			))}
 		</ul>
+	);
+}
+
+const columnsClassName = "lg:grid-cols-[minmax(0,1fr)_12rem_8rem_6.5rem]";
+
+function LibraryList({
+	columns,
+	children,
+}: {
+	columns: [string, string, string];
+	children: ReactNode;
+}) {
+	return (
+		<>
+			<div
+				aria-hidden="true"
+				className={cn(
+					"hidden gap-x-6 pb-2 text-sm text-muted-foreground lg:grid",
+					columnsClassName,
+				)}
+			>
+				{columns.map((column) => (
+					<span key={column}>{column}</span>
+				))}
+			</div>
+			<ul className="border-t">{children}</ul>
+		</>
+	);
+}
+
+/** One line for a workflow or a template: what it is, how big, and one action. */
+function LibraryRow({
+	name,
+	badges,
+	description,
+	counts,
+	usage,
+	onEdit,
+	children,
+}: {
+	name: string;
+	badges: ReactNode;
+	description: string | null;
+	counts: WorkflowSummary["nodeTypeCounts"];
+	usage: string;
+	onEdit: () => void;
+	/** The items of the menu with the other actions. */
+	children: ReactNode;
+}) {
+	return (
+		<li
+			className={cn(
+				"grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 border-b py-3 lg:min-h-16",
+				columnsClassName,
+			)}
+		>
+			<div className="min-w-0">
+				<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+					<h3 className="min-w-0 font-medium wrap-anywhere">{name}</h3>
+					{badges}
+				</div>
+				{description ? (
+					<p
+						className="mt-0.5 line-clamp-2 text-sm text-muted-foreground lg:line-clamp-1"
+						title={description}
+					>
+						{description}
+					</p>
+				) : null}
+			</div>
+			<div className="order-last col-span-full flex gap-4 text-sm text-muted-foreground lg:order-none lg:col-span-2 lg:grid lg:grid-cols-subgrid lg:gap-x-6">
+				<StepCounts counts={counts} />
+				<span className="tabular-nums">{usage}</span>
+			</div>
+			<div className="flex justify-end gap-1">
+				<Button variant="outline" aria-label={`Edit ${name}`} onClick={onEdit}>
+					Edit
+				</Button>
+				<Menu>
+					<MenuTrigger asChild>
+						<Button variant="ghost" size="icon" aria-label={`More for ${name}`}>
+							<Ellipsis />
+						</Button>
+					</MenuTrigger>
+					<MenuContent className="w-48">{children}</MenuContent>
+				</Menu>
+			</div>
+		</li>
 	);
 }
 
@@ -192,9 +289,7 @@ function WorkflowTemplatePicker({
 			<DialogBody className="py-0 sm:py-0">
 				{filteredTemplates.length === 0 ? (
 					<div className="py-6">
-						<Empty title="No templates match">
-							Try a workflow name, a node or a tool.
-						</Empty>
+						<Empty title="No template matches">Try other words.</Empty>
 					</div>
 				) : (
 					<ul>
@@ -206,27 +301,22 @@ function WorkflowTemplatePicker({
 								<div className="min-w-0 flex-1 space-y-1">
 									<div className="flex flex-wrap items-center gap-2">
 										<h3 className="font-semibold">{template.name}</h3>
-										<Badge>v{template.version}</Badge>
-										<Badge>
-											{formatTemplateVisibilityLabel(template.visibility)}
-										</Badge>
+										<TemplateBadges template={template} />
 									</div>
-									<p className="text-secondary-foreground">
-										{template.description ?? "No description yet."}
-									</p>
-									<Facts facts={templateFacts(template)} />
-									<Facts
-										facts={template.nodeSamples
-											.slice(0, 3)
-											.map((node) => node.nodeKey)}
-									/>
+									{template.description ? (
+										<p className="text-secondary-foreground">
+											{template.description}
+										</p>
+									) : null}
+									<div className="text-sm text-muted-foreground">
+										<StepCounts counts={template.nodeTypeCounts} />
+									</div>
 								</div>
 								<Button
 									variant="outline"
 									onClick={() => startTemplate(template)}
 									disabled={startingTemplateId !== null}
 								>
-									<Play />
 									{startingTemplateId === template.id
 										? "Starting..."
 										: "Use template"}
@@ -307,13 +397,12 @@ function WorkflowTemplateCreateDialog({
 			open
 			onClose={onClose}
 			busy={isSubmitting}
-			title="Create template"
-			description={`Copies the graph of ${workflow.name}. The workflow itself does not change.`}
+			title={`New template from ${workflow.name}`}
 		>
 			<DialogBody className="space-y-4">
 				{errorMessage ? <Notice tone="error">{errorMessage}</Notice> : null}
 				<div>
-					<Label htmlFor="workflow-template-name">Template name</Label>
+					<Label htmlFor="workflow-template-name">Name</Label>
 					<Input
 						id="workflow-template-name"
 						value={name}
@@ -429,166 +518,115 @@ export function WorkflowLibraryPanel({
 		<>
 			<PageHead title="Workflows">
 				<ArchivedButton showArchived={showArchived} />
-				{activeWorkflowTemplates.length > 0 ? (
-					<Button
-						variant="outline"
-						onClick={() => setIsTemplatePickerOpen(true)}
-					>
-						<Search />
-						Browse templates
-					</Button>
-				) : null}
-				<Button
-					variant="outline"
-					onClick={() => setIsDraftGenerationOpen(true)}
-				>
-					<Sparkles />
-					Generate with AI
-				</Button>
-				<Button onClick={onOpenCreate}>
-					<Plus />
-					New workflow
-				</Button>
+				<Menu>
+					<MenuTrigger asChild>
+						<Button>
+							<Plus />
+							New workflow
+						</Button>
+					</MenuTrigger>
+					<MenuContent className="w-56">
+						<MenuItem onSelect={onOpenCreate}>
+							<Plus />
+							Empty workflow
+						</MenuItem>
+						<MenuItem
+							disabled={activeWorkflowTemplates.length === 0}
+							onSelect={() => setIsTemplatePickerOpen(true)}
+						>
+							<LayoutTemplate />
+							From a template
+						</MenuItem>
+						<MenuItem onSelect={() => setIsDraftGenerationOpen(true)}>
+							<Sparkles />
+							Generate with AI
+						</MenuItem>
+					</MenuContent>
+				</Menu>
 			</PageHead>
 
 			<div className="space-y-10">
 				<section>
+					<PartHead title="Your workflows" count={visibleWorkflows.length} />
 					{visibleWorkflows.length === 0 ? (
 						<Empty title="No workflows yet">
-							Create one or start from a template.
+							{activeWorkflowTemplates.length > 0 ? (
+								<Button
+									variant="outline"
+									className="mt-2"
+									onClick={() => setIsTemplatePickerOpen(true)}
+								>
+									Start from a template
+								</Button>
+							) : null}
 						</Empty>
 					) : (
-						<div className="grid gap-6 md:grid-cols-2">
+						<LibraryList columns={["Workflow", "Steps", "Used by"]}>
 							{visibleWorkflows.map((workflow) => (
-								<Card key={workflow.id} className="flex flex-col gap-3">
-									<div className="space-y-1">
-										<div className="flex flex-wrap items-center gap-2">
-											<h2 className="min-w-0 font-semibold wrap-anywhere">
-												{workflow.name}
-											</h2>
-											{workflow.archivedAt ? <Badge>Archived</Badge> : null}
-										</div>
-										<p className="text-secondary-foreground">
-											{workflow.description ?? "No description yet."}
-										</p>
-										<Facts
-											facts={[
-												plural(
-													workflow.attachedWorkflowKeyCount,
-													"workflow key",
-												),
-												`Entry ${workflow.entryNode}`,
-												plural(workflow.edgeCount, "edge"),
-												...nodeTypeFacts(workflow.nodeTypeCounts),
-												...(workflow.template
-													? [
-															`From ${workflow.template.name}${
-																workflow.template.version
-																	? ` v${workflow.template.version}`
-																	: ""
-															}`,
-														]
-													: []),
-											]}
-										/>
-									</div>
-									<div className="border-t pt-2">
-										<NodeList nodes={workflow.nodeSamples} />
-									</div>
-									<div className="mt-auto flex flex-wrap gap-2 pt-1">
-										<Button
-											variant="outline"
-											onClick={() => onOpenEdit(workflow)}
-										>
-											Edit workflow
-										</Button>
-										<Button
-											variant="outline"
-											onClick={() => setTemplateDraftWorkflowId(workflow.id)}
-											disabled={
-												savingTemplateFromWorkflowId !== null ||
-												workflow.archivedAt !== null
-											}
-										>
-											{savingTemplateFromWorkflowId === workflow.id
-												? "Creating..."
-												: "Create template"}
-										</Button>
-										<Button
-											variant="ghost"
-											onClick={() => void onToggleWorkflowArchive(workflow)}
-											disabled={settingWorkflowArchiveId === workflow.id}
-										>
-											<Archive />
-											{settingWorkflowArchiveId === workflow.id
-												? "Saving..."
-												: workflow.archivedAt
-													? "Restore"
-													: "Archive"}
-										</Button>
-									</div>
-								</Card>
+								<LibraryRow
+									key={workflow.id}
+									name={workflow.name}
+									badges={workflow.archivedAt ? <Badge>Archived</Badge> : null}
+									description={workflow.description}
+									counts={workflow.nodeTypeCounts}
+									usage={plural(workflow.attachedWorkflowKeyCount, "key")}
+									onEdit={() => onOpenEdit(workflow)}
+								>
+									<MenuItem
+										disabled={
+											savingTemplateFromWorkflowId !== null ||
+											workflow.archivedAt !== null
+										}
+										onSelect={() => setTemplateDraftWorkflowId(workflow.id)}
+									>
+										<LayoutTemplate />
+										Create template
+									</MenuItem>
+									<ArchiveItem
+										isArchived={workflow.archivedAt !== null}
+										isBusy={settingWorkflowArchiveId === workflow.id}
+										onSelect={() => void onToggleWorkflowArchive(workflow)}
+									/>
+								</LibraryRow>
 							))}
-						</div>
+						</LibraryList>
 					)}
 				</section>
 
 				<section>
 					<PartHead
-						title="Templates of your organization"
+						title="Your templates"
 						count={ownedWorkflowTemplates.length}
 					/>
 					{ownedWorkflowTemplates.length === 0 ? (
 						<Empty title="No templates yet">
-							Create one from a workflow. Shared templates are under Browse
-							templates.
+							Create one from the menu of a workflow.
 						</Empty>
 					) : (
-						<div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+						<LibraryList columns={["Template", "Steps", "Used by"]}>
 							{ownedWorkflowTemplates.map((template) => (
-								<Card key={template.id} className="flex flex-col gap-3">
-									<div className="space-y-1">
-										<div className="flex flex-wrap items-center gap-2">
-											<h3 className="min-w-0 font-semibold wrap-anywhere">
-												{template.name}
-											</h3>
-											<Badge>v{template.version}</Badge>
-											<Badge>
-												{formatTemplateVisibilityLabel(template.visibility)}
-											</Badge>
+								<LibraryRow
+									key={template.id}
+									name={template.name}
+									badges={
+										<>
+											<TemplateBadges template={template} />
 											{template.archivedAt ? <Badge>Archived</Badge> : null}
-										</div>
-										<p className="text-secondary-foreground">
-											{template.description ?? "No description yet."}
-										</p>
-										<Facts facts={templateFacts(template)} />
-									</div>
-									<div className="border-t pt-2">
-										<NodeList nodes={template.nodeSamples.slice(0, 3)} />
-									</div>
-									<div className="mt-auto flex flex-wrap gap-2 pt-1">
-										<Button
-											variant="outline"
-											onClick={() => onOpenEditTemplate(template)}
-										>
-											Edit template
-										</Button>
-										<Button
-											variant="ghost"
-											onClick={() => void onToggleTemplateArchive(template)}
-											disabled={settingTemplateArchiveId === template.id}
-										>
-											<Archive />
-											{settingTemplateArchiveId === template.id
-												? "Saving..."
-												: template.archivedAt
-													? "Restore"
-													: "Archive"}
-										</Button>
-									</div>
-								</Card>
+										</>
+									}
+									description={template.description}
+									counts={template.nodeTypeCounts}
+									usage={plural(template.startedWorkflowCount, "workflow")}
+									onEdit={() => onOpenEditTemplate(template)}
+								>
+									<ArchiveItem
+										isArchived={template.archivedAt !== null}
+										isBusy={settingTemplateArchiveId === template.id}
+										onSelect={() => void onToggleTemplateArchive(template)}
+									/>
+								</LibraryRow>
 							))}
-						</div>
+						</LibraryList>
 					)}
 				</section>
 			</div>
