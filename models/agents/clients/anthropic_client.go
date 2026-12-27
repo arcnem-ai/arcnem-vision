@@ -34,8 +34,6 @@ const (
 	// The API allows 10 MB of base64 text per image, which is 7.5 MB of data.
 	anthropicImageMaxBytes     = 7_500_000
 	anthropicImageMaxDimension = 8000
-	// Supervisor members receive a history that ends with the routing message.
-	anthropicContinuePrompt = "Continue with the next step."
 )
 
 // AnthropicClient bridges the graph's model interface to the Messages API.
@@ -330,19 +328,27 @@ func prepareAnthropicSchema(schema map[string]any) {
 		schema["additionalProperties"] = false
 	}
 
-	// A nullable enum must be one branch of anyOf, with null as the other.
+	splitNullableEnum(schema)
+}
+
+// splitNullableEnum makes a nullable enum one branch of anyOf, with null as the
+// other. It returns the branch that holds the values, or nil for other schemas.
+func splitNullableEnum(schema map[string]any) map[string]any {
 	values, isEnum := schema["enum"].([]any)
-	if _, isUnion := schema["type"].([]any); isEnum && isUnion && schemaHasType(schema, "null") {
-		var allowed []any
-		for _, value := range values {
-			if value != nil {
-				allowed = append(allowed, value)
-			}
-		}
-		delete(schema, "type")
-		delete(schema, "enum")
-		schema["anyOf"] = []any{map[string]any{"enum": allowed}, map[string]any{"type": "null"}}
+	if _, isUnion := schema["type"].([]any); !isEnum || !isUnion || !schemaHasType(schema, "null") {
+		return nil
 	}
+	var allowed []any
+	for _, value := range values {
+		if value != nil {
+			allowed = append(allowed, value)
+		}
+	}
+	delete(schema, "type")
+	delete(schema, "enum")
+	branch := map[string]any{"enum": allowed}
+	schema["anyOf"] = []any{branch, map[string]any{"type": "null"}}
+	return branch
 }
 
 func schemaHasType(schema map[string]any, name string) bool {
@@ -450,7 +456,7 @@ func anthropicInput(system []anthropic.TextBlockParam, sent []anthropic.MessageP
 		return nil, nil, errors.New("Claude request has no messages")
 	}
 	if turns[len(turns)-1].OfAssistant != nil {
-		turns = append(turns, anthropic.NewUserMessage(anthropic.NewTextBlock(anthropicContinuePrompt)))
+		turns = append(turns, anthropic.NewUserMessage(anthropic.NewTextBlock(continuePrompt)))
 	}
 	return system, turns, nil
 }

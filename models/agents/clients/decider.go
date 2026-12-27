@@ -28,6 +28,8 @@ const (
 	DecisionAdapterOpenAI = "openai_decisions"
 	// DecisionAdapterTypeSafe selects the TypeSafe System One adapter (Jev).
 	DecisionAdapterTypeSafe = "typesafe_systemone"
+	// DecisionAdapterGoogle selects the Gemini Decisions API adapter.
+	DecisionAdapterGoogle = "google_decisions"
 )
 
 type DecisionRequest struct {
@@ -87,6 +89,7 @@ type DecisionResult struct {
 var decisionAdapterProviders = map[string]string{
 	DecisionAdapterOpenAI:   enums.ModelProviderOpenAI,
 	DecisionAdapterTypeSafe: enums.ModelProviderTypeSafe,
+	DecisionAdapterGoogle:   enums.ModelProviderGoogle,
 }
 
 // DecisionAdapter returns the adapter named by a model record's
@@ -136,6 +139,8 @@ func NewDeciderAt(provider string, modelName string, modelConfigJSON string, bas
 		return newOpenAIDecider(modelName, baseURL)
 	case DecisionAdapterTypeSafe:
 		return newTypeSafeDecider(modelName, baseURL)
+	case DecisionAdapterGoogle:
+		return newGoogleDecider(modelName, baseURL)
 	default:
 		return nil, fmt.Errorf("unknown decision adapter %q", adapter)
 	}

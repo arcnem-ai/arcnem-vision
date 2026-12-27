@@ -93,7 +93,7 @@ type Decider interface {
 }
 ```
 
-どのアダプターを使うかはモデルレコードの `config.decision_adapter` で決まり、フォールバックはありません。`openai_decisions` は `gpt-6-luna` で OpenAI の `POST /v1/decisions` を、`typesafe_systemone` は `jev-1.16.0` で TypeSafe の `POST /v1/systemone` を呼びます。どのアダプターの結果も、state に入る前に同じ検証を通ります。worker と supervisor には OpenAI、Anthropic、OpenRouter のいずれかのチャットモデルが必要で、decision ノードにはプロバイダーに対応した既知のアダプターを持つモデルが必要です。質問の種類、ルーティング、アダプターの追加方法は [decision ノード](/ja/guides/decision-nodes/) を参照してください。
+どのアダプターを使うかはモデルレコードの `config.decision_adapter` で決まり、フォールバックはありません。`openai_decisions` は `gpt-6-luna` で OpenAI の `POST /v1/decisions` を、`google_decisions` は `gemini-decision-2` で Google の `POST /v1beta/decisions` を、`typesafe_systemone` は `jev-1.16.0` で TypeSafe の `POST /v1/systemone` を呼びます。どのアダプターの結果も、state に入る前に同じ検証を通ります。worker と supervisor には OpenAI、Anthropic、Google、OpenRouter のいずれかのチャットモデルが必要で、decision ノードにはプロバイダーに対応した既知のアダプターを持つモデルが必要です。質問の種類、ルーティング、アダプターの追加方法は [decision ノード](/ja/guides/decision-nodes/) を参照してください。
 
 画像モデルを呼ぶMCPツールも同じ方針です。`models/mcp/inference` に処理ごとのインターフェースがあり、使うアダプターはモデルレコードの config で決まります。
 

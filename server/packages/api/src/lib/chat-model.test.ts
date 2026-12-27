@@ -16,6 +16,8 @@ import { generateWorkflowDraftFromDescription } from "./workflow-draft-generator
 const SETTINGS = [
 	"OPENAI_API_KEY",
 	"ANTHROPIC_API_KEY",
+	"GEMINI_API_KEY",
+	"GOOGLE_API_KEY",
 	"OPENROUTER_API_KEY",
 	"OPENROUTER_DATA_POLICY",
 	"DOCUMENT_CHAT_MODEL",
@@ -51,6 +53,12 @@ const PROVIDERS = {
 		label: "Anthropic",
 		key: "ANTHROPIC_API_KEY",
 		path: "/v1/messages",
+	},
+	GOOGLE: {
+		model: "gemini-helium",
+		label: "Google",
+		key: "GEMINI_API_KEY",
+		path: "/v1/interactions",
 	},
 	OPENROUTER: {
 		model: "mistralai/mistral-5-flash",
@@ -144,6 +152,8 @@ const catalog = {
 	modelCatalog: [
 		option("ANTHROPIC", "claude-fable-5-2"),
 		option("ANTHROPIC", "claude-opus-5-6"),
+		option("GOOGLE", "gemini-4-carbon"),
+		option("GOOGLE", "gemini-helium"),
 		option("OPENAI", "gpt-4.1-mini"),
 		{
 			...option("OPENROUTER", "mistralai/mistral-5-flash"),
@@ -172,6 +182,7 @@ const catalog = {
 			version: "",
 			type: "chat",
 		},
+		{ provider: "GOOGLE", name: "gemini-helium", version: "", type: "chat" },
 		{
 			provider: "OPENROUTER",
 			name: "mistralai/mistral-5-flash",
@@ -227,7 +238,7 @@ function plan(
 	});
 }
 
-describe.each(["OPENAI", "ANTHROPIC", "OPENROUTER"] as const)(
+describe.each(["OPENAI", "ANTHROPIC", "GOOGLE", "OPENROUTER"] as const)(
 	"%s",
 	(provider) => {
 		const { label, key, model, path } = PROVIDERS[provider];
@@ -316,6 +327,10 @@ describe.each(["OPENAI", "ANTHROPIC", "OPENROUTER"] as const)(
 				ANTHROPIC: [
 					"Anthropic is limiting requests. Try again later.",
 					"Anthropic is not available. Try again later.",
+				],
+				GOOGLE: [
+					"Google is limiting requests. Try again later.",
+					"Google is not available. Try again later.",
 				],
 				OPENROUTER: [
 					"OpenRouter or the model's host is limiting requests. Try again later.",
@@ -525,6 +540,168 @@ describe("OpenRouter", () => {
 		);
 		expect(JSON.stringify(fake.requests[0]?.body)).toContain(
 			"OPENROUTER / vendor/text-only | cannot read images, cannot call tools, cannot run a supervisor",
+		);
+	});
+});
+
+describe("Google", () => {
+	const chat = (...replies: Parameters<typeof startFakeProvider>[1]) =>
+		start("GOOGLE", "DOCUMENT_CHAT_MODEL", replies);
+
+	test("errors that an operator can correct say how, without provider text", async () => {
+		const message = `private text ${FAKE_KEY}`;
+		// What the API answered to a made-up key.
+		const wrongKey = {
+			error: {
+				code: 400,
+				message,
+				status: "INVALID_ARGUMENT",
+				details: [{ reason: "API_KEY_INVALID" }],
+			},
+		};
+		for (const [reply, expected] of [
+			[
+				{ status: 400, body: [wrongKey] },
+				"Google refused the key in GEMINI_API_KEY.",
+			],
+			[
+				{ status: 400, body: wrongKey },
+				"Google refused the key in GEMINI_API_KEY.",
+			],
+			[
+				{ status: 402, message, code: "payment_required" },
+				"The Google account of GEMINI_API_KEY has no credit left.",
+			],
+			[
+				{ status: 403, message, code: "permission_denied" },
+				"Google does not allow this request with the key in GEMINI_API_KEY. Check the key and its project in Google AI Studio.",
+			],
+			[
+				{ status: 404, message, code: "model_not_found" },
+				"Google has no such model for the key in GEMINI_API_KEY.",
+			],
+			[
+				{ status: 429, message, code: "quota_exceeded" },
+				"The daily Google quota of GEMINI_API_KEY is used up.",
+			],
+			[
+				{ status: 400, message, code: "invalid_request" },
+				"Google could not process this request.",
+			],
+			[
+				{ status: 400, message, code: "prohibited_content" },
+				"Google declined this request.",
+			],
+		] as const) {
+			const { fake, chatModel } = chat(reply);
+			expect((await ask(chatModel)).error).toBe(expected);
+			expect(fake.requests).toHaveLength(1);
+		}
+		const drafting = start("GOOGLE", "WORKFLOW_DRAFT_MODEL", [
+			{ status: 400, body: [wrongKey] },
+		]);
+		const error = await draft(drafting.chatModel).catch((error) => error);
+		expect(error).toBeInstanceOf(ServiceError);
+		expect(error.message).toBe("Google refused the key in GEMINI_API_KEY.");
+	});
+
+	test("an error inside a 200 response is tried again", async () => {
+		for (const away of [
+			{ raw: { status: "failed", errors: [{ code: "service_unavailable" }] } },
+			{ raw: { status: "failed", steps: [] } },
+		]) {
+			const { fake, chatModel } = chat(away, { text: "Hello." });
+			expect((await ask(chatModel)).answer.trim()).toBe("Hello.");
+			expect(fake.requests).toHaveLength(2);
+		}
+	});
+
+	test("a finished answer is used although it lists faults", async () => {
+		const { fake, chatModel } = chat({
+			raw: {
+				id: "v1_1",
+				object: "interaction",
+				model: "fake",
+				status: "completed",
+				steps: [
+					{
+						type: "model_output",
+						content: [{ type: "text", text: "Hello." }],
+					},
+				],
+				errors: [
+					{
+						code: "https://ai.google.dev/errors/service_unavailable",
+						message: "private",
+					},
+				],
+				usage: { total_input_tokens: 1, total_output_tokens: 1 },
+			},
+		});
+		const { answer, error } = await ask(chatModel);
+		expect(error).toBeUndefined();
+		expect(answer.trim()).toBe("Hello.");
+		expect(fake.requests).toHaveLength(1);
+	});
+
+	test("the key does not follow a redirect", async () => {
+		for (const status of [302, 307]) {
+			let asked = 0;
+			let followed = 0;
+			const other = Bun.serve({
+				hostname: "127.0.0.1",
+				port: 0,
+				fetch() {
+					followed++;
+					return Response.json({});
+				},
+			});
+			const server = Bun.serve({
+				hostname: "127.0.0.1",
+				port: 0,
+				fetch() {
+					asked++;
+					return Response.redirect(other.url.href, status);
+				},
+			});
+			stops.push(
+				() => other.stop(true),
+				() => server.stop(true),
+			);
+			configure({
+				GEMINI_API_KEY: FAKE_KEY,
+				DOCUMENT_CHAT_MODEL: "GOOGLE/gemini-helium",
+			});
+			const chatModel = createChatModel("DOCUMENT_CHAT_MODEL", {
+				baseURL: server.url.origin,
+				retryDelayMs: 1,
+			});
+			expect((await ask(chatModel)).error).toBe(
+				"Google could not process this request.",
+			);
+			expect({ asked, followed }).toEqual({ asked: 1, followed: 0 });
+		}
+	});
+
+	test("only GEMINI_API_KEY chooses the account", async () => {
+		const fake = startFakeProvider("GOOGLE", [{ text: "Hello." }]);
+		stops.push(fake.stop);
+		configure({
+			GEMINI_API_KEY: FAKE_KEY,
+			GOOGLE_API_KEY: "another-account",
+			DOCUMENT_CHAT_MODEL: "GOOGLE/gemini-helium",
+		});
+		await ask(
+			createChatModel("DOCUMENT_CHAT_MODEL", { baseURL: fake.baseURL }),
+		);
+		expect(fake.requests[0]?.authorized).toBe(true);
+
+		configure({
+			GOOGLE_API_KEY: FAKE_KEY,
+			DOCUMENT_CHAT_MODEL: "GOOGLE/gemini-helium",
+		});
+		expect(() => createChatModel("DOCUMENT_CHAT_MODEL")).toThrow(
+			"GEMINI_API_KEY is not set.",
 		);
 	});
 });

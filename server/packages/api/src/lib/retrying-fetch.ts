@@ -27,11 +27,11 @@ const TRANSIENT_STATUSES = [408, 429, 500, 502, 503, 504, 529];
 
 async function isTransient(response: Response) {
 	if (!TRANSIENT_STATUSES.includes(response.status)) return false;
-	// OpenAI answers 429 when the account has no credit, which no wait changes.
-	return (
-		response.status !== 429 ||
-		!(await response.clone().text()).includes("insufficient_quota")
-	);
+	if (response.status !== 429) return true;
+	// OpenAI has no credit left, or Google's daily quota is used up. No wait
+	// changes that.
+	const text = await response.clone().text();
+	return !/insufficient_quota|quota_exceeded/.test(text);
 }
 
 function readRetryAfterMs(response: Response | undefined) {

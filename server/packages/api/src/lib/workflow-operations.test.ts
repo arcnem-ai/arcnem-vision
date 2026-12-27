@@ -15,6 +15,7 @@ const workflowId = "019f0400-0000-7000-8000-000000000002";
 const modelId = "019f0400-0000-7000-8000-000000000003";
 const decisionModelId = "019f0400-0000-7000-8000-000000000004";
 const claudeModelId = "019f0400-0000-7000-8000-000000000005";
+const geminiModelId = "019f0400-0000-7000-8000-000000000006";
 const access = { userId: "user-1", organizationId };
 const definition = {
 	name: "Experiment",
@@ -95,6 +96,14 @@ function database({ member = true, revision = oldRevision } = {}) {
 						version: null,
 						type: "chat",
 						config: {},
+					},
+					{
+						id: geminiModelId,
+						provider: "GOOGLE",
+						name: "gemini-4-carbon",
+						version: null,
+						type: "chat",
+						config: { reasoning_efforts: ["low", "medium", "high"] },
 					},
 				],
 			},
@@ -239,24 +248,41 @@ describe("workflow operations", () => {
 		expect(fake.writes()).toBe(0);
 	});
 
-	test("accepts Claude worker models except with an effort they do not support", async () => {
-		const claude = (config: Record<string, unknown>) => ({
+	test("accepts Claude and Gemini worker models except with an effort they do not have", async () => {
+		const withModel = (modelId: string, reasoning_effort?: string) => ({
 			...definition,
-			nodes: [{ ...definition.nodes[0], modelId: claudeModelId, config }],
+			nodes: [
+				{
+					...definition.nodes[0],
+					modelId,
+					config: reasoning_effort ? { reasoning_effort } : {},
+				},
+			],
 		});
-		for (const reasoning_effort of ["none", "minimal"]) {
+		for (const [modelId, reasoning_effort] of [
+			[claudeModelId, "none"],
+			[claudeModelId, "minimal"],
+			[geminiModelId, "none"],
+			[geminiModelId, "xhigh"],
+		] as const) {
 			const fake = database();
 			await expect(
-				createWorkflow(fake.db, access, claude({ reasoning_effort })),
+				createWorkflow(fake.db, access, withModel(modelId, reasoning_effort)),
 			).rejects.toMatchObject({
 				status: 400,
-				message: expect.stringContaining('Node "review"'),
+				message: expect.stringMatching(
+					/^Node "review": .* cannot use reasoning_effort/,
+				),
 			});
 			expect(fake.writes()).toBe(0);
 		}
-		for (const config of [{}, { reasoning_effort: "max" }]) {
+		for (const input of [
+			withModel(claudeModelId),
+			withModel(claudeModelId, "max"),
+			withModel(geminiModelId, "high"),
+		]) {
 			await expect(
-				createWorkflow(database().db, access, claude(config)),
+				createWorkflow(database().db, access, input),
 			).resolves.toMatchObject({ id: workflowId });
 		}
 		// Unchanged for OpenAI models.
@@ -323,6 +349,7 @@ describe("workflow operations", () => {
 		expect(catalog.models.map((model) => model.id)).toEqual([
 			modelId,
 			claudeModelId,
+			geminiModelId,
 		]);
 		expect(catalog.decisionModels.map((model) => model.id)).toEqual([
 			decisionModelId,

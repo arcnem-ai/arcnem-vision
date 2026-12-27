@@ -67,3 +67,16 @@ test("reads OpenRouter's content filter stop as a refusal", () => {
 		}),
 	).toThrow("OpenRouter did not complete the response");
 });
+
+test("reads Google's status and its blocked answers", () => {
+	const interaction = (status?: string) => ({ interaction: { status } });
+	expect(check("GOOGLE", interaction("completed"))).not.toThrow();
+	expect(check("GOOGLE", interaction("blocked"))).toThrow(
+		"Google declined this request.",
+	);
+	for (const status of ["incomplete", "requires_action", undefined]) {
+		expect(check("GOOGLE", interaction(status))).toThrow(
+			"Google did not complete the response",
+		);
+	}
+});

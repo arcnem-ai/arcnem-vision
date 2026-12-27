@@ -142,18 +142,21 @@ decision ノードの後ろに `condition` ノードを置きます。`source_ke
 
 decision ノードには、`config.decision_adapter` にモデルのプロバイダーに対応した既知のアダプター名を持つモデルが必要です。既定値もフォールバックもなく、アダプターがない、または未知の場合は検証で失敗します。一方、worker と supervisor にはチャットモデルが必要なので、decision モデルはそちらのモデル一覧には表示されません。
 
-カタログには decision モデルが2つ入っています。プロバイダーは、ノードごとにモデルで選びます。
+カタログには decision モデルが3つ入っています。プロバイダーは、ノードごとにモデルで選びます。
 
 | プロバイダー | 名前 | 種類 | `config` |
 |---|---|---|---|
 | `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
+| `GOOGLE` | `gemini-decision-2` | `decision` | `{ "decision_adapter": "google_decisions" }` |
 | `TYPESAFE` | `jev-1.16.0` | `decision` | `{ "decision_adapter": "typesafe_systemone" }` |
 
-`openai_decisions` アダプターは OpenAI の `POST /v1/decisions` を呼び、エージェントサービスの環境変数 `OPENAI_API_KEY` を使います。`typesafe_systemone` アダプターは TypeSafe の `POST /v1/systemone` を呼び、同じ場所の `TYPESAFE_API_KEY` を使います。[TypeSafe AI の Jev](#typesafe-ai-の-jev) を参照してください。
+`openai_decisions` アダプターは OpenAI の `POST /v1/decisions` を呼び、エージェントサービスの環境変数 `OPENAI_API_KEY` を使います。`google_decisions` アダプターは Google の `POST /v1beta/decisions` を呼び、`GEMINI_API_KEY` を使います。[Gemini Decision](#gemini-decision) を参照してください。`typesafe_systemone` アダプターは TypeSafe の `POST /v1/systemone` を呼び、同じ場所の `TYPESAFE_API_KEY` を使います。[TypeSafe AI の Jev](#typesafe-ai-の-jev) を参照してください。
 
-どちらも同じ規則に従います。1回のリクエストの上限は60秒です。サービスに接続できない場合と、5xx または 529 の場合は最大3回まで試します。レート制限（429）と拒否されたキー（401）は再試行しません。エラーに出るのはステータスか足りない設定名だけで、入力は出ません。プロバイダーが `max_tokens_exceeded` のようなエラーコードを返した場合は、エージェントのログの `provider request` の行に `code` として残ります。
+どのアダプターも同じ規則に従います。1回のリクエストの上限は60秒です。サービスに接続できない場合と、5xx または 529 の場合は最大3回まで試します。レート制限（429）と拒否されたキー（401）は再試行しません。エラーに出るのはステータスか足りない設定名だけで、入力は出ません。プロバイダーが `max_tokens_exceeded` のようなエラーコードを返した場合は、エージェントのログの `provider request` の行に `code` として残ります。
 
 Claude モデルは decision ノードでは使えません。decision の回答にはプロバイダーが測定した確率が付きますが、Anthropic API はそれを返しません。Messages API には対数確率がなく、decision 用のエンドポイントもありません。Claude が自分の確信度として書く数値は生成されたテキストなので、Arcnem Vision はそれを確率として扱いません。確率なしの選択でよい場合は、`output_schema` を設定した Claude の worker と condition ノードを使ってください。
+
+`gemini-helium` などのほかの Gemini モデルも使えません。Google が確率を測定するのは Decisions API だけで、そこで動くのは Gemini Decision のモデルだけです。ほかのモデルを動かす API は確率を返しません。
 
 OpenRouterから追加したモデルも decision ノードでは使えません。OpenRouterには独自の decision 用エンドポイントがありますが、Arcnem Vision にはまだそのアダプターがありません。
 
@@ -174,6 +177,18 @@ type Decider interface {
 3. `server/packages/shared/src/dashboard/workflow-model-compatibility.ts` の `DECISION_ADAPTERS` に同じ名前とプロバイダーを追加し、ダッシュボードと API が decision ノード用にそのモデルを選べるようにします。
 4. `config.decision_adapter` に新しい名前を設定したモデルレコードを追加します（例: `server/packages/db/src/catalog.ts` の `CATALOG_MODELS`）。
 5. アダプターのリクエストとレスポンスの変換について、対象を絞ったテストを追加します。
+
+## Gemini Decision
+
+`gemini-decision-2` は Google の decision 専用モデルです。文章を書かないため、選べるのは decision ノードだけです。Google はこの確率を較正済みとしていますが、[キャリブレーション](#キャリブレーション)にあるとおり、しきい値は自分で測定して決めてください。
+
+- **選択肢の順序は影響しません。** Google は、モデルが読む前に `choice` の値を名前順に並べ替えます。
+- **choice の値は128文字までです。** 改行などの制御文字と、全角スペースのような半角以外のスペースは使えません。合わない値があるとノードは失敗し、エラーに質問の名前が出ます。短い値と説明を使ってください。
+- **`predicate` にあるのは確率だけで、確信度はありません。** ほかのプロバイダーと同じです。Google は確信度も返しますが、使いません。
+- **ブロックされた入力ではノードが失敗します。** Google のフィルターがリクエストを止めると、エラーのステータスは `refused` になります。
+- **画像**は JPEG、PNG、WebP、HEIC、HEIF に対応しています。GIF は最初のフレームを JPEG にして送ります。
+
+Google は回答したバージョンもキャッシュされたトークンも返さないため、`model_version` は省かれ、キャッシュの数は 0 のままです。Decisions API は `v1beta` なので、Google が変更する可能性があります。
 
 ## TypeSafe AI の Jev
 
@@ -202,6 +217,8 @@ TypeSafe は画像入力をまだ本番向けとしておらず、形式、上�
 ## コスト
 
 OpenAI の `gpt-6-luna` による decision の料金は、キャッシュされていない入力トークン100万あたり $0.10 で、出力には課金されません。来歴の `input_tokens` には `cached_input_tokens` と `cache_write_tokens` がすでに含まれています。1つのノードの質問はすべて1回のリクエストと1つの入力を共有するので、同じノードに質問を足すほうが、同じ画像をもう一度送る2つ目のノードを追加するより通常は安く済みます。処理量を見積もる前に、実際の実行でトークン数を確認してください。
+
+Google の `gemini-decision-2` の料金は、有料枠で入力トークン100万あたり $0.10 で、出力には課金されません。質問ごとに、その文面の分のトークンが加わります。
 
 TypeSafe の `jev-1.16.0` の料金は、2027年1月1日から入力トークン100万あたり $0.042（それまでは半額）で、出力には課金されません。画像も入力トークンとして数えられます。
 

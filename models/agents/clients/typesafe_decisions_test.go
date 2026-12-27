@@ -260,6 +260,8 @@ func TestDeciderLogsTheErrorCode(t *testing.T) {
 			`{"error":{"code":"invalid_image","message":"private text"}}`, ` status="400" code="invalid_image" `},
 		{enums.ModelProviderTypeSafe, testJevModel, testJevConfig, "TYPESAFE_API_KEY",
 			`{"detail":{"code":"max_tokens_exceeded","message":"private text"}}`, ` status="400" code="max_tokens_exceeded" `},
+		{enums.ModelProviderGoogle, testGeminiDecider, testGeminiDeciderConfig, "GEMINI_API_KEY",
+			`{"error":{"code":"invalid_request","message":"private text"}}`, ` status="400" code="invalid_request" `},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			t.Setenv(tc.keySetting, contractKey)
@@ -336,6 +338,7 @@ func TestDeciderContractFailures(t *testing.T) {
 	for _, provider := range []struct{ name, model, config, keySetting string }{
 		{enums.ModelProviderOpenAI, "gpt-6-luna", `{"decision_adapter":"openai_decisions"}`, "OPENAI_API_KEY"},
 		{enums.ModelProviderTypeSafe, testJevModel, testJevConfig, "TYPESAFE_API_KEY"},
+		{enums.ModelProviderGoogle, testGeminiDecider, testGeminiDeciderConfig, "GEMINI_API_KEY"},
 	} {
 		t.Run(provider.name, func(t *testing.T) {
 			t.Setenv(provider.keySetting, contractKey)

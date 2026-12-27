@@ -67,7 +67,13 @@ type generationSession struct {
 	responsesInput  []any
 	anthropicSystem []anthropic.TextBlockParam
 	anthropicTurns  []anthropic.MessageParam
+	googleSystem    []string
+	googleSteps     []any
 }
+
+// continuePrompt ends a request to a provider that needs a user turn last.
+// Supervisor members receive a history that ends with the routing message.
+const continuePrompt = "Continue with the next step."
 
 // ModelAnswer says who answered one model call, for a provider that passes
 // requests on to other hosts.

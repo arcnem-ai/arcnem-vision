@@ -28,10 +28,12 @@ const catalog = [
 	model("untyped", "openai ", null),
 	model("embedding", "OPENAI", "embedding"),
 	model("claude", "ANTHROPIC", "chat"),
+	model("gemini", "GOOGLE", "chat"),
 	model("vendor/chat", "OPENROUTER", "chat"),
 	model("other-chat", "REPLICATE", "chat"),
 	model("luna", "OPENAI", "decision", "openai_decisions"),
 	model("jev", "TYPESAFE", "decision", "typesafe_systemone"),
+	model("gemini-decision", "GOOGLE", "decision", "google_decisions"),
 	model("jev-wrong-provider", "OPENAI", "decision", "typesafe_systemone"),
 	model("wrong-provider", "ANTHROPIC", "decision", "openai_decisions"),
 	model("unknown-adapter", "OPENAI", "decision", "mystery"),
@@ -39,11 +41,12 @@ const catalog = [
 ];
 
 describe("workflow model compatibility", () => {
-	test("worker models are OpenAI, Anthropic and OpenRouter chat or untyped models", () => {
+	test("worker models are OpenAI, Anthropic, Google and OpenRouter chat or untyped models", () => {
 		expect(getCompatibleWorkerModels(catalog).map((row) => row.id)).toEqual([
 			"chat",
 			"untyped",
 			"claude",
+			"gemini",
 			"vendor/chat",
 		]);
 	});
@@ -52,10 +55,12 @@ describe("workflow model compatibility", () => {
 		expect(DECISION_ADAPTERS).toEqual({
 			openai_decisions: "OPENAI",
 			typesafe_systemone: "TYPESAFE",
+			google_decisions: "GOOGLE",
 		});
 		expect(getCompatibleDecisionModels(catalog).map((row) => row.id)).toEqual([
 			"luna",
 			"jev",
+			"gemini-decision",
 		]);
 	});
 

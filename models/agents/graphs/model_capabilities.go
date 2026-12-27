@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
 )
 
@@ -38,8 +39,9 @@ type openRouterModelRecord struct {
 }
 
 // validateModelCapabilities stops a graph before it runs when a node's model
-// cannot do what the node needs. Only OpenRouter's models are described; every
-// model of the direct providers in the catalog can do all of it.
+// cannot do what the node needs. A record of a direct provider says which
+// reasoning efforts its model has, when that differs from the provider's other
+// models; it can do everything else. OpenRouter's records describe the rest.
 func validateModelCapabilities(snapshot *Snapshot, supervisorMembers map[string]string) error {
 	nodes := make(map[string]*SnapshotNode, len(snapshot.Nodes))
 	for _, node := range snapshot.Nodes {
@@ -47,7 +49,13 @@ func validateModelCapabilities(snapshot *Snapshot, supervisorMembers map[string]
 	}
 	for _, node := range snapshot.Nodes {
 		nodeType := strings.ToLower(strings.TrimSpace(node.Node.NodeType))
-		if node.Model == nil || node.Model.Provider != enums.ModelProviderOpenRouter || (nodeType != "worker" && nodeType != "supervisor") {
+		if node.Model == nil || (nodeType != "worker" && nodeType != "supervisor") {
+			continue
+		}
+		if err := validateReasoningEffort(node); err != nil {
+			return err
+		}
+		if node.Model.Provider != enums.ModelProviderOpenRouter {
 			continue
 		}
 		needs, err := modelNeeds(node, nodes[supervisorMembers[node.Node.NodeKey]])
@@ -67,6 +75,28 @@ func validateModelCapabilities(snapshot *Snapshot, supervisorMembers map[string]
 		}
 	}
 	return nil
+}
+
+// validateReasoningEffort checks a node against its model's reasoning_efforts. A
+// record without them leaves the check to the provider's client.
+func validateReasoningEffort(node *SnapshotNode) error {
+	var model struct {
+		ReasoningEfforts []string `json:"reasoning_efforts"`
+	}
+	if strings.TrimSpace(node.Model.Config) != "" {
+		if err := json.Unmarshal([]byte(node.Model.Config), &model); err != nil {
+			return fmt.Errorf("node %q: model %s/%s has an invalid config", node.Node.NodeKey, node.Model.Provider, node.Model.Name)
+		}
+	}
+	var config clients.GenerationConfig
+	if err := json.Unmarshal([]byte(node.Node.Config), &config); err != nil {
+		return fmt.Errorf("node %q: invalid config json: %w", node.Node.NodeKey, err)
+	}
+	if config.ReasoningEffort == "" || len(model.ReasoningEfforts) == 0 || slices.Contains(model.ReasoningEfforts, config.ReasoningEffort) {
+		return nil
+	}
+	return fmt.Errorf("node %q: reasoning_effort %q is not available for %s/%s; use %s",
+		node.Node.NodeKey, config.ReasoningEffort, node.Model.Provider, node.Model.Name, strings.Join(model.ReasoningEfforts, ", "))
 }
 
 func modelNeeds(node *SnapshotNode, supervisor *SnapshotNode) ([]string, error) {

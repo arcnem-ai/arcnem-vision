@@ -3,6 +3,7 @@ package clients
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
@@ -14,13 +15,15 @@ const providerCallTimeout = 5 * time.Minute
 var apiKeySettings = map[string]string{
 	enums.ModelProviderOpenAI:     "OPENAI_API_KEY",
 	enums.ModelProviderAnthropic:  "ANTHROPIC_API_KEY",
+	enums.ModelProviderGoogle:     "GEMINI_API_KEY",
 	enums.ModelProviderTypeSafe:   "TYPESAFE_API_KEY",
 	enums.ModelProviderOpenRouter: "OPENROUTER_API_KEY",
 }
 
 func requireAPIKey(provider string) (string, error) {
 	setting := apiKeySettings[provider]
-	key := os.Getenv(setting)
+	// A pasted key can bring a line break. The API trims its keys too.
+	key := strings.TrimSpace(os.Getenv(setting))
 	if key == "" {
 		return "", fmt.Errorf("%s not set", setting)
 	}
@@ -39,6 +42,8 @@ func NewModelClientAt(provider string, modelName string, baseURL string) (any, e
 		return newOpenAIClient(modelName, baseURL)
 	case enums.ModelProviderAnthropic:
 		return newAnthropicClient(modelName, baseURL)
+	case enums.ModelProviderGoogle:
+		return newGoogleClient(modelName, baseURL)
 	case enums.ModelProviderOpenRouter:
 		return newOpenRouterClient(modelName, baseURL)
 	default:

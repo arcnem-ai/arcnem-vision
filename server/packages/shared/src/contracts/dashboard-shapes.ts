@@ -183,6 +183,8 @@ export const workflowModelOptionSchema = z.object({
 	type: z.string().nullable(),
 	label: z.string().min(1),
 	decisionAdapter: z.string().nullable(),
+	/** The values of `reasoning_effort` this model has, when its record names them. */
+	reasoningEfforts: z.array(z.string()).optional(),
 	/** Only OpenRouter's models have it. */
 	openRouter: openRouterModelRecordSchema.optional(),
 });

@@ -593,10 +593,11 @@ export async function generateWorkflowDraftFromDescription(input: {
 	];
 	// Claude's current models reject the forced tool call that LangChain uses for
 	// it by default, and some JSON Schema limits. ChatAnthropic describes those
-	// limits itself; Claude and others through OpenRouter need it done here. The
-	// answer is checked against the full schema below.
+	// limits itself; OpenRouter's models need it done here, and Google advises it,
+	// because limits make a schema harder to accept. The answer is checked against
+	// the full schema below.
 	const structuredModel =
-		provider === "OPENROUTER"
+		provider === "OPENROUTER" || provider === "GOOGLE"
 			? model.withStructuredOutput(
 					transformJSONSchema(toJsonSchema(generatedWorkflowPlanSchema)) as {
 						type: "object";

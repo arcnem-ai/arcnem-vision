@@ -18,6 +18,7 @@
 		"@hono/standard-validator": "^0.4.0",
 		"@langchain/anthropic": "^1.6.12",
 		"@langchain/core": "^1.5.7",
+		"@langchain/google": "^0.2.23",
 		"@langchain/openai": "^1.6.1",
 		"@modelcontextprotocol/client": "^2.2.0",
 		"@modelcontextprotocol/server": "^2.2.0",

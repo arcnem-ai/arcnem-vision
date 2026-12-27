@@ -4,7 +4,7 @@ Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, mi
 
 ## Unreleased
 
-Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider, and so do the models you choose from OpenRouter. Decision nodes can also run on Jev from TypeSafe AI.
+Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider, and so do Gemini models through the Google API and the models you choose from OpenRouter. Decision nodes can also run on Gemini Decision and on Jev from TypeSafe AI.
 
 ### Upgrading from 0.3.0
 
@@ -19,6 +19,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Image models name their adapter.** Migration `0020` adds `segmentation_adapter`, `text_reader_adapter` or `embedding_adapter` to the config of the existing Replicate models. `text_reader_adapter` replaces `ocr_adapter`; its values are `replicate_deepseek_markdown` and `replicate_dots_confidence`. A segmentation, OCR or embedding model that you added yourself for another provider now fails; before, it was sent to Replicate.
 - Migration `0021` adds generated text search columns with an index to `document_descriptions` and `document_ocr_results`. Reads and writes of these two tables wait while it runs, so expect a pause on a large database.
 - With `DOCUMENT_SEARCH_MODE=hybrid`, saving a description now makes one OpenAI embedding request. Set `lexical` to make none.
+- To use Gemini models, set `GEMINI_API_KEY` on the agents, and on the API if chat or drafting uses them. The catalog gains four `GOOGLE` chat models and the `GOOGLE` / `gemini-decision-2` decision model.
 
 ### Added
 
@@ -30,13 +31,16 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A limit on where images go.** With OpenRouter, a second company and the host it picks see your images. By default requests only go to hosts that OpenRouter lists for zero data retention. The Model Providers guide explains the settings and what a host may still keep.
 - **The model, host and cost of a call.** A node on OpenRouter records which model and host answered, the tokens, and the cost when OpenRouter reports it. Run details show it.
 - **Example workflows in a deployment.** The bootstrap adds the example workflows of the local seed that are missing, and never changes an existing one.
+- **Gemini models through the Google API.** Worker and supervisor nodes accept `gemini-4-carbon`, `gemini-4-neon`, `gemini-helium` and `gemini-4-hydrogen`. Document chat and workflow drafting accept `GOOGLE/<model>`. Requests are never stored in Google's Interactions API, but on Google's free tier what you send is used to improve its products.
+- **Gemini Decision in decision nodes.** Pick `GOOGLE` / `gemini-decision-2` to ask Google's Decisions API, with the same questions, output, errors and retry rules as the other decision models.
+- **Reasoning efforts in the model record.** `config.reasoning_efforts` lists the values of `reasoning_effort` that a model has. The editor, saving a workflow and starting a run check it.
 
 ### Changed
 
 - **Upright photos.** When the agents or the MCP tools re-encode a large photo for a model, they now apply its EXIF rotation. It was lost before, so the model saw the photo sideways. Transparent parts of an image become white in the new JPEG instead of black.
 - **Decision answers table.** A predicate no longer shows its probability as a confidence.
 - **Provider errors.** A missing or refused provider key is reported by the name of its setting, by the agents, document chat and drafting.
-- **Model compatibility.** Worker and supervisor nodes accept OpenAI, Anthropic or OpenRouter chat models. Claude models are not available in decision nodes, because the Anthropic API returns no probabilities.
+- **Model compatibility.** Worker and supervisor nodes accept OpenAI, Anthropic, Google or OpenRouter chat models. Claude models are not available in decision nodes, because the Anthropic API returns no probabilities.
 - **Who adds models.** The model catalog is shared by all organizations of an installation. Adding an OpenRouter model needs the owner or admin role; other members can use the models that are there.
 - **Storage links and models.** A signed storage link in a text or a tool result is replaced with `[link removed]` before a worker, supervisor or decision model reads it. Workflow state keeps the link.
 - **Retries in chat and drafting.** Every provider gets up to four attempts within about 20 seconds, and then a message that says what happened. Before, the retries could take more than 90 seconds.

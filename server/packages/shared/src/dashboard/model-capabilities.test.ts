@@ -128,6 +128,43 @@ describe("what a model can do", () => {
 		]);
 	});
 
+	test("an effort must be one that the model has", () => {
+		const direct = (provider: string, reasoningEfforts?: string[]) => ({
+			...model(["text"]),
+			provider,
+			label: provider,
+			openRouter: undefined,
+			reasoningEfforts,
+		});
+		const check = (
+			value: ReturnType<typeof direct>,
+			reasoning_effort?: string,
+		) => findUnfitModelNode([node("a", { reasoning_effort })], [value]);
+		expect(check(direct("OPENAI"), "none")).toBeNull();
+		expect(check(direct("ANTHROPIC"), "max")).toBeNull();
+		expect(check(direct("ANTHROPIC"), "minimal")).toBe(
+			'Node "a": ANTHROPIC cannot use reasoning_effort "minimal". Use low, medium, high, xhigh or max.',
+		);
+		expect(check(direct("GOOGLE"), "minimal")).toBeNull();
+		expect(check(direct("GOOGLE"), "none")).toContain("cannot use");
+		expect(check(direct("GOOGLE", ["low"]), "high")).toContain("Use low.");
+		// The model's own record says more than its provider.
+		const carbon = direct("GOOGLE", ["low", "medium", "high"]);
+		expect(check(carbon)).toBeNull();
+		expect(check(carbon, "")).toBeNull();
+		expect(check(carbon, "low")).toBeNull();
+		expect(check(carbon, "xhigh")).toBe(
+			'Node "a": GOOGLE cannot use reasoning_effort "xhigh". Use low, medium or high.',
+		);
+		expect(
+			getFittingWorkerModels(
+				[carbon],
+				node("a", { reasoning_effort: "xhigh" }),
+				[],
+			),
+		).toEqual([]);
+	});
+
 	test("names the node and the model that do not fit", () => {
 		const catalog = [model(["text"], ["tools"])];
 		expect(findUnfitModelNode([node("a")], catalog)).toBeNull();

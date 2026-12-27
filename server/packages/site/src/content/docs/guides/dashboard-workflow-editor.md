@@ -92,7 +92,7 @@ Literal input values can be passed with `_const:` (for example `_const:image/png
 
 Click **+ Decision node** in the canvas sidebar to place a `decision` node. In the inspector:
 
-1. Pick a model. The list only shows decision models, meaning models whose `config.decision_adapter` names a known adapter for their provider, such as `gpt-6-luna` with `openai_decisions` or `jev-1.16.0` with `typesafe_systemone`. A Jev model shows its known weak spots below the list, and a note that image decisions are experimental.
+1. Pick a model. The list only shows decision models, meaning models whose `config.decision_adapter` names a known adapter for their provider, such as `gpt-6-luna` with `openai_decisions`, `gemini-decision-2` with `google_decisions` or `jev-1.16.0` with `typesafe_systemone`. A Jev model shows its known weak spots below the list, and a note that image decisions are experimental.
 2. Set `inputKey` to the state value to judge and choose the input mode: `image_url`, `text`, or `json`.
 3. Set `outputKey`, where the answers will be written.
 4. Add questions in the questions editor. Each question has a name, a type (`predicate`, `choice`, or `score`), and instructions. Choice questions need 2 to 255 unique values; score questions need 2 to 10 unique levels ordered from low to high.
@@ -118,7 +118,7 @@ configured `true_target` and `false_target`.
 
 Before save, the canvas enforces unique node keys, model requirements, one tool per tool node, valid supervisor membership, valid condition routing targets, exactly two managed edges for each condition node, and entry-to-`END` reachability. It also checks that:
 
-- worker and supervisor nodes use an OpenAI, Anthropic or OpenRouter chat model that can do what the node needs, and decision nodes use a decision model
+- worker and supervisor nodes use an OpenAI, Anthropic, Google or OpenRouter chat model that can do what the node needs, and decision nodes use a decision model
 - decision nodes set `inputKey`, `outputKey`, a valid `input_mode`, and 1 to 400 questions with unique names matching `^[a-zA-Z][a-zA-Z0-9_]{0,63}$`
 - condition nodes with `gt`, `gte`, `lt`, or `lte` have a numeric `value`, and any `source_path` has valid segments
 

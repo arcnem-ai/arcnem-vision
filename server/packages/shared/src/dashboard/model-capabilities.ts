@@ -96,10 +96,30 @@ function getMissingCapabilities(
 	return [...images, ...closest];
 }
 
+// The efforts that a provider's models have, for a model whose record does not
+// name its own. The Go runtime has the same rules in the ValidateGeneration of
+// each client. A provider that is not here gets every effort.
+const PROVIDER_EFFORTS: Record<string, string[]> = {
+	ANTHROPIC: ["low", "medium", "high", "xhigh", "max"],
+	GOOGLE: ["minimal", "low", "medium", "high", "xhigh"],
+};
+
+// British English has no comma before "or".
+const EFFORT_LIST = new Intl.ListFormat("en-GB", { type: "disjunction" });
+
+function describeUnfitEffort(model: WorkflowModelOption, node: ModelNode) {
+	const effort = readConfig(node).reasoning_effort;
+	const efforts =
+		model.reasoningEfforts ??
+		PROVIDER_EFFORTS[model.provider.trim().toUpperCase()];
+	if (!effort || !efforts || efforts.includes(String(effort))) return null;
+	return `cannot use reasoning_effort "${effort}". Use ${EFFORT_LIST.format(efforts)}.`;
+}
+
 /**
- * Says why a model cannot run a node with these needs, or null when it can.
- * Only OpenRouter's models are described; every worker model of the direct
- * providers in the catalog can do all of it.
+ * Says why a model cannot do these things, or null when it can. Only
+ * OpenRouter's models are described; every worker model of the direct providers
+ * in the catalog can do all of it.
  */
 export function describeUnfitModel(
 	model: WorkflowModelOption,
@@ -114,15 +134,26 @@ export function describeUnfitModel(
 	return `cannot ${phrases.join(" or ")}, which this node needs.`;
 }
 
+/** Says why a model cannot run a node as it is set, or null when it can. */
+export function describeUnfitNodeModel(
+	model: WorkflowModelOption,
+	node: ModelNode,
+	nodes: ModelNode[],
+) {
+	return (
+		describeUnfitModel(model, getModelNeeds(node, nodes)) ??
+		describeUnfitEffort(model, node)
+	);
+}
+
 /** The worker models that can do what a node needs. */
 export function getFittingWorkerModels(
 	modelCatalog: WorkflowModelOption[],
 	node: ModelNode,
 	nodes: ModelNode[],
 ) {
-	const needs = getModelNeeds(node, nodes);
 	return getCompatibleWorkerModels(modelCatalog).filter(
-		(model) => describeUnfitModel(model, needs) === null,
+		(model) => describeUnfitNodeModel(model, node, nodes) === null,
 	);
 }
 
@@ -135,8 +166,7 @@ export function findUnfitModelNode(
 	for (const node of nodes) {
 		if (node.nodeType !== "worker" && node.nodeType !== "supervisor") continue;
 		const model = node.modelId ? models.get(node.modelId) : undefined;
-		const reason =
-			model && describeUnfitModel(model, getModelNeeds(node, nodes));
+		const reason = model && describeUnfitNodeModel(model, node, nodes);
 		if (reason) return `Node "${node.nodeKey}": ${model.label} ${reason}`;
 	}
 	return null;

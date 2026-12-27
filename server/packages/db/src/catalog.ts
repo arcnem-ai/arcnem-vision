@@ -191,6 +191,37 @@ export const CATALOG_MODELS = {
 		type: "chat",
 		config: {},
 	},
+	// Each Gemini model has its own thinking levels, and none can turn thinking off.
+	gemini4Carbon: {
+		provider: "GOOGLE",
+		name: "gemini-4-carbon",
+		version: "",
+		type: "chat",
+		config: { reasoning_efforts: ["low", "medium", "high"] },
+	},
+	gemini4Neon: {
+		provider: "GOOGLE",
+		name: "gemini-4-neon",
+		version: "",
+		type: "chat",
+		config: { reasoning_efforts: ["low", "medium", "high", "xhigh"] },
+	},
+	geminiHelium: {
+		provider: "GOOGLE",
+		name: "gemini-helium",
+		version: "",
+		type: "chat",
+		config: {
+			reasoning_efforts: ["minimal", "low", "medium", "high", "xhigh"],
+		},
+	},
+	gemini4Hydrogen: {
+		provider: "GOOGLE",
+		name: "gemini-4-hydrogen",
+		version: "",
+		type: "chat",
+		config: { reasoning_efforts: ["low", "medium", "high", "xhigh"] },
+	},
 	gpt6LunaDecisions: {
 		provider: "OPENAI",
 		name: "gpt-6-luna",
@@ -205,6 +236,13 @@ export const CATALOG_MODELS = {
 		version: "",
 		type: "decision",
 		config: { decision_adapter: "typesafe_systemone" },
+	},
+	geminiDecision2: {
+		provider: "GOOGLE",
+		name: "gemini-decision-2",
+		version: "",
+		type: "decision",
+		config: { decision_adapter: "google_decisions" },
 	},
 	semanticSegmentation: {
 		provider: "REPLICATE",

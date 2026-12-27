@@ -50,6 +50,16 @@ func (e *providerCallError) Error() string {
 	return fmt.Sprintf("provider request failed (status=%s)", e.status)
 }
 
+// providerFailure is an error answer of a provider that is called without an SDK.
+type providerFailure interface {
+	error
+	httpStatus() int
+	// errorCode is sanitized, and hint is a fixed sentence or empty. Neither
+	// holds the provider's own text.
+	errorCode() string
+	hint() string
+}
+
 // ContextWithExecutionID attaches the workflow run identity used by provider diagnostics.
 func ContextWithExecutionID(ctx context.Context, executionID string) context.Context {
 	return context.WithValue(ctx, executionIDContextKey{}, executionID)
@@ -131,9 +141,9 @@ func runProviderCall[T any](
 			if status == strconv.Itoa(http.StatusUnauthorized) {
 				callErr.hint = "the provider refused the key in " + apiKeySettings[model.provider]
 			}
-			var openRouterErr *OpenRouterError
-			if errors.As(err, &openRouterErr) && callErr.hint == "" {
-				callErr.hint = openRouterErr.hint()
+			var failure providerFailure
+			if errors.As(err, &failure) && callErr.hint == "" {
+				callErr.hint = failure.hint()
 			}
 			return zero, callErr
 		}
@@ -152,18 +162,11 @@ func runProviderCall[T any](
 // errorCodeField is the log field for a provider's error code. The adapter
 // sanitized the code, so it never holds a message or input content.
 func errorCodeField(err error) string {
-	code := ""
-	var decisionErr *DecisionAPIError
-	var openRouterErr *OpenRouterError
-	if errors.As(err, &decisionErr) {
-		code = decisionErr.Code
-	} else if errors.As(err, &openRouterErr) {
-		code = openRouterErr.Type
-	}
-	if code == "" {
+	var failure providerFailure
+	if !errors.As(err, &failure) || failure.errorCode() == "" {
 		return ""
 	}
-	return fmt.Sprintf(" code=%q", code)
+	return fmt.Sprintf(" code=%q", failure.errorCode())
 }
 
 type retryingDecider struct {
@@ -262,13 +265,9 @@ func providerHTTPStatus(err error) int {
 	if errors.As(err, &anthropicErr) {
 		return anthropicErr.StatusCode
 	}
-	var decisionErr *DecisionAPIError
-	if errors.As(err, &decisionErr) {
-		return decisionErr.HTTPStatusCode
-	}
-	var openRouterErr *OpenRouterError
-	if errors.As(err, &openRouterErr) {
-		return openRouterErr.HTTPStatusCode
+	var failure providerFailure
+	if errors.As(err, &failure) {
+		return failure.httpStatus()
 	}
 	return 0
 }

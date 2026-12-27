@@ -133,6 +133,12 @@ export default defineRailway(() => {
 				description: "Anthropic API key, needed to run Claude models.",
 				isOptional: true,
 			},
+			GEMINI_API_KEY: {
+				value: "",
+				description:
+					"Gemini API key from Google AI Studio, needed to run Gemini models.",
+				isOptional: true,
+			},
 			OPENROUTER_API_KEY: {
 				value: "",
 				description:
@@ -180,6 +186,7 @@ export default defineRailway(() => {
 		S3_USE_PATH_STYLE: api.env.S3_USE_PATH_STYLE,
 		OPENAI_API_KEY: api.env.OPENAI_API_KEY,
 		ANTHROPIC_API_KEY: api.env.ANTHROPIC_API_KEY,
+		GEMINI_API_KEY: api.env.GEMINI_API_KEY,
 		OPENROUTER_API_KEY: api.env.OPENROUTER_API_KEY,
 		OPENROUTER_DATA_POLICY: api.env.OPENROUTER_DATA_POLICY,
 	};

@@ -33,10 +33,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image"
-	"maps"
 	"net/http"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
@@ -52,8 +49,6 @@ const (
 	typeSafeImageMinSide  = 280
 	typeSafeImageMaxSide  = 1568
 	typeSafeImageMaxBytes = 16 * 1024 * 1024
-
-	typeSafeNoul = "noul"
 )
 
 type TypeSafeDecider struct {
@@ -79,46 +74,6 @@ func newTypeSafeDecider(modelName string, baseURL string) (*TypeSafeDecider, err
 	}, nil
 }
 
-// orderedObject keeps the order of its fields. Jev leans toward the first
-// option, so the order a person chose must reach the model; a Go map would
-// sort the options by name.
-type orderedObject []orderedField
-
-type orderedField struct {
-	Key   string
-	Value any
-}
-
-func (o orderedObject) MarshalJSON() ([]byte, error) {
-	var out bytes.Buffer
-	out.WriteByte('{')
-	for index, field := range o {
-		if index > 0 {
-			out.WriteByte(',')
-		}
-		key, err := json.Marshal(field.Key)
-		if err != nil {
-			return nil, err
-		}
-		value, err := json.Marshal(field.Value)
-		if err != nil {
-			return nil, err
-		}
-		out.Write(key)
-		out.WriteByte(':')
-		out.Write(value)
-	}
-	out.WriteByte('}')
-	return out.Bytes(), nil
-}
-
-type typeSafeQuestion struct {
-	Type         string `json:"type"`
-	Instructions string `json:"instructions"`
-	// Criteria is an orderedObject for a choice and a list for a score.
-	Criteria any `json:"criteria,omitempty"`
-}
-
 type typeSafeAsset struct {
 	Type       string `json:"type"`
 	Format     string `json:"format"`
@@ -132,18 +87,9 @@ type typeSafeRequest struct {
 	Assets    map[string]typeSafeAsset `json:"assets,omitempty"`
 }
 
-type typeSafeAnswer struct {
-	Type          string             `json:"type"`
-	Noul          *float64           `json:"noul"`
-	Choice        string             `json:"choice"`
-	Score         *float64           `json:"score"`
-	Confidence    *float64           `json:"confidence"`
-	Probabilities map[string]float64 `json:"probabilities"`
-}
-
 type typeSafeResponse struct {
 	Model   string                    `json:"model"`
-	Answers map[string]typeSafeAnswer `json:"answers"`
+	Answers map[string]decisionAnswer `json:"answers"`
 	Usage   struct {
 		InputTokens int `json:"input_tokens"`
 	} `json:"usage"`
@@ -161,11 +107,13 @@ func (d *TypeSafeDecider) Decide(ctx context.Context, request DecisionRequest) (
 	if len(body) > typeSafeMaxBodyBytes {
 		return nil, &DecisionInputError{Reason: "the request is over Jev's limit of 32 MiB"}
 	}
-	var headers map[string]string
+	headers := bearerHeader(d.apiKey)
 	if len(mapped.Assets) > 0 {
-		headers = map[string]string{typeSafeImagesHeader: "true"}
+		headers[typeSafeImagesHeader] = "true"
 	}
-	responseBody, err := postDecision(ctx, d.httpClient, d.baseURL+"/v1/systemone", d.apiKey, headers, body, typeSafeErrorCode)
+	responseBody, err := postDecision(ctx, d.httpClient, d.baseURL+"/v1/systemone", headers, body, func(status int, body []byte) error {
+		return &DecisionAPIError{HTTPStatusCode: status, Code: typeSafeErrorCode(body)}
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +121,15 @@ func (d *TypeSafeDecider) Decide(ctx context.Context, request DecisionRequest) (
 	if err := json.Unmarshal(responseBody, &decoded); err != nil {
 		return nil, &DecisionResponseError{Reason: "response body is not valid JSON"}
 	}
-	return mapTypeSafeResponse(request.Questions, decoded)
+	answers, err := mapDecisionAnswers(request.Questions, decoded.Answers)
+	if err != nil {
+		return nil, err
+	}
+	return &DecisionResult{
+		Model:   decoded.Model,
+		Answers: answers,
+		Usage:   DecisionUsage{InputTokens: decoded.Usage.InputTokens},
+	}, nil
 }
 
 func (d *TypeSafeDecider) buildRequest(request DecisionRequest) (*typeSafeRequest, error) {
@@ -202,31 +158,8 @@ func (d *TypeSafeDecider) buildRequest(request DecisionRequest) (*typeSafeReques
 	}
 
 	for _, question := range request.Questions {
-		wire := typeSafeQuestion{Type: question.Type, Instructions: question.Instructions}
-		switch question.Type {
-		case DecisionQuestionPredicate:
-			wire.Type = typeSafeNoul
-		case DecisionQuestionChoice:
-			criteria := orderedObject{}
-			for _, choice := range question.Choices {
-				field := orderedField{Key: choice.Value}
-				if choice.Description != "" {
-					field.Value = choice.Description
-				}
-				criteria = append(criteria, field)
-			}
-			wire.Criteria = criteria
-		case DecisionQuestionScore:
-			criteria := make([]string, 0, len(question.Levels))
-			for _, level := range question.Levels {
-				text := level.Value
-				if level.Description != "" {
-					text += ": " + level.Description
-				}
-				criteria = append(criteria, text)
-			}
-			wire.Criteria = criteria
-		default:
+		wire, ok := newDecisionQuestion(question, nil)
+		if !ok {
 			return nil, &DecisionInputError{Reason: "Jev questions must be predicate, choice or score"}
 		}
 		mapped.Questions = append(mapped.Questions, orderedField{Key: question.Name, Value: wire})
@@ -281,52 +214,6 @@ func typeSafeImage(dataURL string) (*typeSafeAsset, error) {
 		Format:     format,
 		DataBase64: base64.StdEncoding.EncodeToString(prepared.Data),
 	}, nil
-}
-
-func mapTypeSafeResponse(questions []DecisionQuestion, decoded typeSafeResponse) (*DecisionResult, error) {
-	result := &DecisionResult{
-		Model:   decoded.Model,
-		Answers: make([]DecisionAnswer, 0, len(decoded.Answers)),
-		Usage:   DecisionUsage{InputTokens: decoded.Usage.InputTokens},
-	}
-	byName := make(map[string]DecisionQuestion, len(questions))
-	for _, question := range questions {
-		byName[question.Name] = question
-	}
-	// ValidateDecisionResult reports a missing question, an unknown one and an
-	// answer of the wrong type.
-	for _, name := range slices.Sorted(maps.Keys(decoded.Answers)) {
-		answer, question := decoded.Answers[name], byName[name]
-		mapped := DecisionAnswer{Name: name, Type: answer.Type, Confidence: answer.Confidence}
-		var options []DecisionOption
-		key := func(index int) string { return strconv.Itoa(index) }
-		switch answer.Type {
-		case typeSafeNoul:
-			mapped.Type = DecisionQuestionPredicate
-			mapped.Probability = answer.Noul
-		case DecisionQuestionChoice:
-			mapped.Choice = answer.Choice
-			options = question.Choices
-			key = func(index int) string { return options[index].Value }
-		case DecisionQuestionScore:
-			mapped.Score = answer.Score
-			options = question.Levels
-		default:
-			return nil, &DecisionResponseError{Reason: "unknown answer type"}
-		}
-		if question.Type == mapped.Type {
-			for index, option := range options {
-				if probability, ok := answer.Probabilities[key(index)]; ok {
-					mapped.Probabilities = append(mapped.Probabilities, DecisionProbability{Value: option.Value, Probability: probability})
-				}
-			}
-			if len(mapped.Probabilities) != len(answer.Probabilities) {
-				return nil, &DecisionResponseError{Reason: "a probability does not belong to any option of its question"}
-			}
-		}
-		result.Answers = append(result.Answers, mapped)
-	}
-	return result, nil
 }
 
 // typeSafeErrorCode reads a machine-readable code from `detail`. It never
