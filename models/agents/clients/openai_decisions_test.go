@@ -31,9 +31,9 @@ func newTestDecider(t *testing.T, handler http.HandlerFunc) *OpenAIDecider {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	t.Setenv("OPENAI_API_KEY", "test-key")
-	decider, err := NewOpenAIDecider("gpt-6-luna")
+	decider, err := newOpenAIDecider("gpt-6-luna", "")
 	if err != nil {
-		t.Fatalf("NewOpenAIDecider returned error: %v", err)
+		t.Fatalf("newOpenAIDecider returned error: %v", err)
 	}
 	decider.baseURL = server.URL + "/v1"
 	return decider
@@ -136,7 +136,7 @@ func TestOpenAIDeciderErrors(t *testing.T) {
 	}
 
 	t.Setenv("OPENAI_API_KEY", "")
-	if _, err := NewOpenAIDecider("gpt-6-luna"); err == nil || err.Error() != "OPENAI_API_KEY not set" {
+	if _, err := newOpenAIDecider("gpt-6-luna", ""); err == nil || err.Error() != "OPENAI_API_KEY not set" {
 		t.Fatalf("expected missing key error, got %v", err)
 	}
 }
@@ -193,7 +193,7 @@ func TestDeciderRetry(t *testing.T) {
 	}
 
 	output := logs.String()
-	if !strings.Contains(output, `node="quality_gate"`) || !strings.Contains(output, "request_sha256=") {
+	if !strings.Contains(output, `node="quality_gate"`) || !strings.Contains(output, "latency_ms=") {
 		t.Fatalf("expected provider diagnostics, got %s", output)
 	}
 	for _, secret := range []string{"private text", "Shared context", "AAAA", "test-key", "total"} {

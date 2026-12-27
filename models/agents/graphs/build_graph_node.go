@@ -9,7 +9,7 @@ import (
 )
 
 // BuildGraphNode dispatches to the appropriate builder based on node type.
-// Supervisor nodes are handled separately by BuildGraph (not through this function).
+// BuildGraph builds supervisor, condition and decision nodes itself.
 func BuildGraphNode(
 	node *SnapshotNode,
 	modelClient any,
@@ -27,12 +27,6 @@ func BuildGraphNode(
 		return BuildWorkerNode(node, modelClient, mcpClient)
 	case "tool":
 		return BuildToolNode(node, mcpClient)
-	case "supervisor":
-		return nil, fmt.Errorf("supervisor node %q must be built via BuildSupervisorRoutingNode, not BuildGraphNode", node.Node.NodeKey)
-	case "condition":
-		return nil, fmt.Errorf("condition node %q must be built via BuildConditionNode, not BuildGraphNode", node.Node.NodeKey)
-	case "decision":
-		return nil, fmt.Errorf("decision node %q must be built via BuildDecisionNode, not BuildGraphNode", node.Node.NodeKey)
 	default:
 		return nil, fmt.Errorf("unknown node type %q", node.Node.NodeType)
 	}

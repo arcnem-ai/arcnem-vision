@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -28,7 +27,7 @@ func RegisterSearchDocumentsInScope(server *mcp.Server) error {
 			return nil, SearchDocumentsInScopeOutput{}, err
 		}
 
-		return buildToolResult(SearchDocumentsInScopeOutput{Matches: matches})
+		return nil, SearchDocumentsInScopeOutput{Matches: matches}, nil
 	})
 
 	return nil
@@ -54,7 +53,7 @@ func RegisterBrowseDocumentsInScope(server *mcp.Server) error {
 			return nil, SearchDocumentsInScopeOutput{}, err
 		}
 
-		return buildToolResult(SearchDocumentsInScopeOutput{Matches: matches})
+		return nil, SearchDocumentsInScopeOutput{Matches: matches}, nil
 	})
 
 	return nil
@@ -80,19 +79,8 @@ func RegisterReadDocumentContext(server *mcp.Server) error {
 			return nil, ReadDocumentContextOutput{}, err
 		}
 
-		return buildToolResult(ReadDocumentContextOutput{Documents: documents})
+		return nil, ReadDocumentContextOutput{Documents: documents}, nil
 	})
 
 	return nil
-}
-
-func buildToolResult[T any](payload T) (*mcp.CallToolResult, T, error) {
-	outJSON, err := json.Marshal(payload)
-	if err != nil {
-		return nil, payload, err
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{&mcp.TextContent{Text: string(outJSON)}},
-	}, payload, nil
 }

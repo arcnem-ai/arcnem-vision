@@ -19,10 +19,6 @@ type OpenAIClient struct {
 	model  string
 }
 
-func NewOpenAIClient(modelName string) (*OpenAIClient, error) {
-	return newOpenAIClient(modelName, "")
-}
-
 func newOpenAIClient(modelName string, baseURL string) (*OpenAIClient, error) {
 	key, err := requireAPIKey(enums.ModelProviderOpenAI)
 	if err != nil {
@@ -43,8 +39,6 @@ func (m *OpenAIClient) Call(ctx context.Context, prompt string, options ...llms.
 	}
 	return r.Choices[0].Content, nil
 }
-
-func (m *OpenAIClient) SupportsReasoning() bool { return true }
 
 func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.MessageContent, options ...llms.CallOption) (*llms.ContentResponse, error) {
 	s, ok := ctx.Value(generationContextKey{}).(*generationSession)

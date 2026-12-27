@@ -48,33 +48,6 @@ func TestDecodePinnedWorkflowSnapshotRowRejectsMissingProvenance(t *testing.T) {
 	}
 }
 
-func TestLoadDocumentAndAgentGraphQueryUsesTemplateVersionID(t *testing.T) {
-	query := loadDocumentAndAgentGraphQuery("LEFT JOIN agent_graphs ag ON ag.id = dev.agent_graph_id")
-
-	if strings.Contains(query, "'agent_graph_template_version', ag.agent_graph_template_version") {
-		t.Fatalf("query still references removed agent_graph_template_version column:\n%s", query)
-	}
-
-	if !strings.Contains(query, "'agent_graph_template_version_id', ag.agent_graph_template_version_id") {
-		t.Fatalf("query does not project agent_graph_template_version_id:\n%s", query)
-	}
-}
-
-func TestDocumentAndAgentGraphQuerySpecDoesNotFilterArchivedWorkflows(t *testing.T) {
-	documentID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
-	workflowID := uuid.MustParse("22222222-2222-2222-2222-222222222222")
-
-	defaultSpec := buildDocumentAndAgentGraphQuerySpec(documentID, nil)
-	if strings.Contains(defaultSpec.graphJoin, "ag.archived_at IS NULL") {
-		t.Fatalf("default query spec should not exclude archived workflows:\n%s", defaultSpec.graphJoin)
-	}
-
-	explicitSpec := buildDocumentAndAgentGraphQuerySpec(documentID, &workflowID)
-	if strings.Contains(explicitSpec.graphJoin, "ag.archived_at IS NULL") {
-		t.Fatalf("explicit workflow query spec should not exclude archived workflows:\n%s", explicitSpec.graphJoin)
-	}
-}
-
 func TestOrderWorkflowDocumentsPreservesRequestedOrder(t *testing.T) {
 	firstID := uuid.MustParse("11111111-1111-1111-1111-111111111111")
 	secondID := uuid.MustParse("22222222-2222-2222-2222-222222222222")

@@ -12,6 +12,7 @@ import (
 	"github.com/inngest/inngestgo"
 	"github.com/inngest/inngestgo/step"
 	"github.com/oklog/ulid/v2"
+	"gorm.io/gorm"
 )
 
 type uploadGraphRun struct {
@@ -32,19 +33,7 @@ func uploadRunID(inngestRunID string) (string, error) {
 	return uuid.UUID(id).String(), nil
 }
 
-func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.ProcessDocumentUploadInput]) (any, error) {
-	db, ok := GetDBClient(ctx)
-	if !ok {
-		return nil, inngestgo.NoRetryError(fmt.Errorf("db not found in context"))
-	}
-	s3Client, ok := GetS3Client(ctx)
-	if !ok {
-		return nil, inngestgo.NoRetryError(fmt.Errorf("s3 not found in context"))
-	}
-	mcpClient, ok := GetMCPClient(ctx)
-	if !ok {
-		return nil, inngestgo.NoRetryError(fmt.Errorf("mcp not found in context"))
-	}
+func ProcessDocumentUpload(ctx context.Context, db *gorm.DB, s3Client *clients.S3Client, mcpClient *clients.MCPClient, input inngestgo.Input[inputs.ProcessDocumentUploadInput]) (any, error) {
 
 	if input.Event.Data.OrganizationID == uuid.Nil {
 		return nil, inngestgo.NoRetryError(fmt.Errorf(

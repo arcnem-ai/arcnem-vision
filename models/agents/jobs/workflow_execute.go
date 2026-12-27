@@ -13,23 +13,11 @@ import (
 	"gorm.io/gorm"
 )
 
-func ExecuteWorkflow(ctx context.Context, input inngestgo.Input[inputs.ExecuteWorkflowInput]) (any, error) {
-	db, ok := GetDBClient(ctx)
-	if !ok {
-		return nil, inngestgo.NoRetryError(fmt.Errorf("db not found in context"))
-	}
+func ExecuteWorkflow(ctx context.Context, db *gorm.DB, s3Client *clients.S3Client, mcpClient *clients.MCPClient, input inngestgo.Input[inputs.ExecuteWorkflowInput]) (any, error) {
 	executionID := input.Event.Data.ExecutionID.String()
 	organizationID := input.Event.Data.OrganizationID.String()
 	failRun := func(runErr error) (any, error) {
 		return finishRun(ctx, db, executionID, organizationID, graphs.FailedRun(runErr))
-	}
-	s3Client, ok := GetS3Client(ctx)
-	if !ok {
-		return failRun(fmt.Errorf("s3 not found in context"))
-	}
-	mcpClient, ok := GetMCPClient(ctx)
-	if !ok {
-		return failRun(fmt.Errorf("mcp not found in context"))
 	}
 
 	payload, err := step.Run(ctx, "load-documents-and-agent-graph", func(ctx context.Context) (*load.WorkflowExecutionPayload, error) {

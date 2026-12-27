@@ -41,10 +41,6 @@ type AnthropicClient struct {
 	model  string
 }
 
-func NewAnthropicClient(modelName string) (*AnthropicClient, error) {
-	return newAnthropicClient(modelName, "")
-}
-
 func newAnthropicClient(modelName string, baseURL string) (*AnthropicClient, error) {
 	key, err := requireAPIKey(enums.ModelProviderAnthropic)
 	if err != nil {
@@ -73,8 +69,6 @@ func (m *AnthropicClient) Call(ctx context.Context, prompt string, options ...ll
 	}
 	return r.Choices[0].Content, nil
 }
-
-func (m *AnthropicClient) SupportsReasoning() bool { return true }
 
 func (m *AnthropicClient) ValidateGeneration(config GenerationConfig) error {
 	switch config.ReasoningEffort {

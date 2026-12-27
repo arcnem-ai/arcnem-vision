@@ -68,14 +68,6 @@ func (r supervisorRouter) route(ctx context.Context, state map[string]any) (map[
 		return nil, r.wrapRouteError(iteration, err)
 	}
 
-	log.Printf(
-		"graph supervisor_route node=%s iteration=%d members=%v message_count=%d",
-		r.nodeKey,
-		iteration,
-		r.cfg.Members,
-		len(inputMessages),
-	)
-
 	next, err := r.routeNext(ctx, inputMessages)
 	if err != nil {
 		return nil, r.wrapRouteError(iteration, err)
@@ -86,7 +78,7 @@ func (r supervisorRouter) route(ctx context.Context, state map[string]any) (map[
 		return nil, r.wrapRouteError(iteration, err)
 	}
 
-	r.logRouteDecision(iteration, next)
+	log.Printf("graph supervisor_route node=%s iteration=%d next=%s", r.nodeKey, iteration, next)
 	return delta, nil
 }
 
@@ -236,25 +228,6 @@ func (r supervisorRouter) wrapRouteError(iteration int, err error) error {
 		err,
 	)
 	return fmt.Errorf("supervisor node %q: %w", r.nodeKey, err)
-}
-
-func (r supervisorRouter) logRouteDecision(iteration int, next string) {
-	if next == "FINISH" {
-		log.Printf(
-			"graph supervisor_route node=%s iteration=%d next=FINISH total_iterations=%d",
-			r.nodeKey,
-			iteration,
-			iteration,
-		)
-		return
-	}
-
-	log.Printf(
-		"graph supervisor_route node=%s iteration=%d next=%s",
-		r.nodeKey,
-		iteration,
-		next,
-	)
 }
 
 func nextSupervisorIteration(state map[string]any) int {

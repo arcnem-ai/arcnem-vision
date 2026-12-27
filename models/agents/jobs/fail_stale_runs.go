@@ -8,6 +8,7 @@ import (
 	"github.com/arcnem-ai/arcnem-vision/models/agents/graphs"
 	"github.com/inngest/inngestgo"
 	"github.com/inngest/inngestgo/step"
+	"gorm.io/gorm"
 )
 
 const staleRunSchedule = "*/10 * * * *"
@@ -16,11 +17,7 @@ const staleRunSchedule = "*/10 * * * *"
 // lost, or the agents died until the repeats were used up. Each run is closed in
 // its own step. A replayed step returns the deliveries that are still pending, so
 // a webhook is neither lost nor sent twice.
-func FailStaleRuns(ctx context.Context, _ inngestgo.Input[map[string]any]) (any, error) {
-	db, ok := GetDBClient(ctx)
-	if !ok {
-		return nil, inngestgo.NoRetryError(fmt.Errorf("db not found in context"))
-	}
+func FailStaleRuns(ctx context.Context, db *gorm.DB) (any, error) {
 	runs, err := step.Run(ctx, "find-stale-runs", func(ctx context.Context) ([]graphs.StaleRun, error) {
 		return graphs.FindStaleRuns(ctx, db)
 	})

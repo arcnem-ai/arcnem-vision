@@ -38,7 +38,7 @@ func TestLiveDecisions(t *testing.T) {
 	if os.Getenv("OPENAI_API_KEY") == "" {
 		t.Fatal("OPENAI_API_KEY required for provider_live")
 	}
-	decider, err := clients.NewOpenAIDecider("gpt-6-luna")
+	decider, err := clients.NewDecider("OPENAI", "gpt-6-luna", `{"decision_adapter":"openai_decisions"}`)
 	if err != nil {
 		t.Fatal(err)
 	}

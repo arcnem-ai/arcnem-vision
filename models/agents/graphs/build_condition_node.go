@@ -33,7 +33,6 @@ type conditionConfig struct {
 type ConditionRoutingResult struct {
 	Node              *NodeToAdd
 	ConditionalEdgeFn func(ctx context.Context, state map[string]any) string
-	Config            conditionConfig
 }
 
 func parseConditionConfig(snapshotNode *SnapshotNode) (conditionConfig, error) {
@@ -131,7 +130,6 @@ func BuildConditionNode(snapshotNode *SnapshotNode) (*ConditionRoutingResult, er
 			}
 			return cfg.FalseTarget
 		},
-		Config: cfg,
 	}, nil
 }
 

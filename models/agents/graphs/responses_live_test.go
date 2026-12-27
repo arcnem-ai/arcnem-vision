@@ -40,7 +40,7 @@ func TestLiveResponses(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	model, err := clients.NewOpenAIClient("gpt-5.6-luna")
+	model, err := liveModel("OPENAI", "gpt-5.6-luna")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,4 +100,13 @@ func TestLiveResponses(t *testing.T) {
 		t.Fatalf("unexpected image result: %+v", description)
 	}
 	t.Logf("Luna low reasoning + structured image extraction: %s", result["answer"])
+}
+
+// liveModel is the client that a run gets for this model.
+func liveModel(provider string, modelName string) (llms.Model, error) {
+	client, err := clients.NewModelClient(provider, modelName)
+	if err != nil {
+		return nil, err
+	}
+	return client.(llms.Model), nil
 }

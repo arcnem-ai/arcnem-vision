@@ -81,14 +81,12 @@ func TestProviderRetryHandles500ThenSuccessWithSafeDiagnostics(t *testing.T) {
 		`attempt=1 max_attempts=3 status="500"`,
 		`attempt=2 max_attempts=3 status="ok"`,
 		"latency_ms=",
-		"request_bytes=",
-		"request_sha256=",
 	} {
 		if !strings.Contains(output, expected) {
 			t.Errorf("expected diagnostics to contain %q, got %q", expected, output)
 		}
 	}
-	for _, secret := range []string{"private prompt", "secret.invalid", "api-secret"} {
+	for _, secret := range []string{"private prompt", "secret.invalid", "api-secret", "request_sha256"} {
 		if strings.Contains(output, secret) {
 			t.Errorf("diagnostics leaked %q: %q", secret, output)
 		}

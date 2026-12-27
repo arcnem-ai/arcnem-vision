@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
@@ -31,10 +30,7 @@ func RegisterCreateDocumentDescription(server *mcp.Server) error {
 		}
 
 		out := CreateDocumentDescriptionOutput{DescriptionID: saved.ID, Text: saved.Text}
-		outJSON, _ := json.Marshal(out)
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: string(outJSON)}},
-		}, out, nil
+		return nil, out, nil
 	})
 
 	return nil

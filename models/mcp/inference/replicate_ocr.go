@@ -2,7 +2,6 @@ package inference
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
@@ -59,8 +58,6 @@ func extractOCRText(raw any) string {
 	switch value := raw.(type) {
 	case string:
 		return cleanOCRText(value)
-	case []byte:
-		return cleanOCRText(string(value))
 	case []any:
 		parts := make([]string, 0, len(value))
 		for _, item := range value {
@@ -174,25 +171,13 @@ func collectOCRConfidence(raw any, out *[]float64) {
 	}
 }
 
+// normalizeConfidenceNumber reads a confidence from a decoded JSON value, on a
+// scale of 0 to 1 or of 0 to 100.
 func normalizeConfidenceNumber(value any) (float64, bool) {
 	var raw float64
 	switch typed := value.(type) {
 	case float64:
 		raw = typed
-	case float32:
-		raw = float64(typed)
-	case int:
-		raw = float64(typed)
-	case int32:
-		raw = float64(typed)
-	case int64:
-		raw = float64(typed)
-	case json.Number:
-		parsed, err := typed.Float64()
-		if err != nil {
-			return 0, false
-		}
-		raw = parsed
 	case string:
 		parsed, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
 		if err != nil {
