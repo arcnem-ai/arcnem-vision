@@ -2,6 +2,8 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 
 export default defineConfig({
+	// The canonical links, the sitemap and llms.txt take their address from here.
+	site: "https://vision-docs.arcnem.ai",
 	integrations: [
 		starlight({
 			title: "Arcnem Vision",

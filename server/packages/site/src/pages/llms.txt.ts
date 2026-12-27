@@ -1,3 +1,5 @@
+import type { APIContext } from "astro";
+
 type DocModule = {
 	frontmatter?: {
 		title?: string;
@@ -49,9 +51,8 @@ function toSlug(path: string) {
 	return relativePath;
 }
 
-function toHref(slug: string) {
-	// Keep links relative so the file works at the domain root or a subpath.
-	return slug ? `${slug}/` : "./";
+function toHref(slug: string, site: URL) {
+	return new URL(slug ? `${slug}/` : "", site).href;
 }
 
 function isJapaneseDoc(slug: string) {
@@ -96,7 +97,7 @@ function formatSection(title: string, docs: DocLink[]) {
 	].join("\n");
 }
 
-function getDocs() {
+function getDocs(site: URL) {
 	return Object.entries(docModules)
 		.map(([path, module]) => {
 			const slug = toSlug(path);
@@ -110,15 +111,20 @@ function getDocs() {
 				title,
 				description: module.frontmatter?.description?.trim() ?? "",
 				slug,
-				href: toHref(slug),
+				href: toHref(slug, site),
 			};
 		})
 		.filter((doc): doc is DocLink => doc !== null)
 		.sort(compareDocs);
 }
 
-export function GET() {
-	const docs = getDocs();
+export function GET({ site }: APIContext) {
+	if (!site) {
+		throw new Error("llms.txt needs `site` in astro.config.mjs");
+	}
+
+	const docs = getDocs(site);
+	const home = docs.find((doc) => doc.slug === "");
 	const englishDocs = docs.filter((doc) => !isJapaneseDoc(doc.slug));
 	const japaneseDocs = docs.filter((doc) => isJapaneseDoc(doc.slug));
 
@@ -136,7 +142,7 @@ export function GET() {
 	const body = [
 		"# Arcnem Vision",
 		"",
-		"> Documentation for Arcnem Vision, a vision-native AI stack with a Bun API, React dashboard, Go agent services, and MCP tools.",
+		`> ${home?.description}`,
 		"",
 		"Use the English docs for the primary product and implementation context. The optional section links to the Japanese mirror of the same documentation.",
 		"",

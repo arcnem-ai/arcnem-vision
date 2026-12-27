@@ -28,6 +28,22 @@ describe("documents", () => {
 		expect(read("README.ja.md")).toContain(`${count} 個のツール`);
 	});
 
+	test("describe Arcnem Vision with the same words", () => {
+		for (const [home, readme] of [
+			[`${docs}/index.mdx`, "README.md"],
+			[`${docs}/ja/index.mdx`, "README.ja.md"],
+		]) {
+			const page = read(home);
+			const description = page.match(/^description: (.+)$/m)?.[1];
+			expect(description).toStartWith("Arcnem Vision");
+			expect(page).toContain(`  tagline: ${description}`);
+			// The first paragraph under the header.
+			expect(read(readme).split("\n---\n\n")[1]?.split("\n")[0]).toBe(
+				description,
+			);
+		}
+	});
+
 	test("in Japanese list every Service API route of the English ones", () => {
 		for (const [english, japanese] of [
 			["README.md", "README.ja.md"],
