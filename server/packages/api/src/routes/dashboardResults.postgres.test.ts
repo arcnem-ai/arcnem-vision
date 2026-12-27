@@ -20,6 +20,8 @@ import {
 	type RunsResponse,
 	resultsResponseSchema,
 	runsResponseSchema,
+	type WorkflowAgreement,
+	workflowAgreementsResponseSchema,
 } from "@arcnem-vision/shared";
 import type { RedisClient } from "bun";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
@@ -57,6 +59,10 @@ beforeAll(async () => {
 		(await import("./dashboardResults")).dashboardResultsRouter,
 	);
 	router.route("/", (await import("./dashboardRuns")).dashboardRunsRouter);
+	router.route(
+		"/",
+		(await import("./dashboardWorkflows")).dashboardWorkflowsRouter,
+	);
 	router.route(
 		"/",
 		(await import("./dashboardOverview")).dashboardOverviewRouter,
@@ -191,8 +197,29 @@ async function seedOrganization(db: PGDB, role = "member") {
 					body: JSON.stringify({ count }),
 				},
 			),
-		review: (runId: string, method = "PUT", signedIn = true) =>
-			app(signedIn).request(`/api/dashboard/runs/${runId}/review`, { method }),
+		review: (
+			runId: string,
+			review: object | null = { verdict: "right" },
+			signedIn = true,
+		) =>
+			app(signedIn).request(
+				`/api/dashboard/runs/${runId}/review`,
+				review
+					? {
+							method: "PUT",
+							headers: { "content-type": "application/json" },
+							body: JSON.stringify(review),
+						}
+					: { method: "DELETE" },
+			),
+		async agreements(query = ""): Promise<WorkflowAgreement[]> {
+			const response = await app(true).request(
+				`/api/dashboard/workflows/agreement${query}`,
+			);
+			expect(response.status).toBe(200);
+			return workflowAgreementsResponseSchema.parse(await response.json())
+				.agreements;
+		},
 		needsPerson: (query = "") => list(`?list=needs_person${query}`),
 		read: (query = "") => list(`?list=read${query}`),
 		requestRuns: (query: string) =>
@@ -1249,7 +1276,13 @@ describePostgres("a finished review in PostgreSQL", () => {
 			const response = await org.review(runId);
 			expect(response.status).toBe(200);
 			const { review } = await response.json();
-			expect(review).toEqual({ by: "Results Test", at: expect.any(String) });
+			expect(review).toEqual({
+				verdict: "right",
+				note: null,
+				correctAnswer: null,
+				by: "Results Test",
+				at: expect.any(String),
+			});
 			const left = await org.needsPerson();
 			expect(left.count).toBe(1);
 			expect(left.results.map((line) => line.runId)).toEqual([other]);
@@ -1289,7 +1322,7 @@ describePostgres("a finished review in PostgreSQL", () => {
 			const runId = await org.addRun(workflow, unsure);
 			await org.review(runId);
 			for (let time = 0; time < 2; time += 1) {
-				const response = await org.review(runId, "DELETE");
+				const response = await org.review(runId, null);
 				expect(await response.json()).toEqual({ review: null });
 			}
 			expect((await org.needsPerson()).results).toMatchObject([
@@ -1333,7 +1366,7 @@ describePostgres("a finished review in PostgreSQL", () => {
 
 			await org.review(runId);
 			published.length = 0;
-			expect((await second.review(runId, "DELETE")).status).toBe(404);
+			expect((await second.review(runId, null)).status).toBe(404);
 			expect(published).toEqual([]);
 			expect((await org.needsPerson()).count).toBe(0);
 			expect((await org.read()).results[0]?.document?.name).toBe(
@@ -1344,21 +1377,247 @@ describePostgres("a finished review in PostgreSQL", () => {
 			expect((await second.runs("limit=5")).runs).toEqual([]);
 		}));
 
-	test("only for a run that needs review, and with a session", () =>
+	test("only for a run that finished, and with a session", () =>
 		withRollback(async (db) => {
 			const org = await seedOrganization(db);
 			const workflow = await org.addWorkflow([decision(["load_secured"])]);
 			const failed = await org.addRun(workflow, { status: "failed" });
-			const sure = await org.addRun(workflow, {
-				finalState: { check: { load_secured: yes(0.97) } },
-			});
-			for (const runId of [failed, sure]) {
+			const running = await org.addRun(workflow, { status: "running" });
+			for (const runId of [failed, running]) {
 				expect((await org.review(runId)).status).toBe(409);
 			}
 			expect((await org.review(randomUUID())).status).toBe(404);
 			expect((await org.review("no-id")).status).toBe(400);
-			expect((await org.review(failed, "PUT", false)).status).toBe(401);
+			expect((await org.review(failed, undefined, false)).status).toBe(401);
 			expect(await db.select().from(schema.agentGraphRunReviews)).toEqual([]);
+		}));
+
+	test("says wrong, with a note and the right answer, also when the run was sure", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const { id } = await org.addDocument();
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const runId = await org.addRun(workflow, {
+				documentIds: [id],
+				finalState: { check: { load_secured: yes(0.97) } },
+				graphSnapshot: {
+					nodes: [
+						{
+							node: { node_key: "check_load" },
+							model: { provider: "OPENAI", name: "gpt-6-luna" },
+						},
+					],
+				},
+				graphSnapshotHash: "a".repeat(64),
+			});
+			const wrong = {
+				verdict: "wrong",
+				note: "  One strap is open. ",
+				correctAnswer: "No",
+			};
+			const response = await org.review(runId, wrong);
+			expect(response.status).toBe(200);
+			const said = {
+				verdict: "wrong",
+				note: "One strap is open.",
+				correctAnswer: "No",
+				by: "Results Test",
+			};
+			expect((await response.json()).review).toMatchObject(said);
+			expect((await org.read()).results).toMatchObject([
+				{ runId, state: "done", answer: "Yes", review: said },
+			]);
+			// What was judged stays with it, whatever becomes of the workflow.
+			expect(await db.select().from(schema.agentGraphRunReviews)).toMatchObject(
+				[
+					{
+						answer: "Yes",
+						question: "Load secured",
+						nodeKey: "check_load",
+						modelProvider: "OPENAI",
+						modelName: "gpt-6-luna",
+					},
+				],
+			);
+
+			// The same again changes nothing. Another opinion is not lost silently.
+			expect((await org.review(runId, wrong)).status).toBe(200);
+			expect((await org.review(runId)).status).toBe(409);
+			expect(
+				(await org.review(runId, { ...wrong, note: "Too dark" })).status,
+			).toBe(409);
+			expect(published.map(({ reason }) => reason)).toEqual(["run-reviewed"]);
+		}));
+
+	test("wrong ends the review of a run that needs one", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const runId = await org.addRun(workflow, unsure);
+			await org.review(runId, { verdict: "wrong" });
+			expect((await org.needsPerson()).count).toBe(0);
+		}));
+
+	test("a review that was taken back keeps its row, and the next one stands", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const runId = await org.addRun(workflow, unsure);
+			await org.review(runId);
+			await org.review(runId, null);
+			await org.review(runId, { verdict: "wrong", correctAnswer: "No" });
+			expect(
+				await db
+					.select()
+					.from(schema.agentGraphRunReviews)
+					.orderBy(schema.agentGraphRunReviews.id),
+			).toMatchObject([
+				{
+					verdict: "right",
+					undoneAt: expect.any(Date),
+					undoneByUserId: org.user.id,
+				},
+				{ verdict: "wrong", undoneAt: null, undoneByUserId: null },
+			]);
+			expect((await org.runs("limit=5")).runs).toMatchObject([
+				{ id: runId, review: { verdict: "wrong", correctAnswer: "No" } },
+			]);
+		}));
+
+	test("a review that is taken back during another one says to try again", () =>
+		withRollback(async (db) => {
+			const { reviewRun } = await import("@/lib/run-results/review-run");
+			const org = await seedOrganization(db);
+			const runId = await org.addRun(await org.addWorkflow());
+			await org.review(runId, { verdict: "wrong" });
+			// Whatever the code asks after its refused insert comes after the undo.
+			let inserted = false;
+			const racing = new Proxy(db, {
+				get(target, name) {
+					const value = Reflect.get(target, name);
+					if (typeof value !== "function") return value;
+					if (inserted) {
+						return async (...args: unknown[]) => {
+							await org.review(runId, null);
+							return value.apply(target, args);
+						};
+					}
+					inserted = name === "insert";
+					return value.bind(target);
+				},
+			});
+			const right = {
+				organizationId: org.organization.id,
+				runId,
+				userId: org.user.id,
+				review: { verdict: "right" as const },
+			};
+			expect(await reviewRun(racing, right)).toEqual({
+				status: "refused",
+				code: 409,
+				message: "The review of this run was just taken back. Try again.",
+			});
+			expect(await reviewRun(db, right)).toMatchObject({
+				status: "ok",
+				review: { verdict: "right" },
+			});
+		}));
+
+	test("refuses a review that it cannot read", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow();
+			const runId = await org.addRun(workflow);
+			for (const [review, message] of [
+				[{}, "verdict must be right or wrong"],
+				[{ verdict: "maybe" }, "verdict must be right or wrong"],
+				[
+					{ verdict: "wrong", note: "a".repeat(501) },
+					"note must be 500 characters or fewer",
+				],
+				[
+					{ verdict: "wrong", correctAnswer: "a".repeat(201) },
+					"correctAnswer must be 200 characters or fewer",
+				],
+				[
+					{ verdict: "wrong", correctAnswer: "No" },
+					"This run has no answer. Say in the note what is wrong.",
+				],
+			] as const) {
+				const response = await org.review(runId, review);
+				expect(response.status).toBe(400);
+				expect(await response.json()).toEqual({ message });
+			}
+			expect((await org.review(runId, { verdict: "wrong" })).status).toBe(200);
+		}));
+});
+
+describePostgres("how often people agreed", () => {
+	const answered = { finalState: { check: { load_secured: yes(0.9) } } };
+
+	test("for each version, step and model, without what was taken back", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const second = await seedOrganization(db);
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const ranWith = (version: string, name: string) => ({
+				...answered,
+				graphSnapshotHash: version,
+				graphSnapshot: {
+					nodes: [
+						{
+							node: { node_key: "check_load" },
+							model: { provider: "OPENAI", name },
+						},
+					],
+				},
+			});
+			const add = async (run: RunInput, review: object | null) => {
+				const runId = await org.addRun(workflow, run);
+				if (review) {
+					expect((await org.review(runId, review)).status).toBe(200);
+				}
+				return runId;
+			};
+			const [right, wrong] = [{ verdict: "right" }, { verdict: "wrong" }];
+
+			// From before the version was stored. The step kept its model.
+			for (const key of ["__model:check_load", "__decision:check_load"]) {
+				await add(
+					{
+						...answered,
+						steps: [
+							{
+								nodeKey: "check_load",
+								stateDelta: { [key]: { provider: "OPENROUTER", model: "x/y" } },
+							},
+						],
+					},
+					right,
+				);
+			}
+			const firstOfOld = await add(ranWith("old", "luna"), null);
+			await add(ranWith("old", "luna"), wrong);
+			await add(ranWith("new", "terra"), right);
+			await add(ranWith("new", "terra"), right);
+			await add(ranWith("new", "terra"), wrong);
+			await org.review(await add(ranWith("new", "terra"), wrong), null);
+
+			const step = "Check load";
+			const agreements = await org.agreements();
+			expect(agreements).toMatchObject([
+				{ version: "new", step, model: "OPENAI / terra", right: 2, wrong: 1 },
+				{ version: "old", step, model: "OPENAI / luna", right: 0, wrong: 1 },
+				{ version: null, step, model: "OPENROUTER / x/y", right: 2, wrong: 0 },
+			]);
+			expect(agreements[0]?.workflowId).toBe(workflow);
+			const [run] = await db
+				.select()
+				.from(schema.agentGraphRuns)
+				.where(eq(schema.agentGraphRuns.id, firstOfOld));
+			expect(agreements[1]?.versionSince).toBe(run.startedAt.toISOString());
+
+			expect(await second.agreements()).toEqual([]);
 		}));
 });
 

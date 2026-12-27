@@ -62,7 +62,7 @@ import {
 } from "@/features/realtime/dashboard-realtime-provider";
 import { useGathered } from "@/features/realtime/use-gathered";
 import { RunState } from "@/features/runs/components/run-result";
-import { RunReview } from "@/features/runs/components/run-review";
+import { canReview, RunReview } from "@/features/runs/components/run-review";
 import { dayAndTime, duration, fullTime } from "@/lib/time";
 import { cn, errorMessage } from "@/lib/utils";
 import { PublishAction, RunActions } from "./picture-actions";
@@ -713,7 +713,7 @@ function Answer({
 					Reading the picture again
 				</Status>
 			) : null}
-			{needsReview ? (
+			{needsReview || result.review ? (
 				<RunState
 					state={result.state}
 					review={result.review}
@@ -733,7 +733,7 @@ function Answer({
 						</p>
 					) : null}
 					<p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-lg font-semibold">
-						{needsReview ? null : <Icon aria-hidden="true" />}
+						{needsReview || result.review ? null : <Icon aria-hidden="true" />}
 						<span className="min-w-0 wrap-anywhere">
 							{answer ?? "No answer"}
 						</span>
@@ -755,11 +755,13 @@ function Answer({
 					</p>
 				) : null,
 			)}
-			{needsReview ? (
+			{canReview(result.state) ? (
 				<div className="mt-3">
 					<RunReview
 						runId={result.runId}
 						review={result.review}
+						answer={answer}
+						question={question}
 						onChanged={onReviewed}
 					/>
 				</div>

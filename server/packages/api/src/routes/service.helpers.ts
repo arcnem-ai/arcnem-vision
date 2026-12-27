@@ -11,6 +11,10 @@ type ScopedDocumentSelection = {
 	scope?: ServiceDocumentScope;
 };
 
+// The same order on every computer, and in the agents.
+const compareText = (left: string, right: string) =>
+	left < right ? -1 : left > right ? 1 : 0;
+
 function canonicalizeJSON(value: unknown): unknown {
 	if (Array.isArray(value)) {
 		return value.map(canonicalizeJSON);
@@ -19,7 +23,7 @@ function canonicalizeJSON(value: unknown): unknown {
 	if (value && typeof value === "object") {
 		return Object.fromEntries(
 			Object.entries(value)
-				.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+				.sort(([left], [right]) => compareText(left, right))
 				.map(([key, child]) => [key, canonicalizeJSON(child)]),
 		);
 	}
@@ -96,6 +100,9 @@ function encodeNullableJSONColumn(value: unknown | null) {
 	return value === null ? null : encodeJSONColumn(value);
 }
 
+// The agents pin the runs of uploads in the same way (PinSnapshot in
+// models/agents/graphs/pin_snapshot.go). A version of a workflow is its hash, so a
+// change here is a change there.
 export function buildWorkflowExecutionSnapshot(
 	workflow: WorkflowExecutionSnapshotSource,
 ) {
@@ -111,7 +118,7 @@ export function buildWorkflowExecutionSnapshot(
 			organization_id: workflow.organizationId,
 		},
 		nodes: [...workflow.agentGraphNodes]
-			.sort((left, right) => left.nodeKey.localeCompare(right.nodeKey))
+			.sort((left, right) => compareText(left.nodeKey, right.nodeKey))
 			.map((node) => ({
 				node: {
 					id: node.id,
@@ -140,8 +147,8 @@ export function buildWorkflowExecutionSnapshot(
 					.map(({ tools }) => tools)
 					.sort(
 						(left, right) =>
-							left.name.localeCompare(right.name) ||
-							left.id.localeCompare(right.id),
+							compareText(left.name, right.name) ||
+							compareText(left.id, right.id),
 					)
 					.map((tool) => ({
 						id: tool.id,
@@ -154,8 +161,8 @@ export function buildWorkflowExecutionSnapshot(
 		edges: [...workflow.agentGraphEdges]
 			.sort(
 				(left, right) =>
-					left.fromNode.localeCompare(right.fromNode) ||
-					left.toNode.localeCompare(right.toNode),
+					compareText(left.fromNode, right.fromNode) ||
+					compareText(left.toNode, right.toNode),
 			)
 			.map((edge) => ({
 				id: edge.id,

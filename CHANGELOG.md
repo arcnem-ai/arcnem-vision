@@ -48,6 +48,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - The storage key of the MCP service must be allowed to delete objects. Without that, the picture of a mask whose segmentation was not saved stays in the bucket, and the log says so.
 - **A workflow that cannot run is refused.** Every run of a stored workflow with a node that leads nowhere, or with a `pattern` that Go cannot compile, now fails before its first model call. List them with `server/packages/db/queries/workflows-refused-by-save.sql` and repair them before you deploy the agents.
 - Migration `0029` lets a review say wrong. It adds the columns `verdict`, `note`, `correct_answer`, `answer`, `question`, `node_key`, `model_provider`, `model_name`, `undone_at` and `undone_by_user_id` to `agent_graph_run_reviews`, and replaces the unique index on `run_id` by one on the reviews that stand. It deletes no rows; every existing review says right.
+- **Deploy the dashboard last**, after the API, the agents and the MCP service. With the new dashboard on an API without this change, **Wrong** would be stored as right. On a page that was opened before the new dashboard, **Looks right** and taking a review back answer with an error; reload the page.
 
 ### Added
 
@@ -81,6 +82,9 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A dark theme.** The dashboard follows the system until you choose **Light** or **Dark** in the account menu.
 - **Pictures keep their file name.** The dashboard sends the name of each file, and the presign endpoints for workflow keys, service keys and the dashboard take an optional `fileName`. The overview, Pictures, the page of a picture and its runs show it, the search finds it, and the service API and MCP tools return it. A client that sends no name still works, and older pictures keep the name they show now.
 - **"Looks right" ends a review.** One button in the overview, on the page of a picture and in the open run takes a run that needs review out of "Needs you" for the whole organization, also on pages that are already open. The run says who did it and when, and it can be taken back. A newer run of the same workflow on the same picture starts again. `PUT` and `DELETE /api/dashboard/runs/:id/review` do the same.
+- **A review can say wrong, and what would be right.** Beside **Looks right**, the page of a picture and the open run have **Wrong**, with a note and the right answer. Every run that finished has both, not only one that needs review. A review that is taken back stays in the database and no longer counts. `PUT /api/dashboard/runs/:id/review` needs a body with a `verdict`.
+- **How often people agreed.** The list of workflows shows the share of reviewed answers that people called right, and one press shows it for each version of the workflow, step and model. `GET /api/dashboard/workflows/agreement` returns the same.
+- **Runs of uploads store their workflow.** A run that starts from an upload or from the dashboard has the workflow as it ran and its `graph_snapshot_hash`, as runs of the service API already had. Older runs of this kind have no version. The hash of some workflows changes once, because its order of steps no longer depends on the language of the computer.
 
 ### Changed
 

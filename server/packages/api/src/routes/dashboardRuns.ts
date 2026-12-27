@@ -4,6 +4,7 @@ import {
 	getRunsQuerySchema,
 	type RunItem,
 	type RunReviewResponse,
+	reviewRunInputSchema,
 } from "@arcnem-vision/shared";
 import type { S3Client } from "bun";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
@@ -12,7 +13,11 @@ import {
 	refuseOtherOrganization,
 	requireDashboardOrganizationContext,
 } from "@/lib/dashboard-auth";
-import { readId, readValidatedInput } from "@/lib/request-validation";
+import {
+	readId,
+	readValidatedBody,
+	readValidatedInput,
+} from "@/lib/request-validation";
 import { findFailingRunIds } from "@/lib/run-results/failing-workflows";
 import {
 	findEqualFailureIds,
@@ -200,8 +205,8 @@ dashboardRunsRouter.get("/dashboard/runs/:id", async (c) => {
 	return c.json(run);
 });
 
-// "Looks right": a member agrees with a run that needs review. PUT says so, and
-// DELETE takes it back, whoever said it. Both can be repeated.
+// A member says whether the answer of a run is right. PUT says so, and DELETE
+// takes it back, whoever said it. Both can be repeated.
 dashboardRunsRouter.on(
 	["PUT", "DELETE"],
 	"/dashboard/runs/:id/review",
@@ -210,19 +215,24 @@ dashboardRunsRouter.on(
 		if (!access.ok) return access.response;
 		const requested = readId(c, "runId", c.req.param("id"));
 		if (!requested.ok) return requested.response;
+		const input =
+			c.req.method === "PUT"
+				? await readValidatedBody(c, reviewRunInputSchema)
+				: { ok: true as const, data: null };
+		if (!input.ok) return input.response;
 
 		const { organizationId, session } = access.context;
 		const outcome = await reviewRun(c.get("dbClient"), {
 			organizationId,
 			runId: requested.id,
 			userId: session.userId,
-			looksRight: c.req.method === "PUT",
+			review: input.data,
 		});
 		if (outcome.status === "not_found") {
 			return c.json({ message: "Run not found" }, 404);
 		}
-		if (outcome.status === "needs_no_review") {
-			return c.json({ message: "This run does not need a review" }, 409);
+		if (outcome.status === "refused") {
+			return c.json({ message: outcome.message }, outcome.code);
 		}
 		return c.json({ review: outcome.review } satisfies RunReviewResponse);
 	},

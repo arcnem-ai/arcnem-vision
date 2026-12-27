@@ -8,12 +8,17 @@ import {
 	parseWorkflowTemplateSnapshot,
 	setWorkflowArchivedInputSchema,
 	updateWorkflowInputSchema,
+	type WorkflowAgreementsResponse,
 } from "@arcnem-vision/shared";
 import { eq, isNull } from "drizzle-orm";
 import { Hono } from "hono";
-import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
+import {
+	refuseOtherOrganization,
+	requireDashboardOrganizationContext,
+} from "@/lib/dashboard-auth";
 import { loadDashboardCatalog } from "@/lib/dashboard-state/catalog";
 import { readValidatedBody } from "@/lib/request-validation";
+import { listAgreements } from "@/lib/run-results/agreement";
 import { ServiceError } from "@/lib/service-error";
 import { generateWorkflowDraftFromDescription } from "@/lib/workflow-draft-generator";
 import {
@@ -33,6 +38,20 @@ export const dashboardWorkflowRecordsRouter = new Hono<HonoServerContext>({
 });
 
 dashboardWorkflowRecordsRouter.onError(handleDashboardWorkflowError);
+
+dashboardWorkflowRecordsRouter.get(
+	"/dashboard/workflows/agreement",
+	async (c) => {
+		const access = await requireDashboardOrganizationContext(c);
+		if (!access.ok) return access.response;
+		const { organizationId } = access.context;
+		const refused = refuseOtherOrganization(c, organizationId);
+		if (refused) return refused;
+		return c.json({
+			agreements: await listAgreements(c.get("dbClient"), organizationId),
+		} satisfies WorkflowAgreementsResponse);
+	},
+);
 
 dashboardWorkflowRecordsRouter.post(
 	"/dashboard/workflows/archive",

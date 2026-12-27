@@ -64,7 +64,9 @@ export function PictureTile({
 						) : (
 							<span className="text-muted-foreground">Not read yet</span>
 						)
-					) : result.state === "done" && result.answer ? (
+					) : result.state === "done" &&
+						result.answer &&
+						result.review?.verdict !== "wrong" ? (
 						<RunAnswer {...result} />
 					) : (
 						// At the top of its line, or the line is taller than one with an answer.

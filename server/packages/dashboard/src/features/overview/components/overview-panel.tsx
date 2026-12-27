@@ -236,10 +236,10 @@ export function OverviewPanel({
 	const review = useReviewRun();
 
 	const takeBack = async (runId: string) => {
-		if (await review(runId, false)) await showReview(runId, false);
+		if (await review(runId, null)) await showReview(runId, false);
 	};
 	const finishReview = async (runId: string, row: Element | null) => {
-		if (!(await review(runId, true))) return;
+		if (!(await review(runId, { verdict: "right" }))) return;
 		// The row goes away. The focus moves to the one beside it.
 		const next =
 			row?.nextElementSibling ??

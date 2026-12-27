@@ -1,3 +1,4 @@
+import { useServerFn } from "@tanstack/react-start";
 import {
 	Archive,
 	Ellipsis,
@@ -35,9 +36,12 @@ import type {
 	WorkflowTemplateDraft,
 	WorkflowTemplateVisibility,
 } from "@/features/dashboard/types";
+import { useLoaded } from "@/features/documents/use-loaded";
+import { getWorkflowAgreements } from "@/features/runs/server/runs-data";
 import { cn, plural } from "@/lib/utils";
 import { ArchivedButton } from "./archived-button";
 import { NodeTypeIcon } from "./node-type";
+import { AgreementDialog, agreedShare } from "./workflow-agreement";
 import { WorkflowDraftGenerationDialog } from "./workflow-draft-generation-dialog";
 
 type WorkflowTemplate = DashboardData["workflowTemplates"][number];
@@ -115,13 +119,13 @@ function StepCounts({ counts }: { counts: WorkflowSummary["nodeTypeCounts"] }) {
 	);
 }
 
-const columnsClassName = "lg:grid-cols-[minmax(0,1fr)_12rem_8rem_6.5rem]";
+const columnsClassName = "lg:grid-cols-[minmax(0,1fr)_12rem_7rem_7rem_6.5rem]";
 
 function LibraryList({
 	columns,
 	children,
 }: {
-	columns: [string, string, string];
+	columns: string[];
 	children: ReactNode;
 }) {
 	return (
@@ -149,6 +153,7 @@ function LibraryRow({
 	description,
 	counts,
 	usage,
+	agreed,
 	onEdit,
 	children,
 }: {
@@ -157,6 +162,8 @@ function LibraryRow({
 	description: string | null;
 	counts: WorkflowSummary["nodeTypeCounts"];
 	usage: string;
+	/** How often people agreed with its answers. */
+	agreed?: ReactNode;
 	onEdit: () => void;
 	/** The items of the menu with the other actions. */
 	children: ReactNode;
@@ -182,9 +189,10 @@ function LibraryRow({
 					</p>
 				) : null}
 			</div>
-			<div className="order-last col-span-full flex gap-4 text-sm text-muted-foreground lg:order-none lg:col-span-2 lg:grid lg:grid-cols-subgrid lg:gap-x-6">
+			<div className="order-last col-span-full flex gap-4 text-sm text-muted-foreground lg:order-none lg:col-span-3 lg:grid lg:grid-cols-subgrid lg:gap-x-6">
 				<StepCounts counts={counts} />
 				<span className="tabular-nums">{usage}</span>
+				{agreed}
 			</div>
 			<div className="flex justify-end gap-1">
 				<Button variant="outline" aria-label={`Edit ${name}`} onClick={onEdit}>
@@ -452,6 +460,7 @@ function WorkflowTemplateCreateDialog({
 }
 
 export function WorkflowLibraryPanel({
+	organizationId,
 	workflowTemplates,
 	workflows,
 	showArchived,
@@ -469,6 +478,7 @@ export function WorkflowLibraryPanel({
 	onToggleWorkflowArchive,
 	onToggleTemplateArchive,
 }: {
+	organizationId: string | undefined;
 	workflowTemplates: DashboardData["workflowTemplates"];
 	workflows: DashboardData["workflows"];
 	showArchived: boolean;
@@ -478,6 +488,16 @@ export function WorkflowLibraryPanel({
 	const [templateDraftWorkflowId, setTemplateDraftWorkflowId] = useState<
 		string | null
 	>(null);
+	const fetchAgreements = useServerFn(getWorkflowAgreements);
+	const { data: agreement, error: agreementError } = useLoaded(
+		() => fetchAgreements({ data: { organizationId } }),
+		"Not loaded",
+	);
+	const agreementsOf = (workflowId: string) =>
+		agreement?.agreements.filter((line) => line.workflowId === workflowId) ??
+		[];
+	const [agreementWorkflow, setAgreementWorkflow] =
+		useState<WorkflowSummary | null>(null);
 	const activeWorkflows = useMemo(
 		() => workflows.filter((workflow) => workflow.archivedAt === null),
 		[workflows],
@@ -561,7 +581,7 @@ export function WorkflowLibraryPanel({
 							) : null}
 						</Empty>
 					) : (
-						<LibraryList columns={["Workflow", "Steps", "Used by"]}>
+						<LibraryList columns={["Workflow", "Steps", "Used by", "Agreed"]}>
 							{visibleWorkflows.map((workflow) => (
 								<LibraryRow
 									key={workflow.id}
@@ -570,6 +590,23 @@ export function WorkflowLibraryPanel({
 									description={workflow.description}
 									counts={workflow.nodeTypeCounts}
 									usage={plural(workflow.attachedWorkflowKeyCount, "key")}
+									agreed={
+										agreementsOf(workflow.id).length > 0 ? (
+											<button
+												type="button"
+												aria-label={`${agreedShare(agreementsOf(workflow.id))} agreed with ${workflow.name}`}
+												className="w-fit rounded-sm text-left tabular-nums underline hover:text-foreground"
+												onClick={() => setAgreementWorkflow(workflow)}
+											>
+												{agreedShare(agreementsOf(workflow.id))}
+												<span className="lg:sr-only"> agreed</span>
+											</button>
+										) : (
+											<span>
+												{agreementError ?? (agreement ? "No reviews" : null)}
+											</span>
+										)
+									}
 									onEdit={() => onOpenEdit(workflow)}
 								>
 									<MenuItem
@@ -631,6 +668,13 @@ export function WorkflowLibraryPanel({
 				</section>
 			</div>
 
+			{agreementWorkflow ? (
+				<AgreementDialog
+					workflowName={agreementWorkflow.name}
+					agreements={agreementsOf(agreementWorkflow.id)}
+					onClose={() => setAgreementWorkflow(null)}
+				/>
+			) : null}
 			<WorkflowTemplatePicker
 				isOpen={isTemplatePickerOpen}
 				workflowTemplates={activeWorkflowTemplates}

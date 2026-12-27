@@ -8,7 +8,10 @@ const stateWords = {
 	done: { kind: "done", word: "Done" },
 } as const;
 
-const looksRight = { kind: "done", word: "Looks right" } as const;
+const verdictWords = {
+	right: { kind: "done", word: "Looks right" },
+	wrong: { kind: "wrong", word: "Wrong" },
+} as const;
 
 /** The state of a run, in the same words in every section. */
 export function RunState({
@@ -18,12 +21,14 @@ export function RunState({
 	className,
 }: {
 	state: LatestResult["state"];
-	/** Set when a person agreed with a run that needs review. */
+	/** Set when a person said whether the answer is right. */
 	review: LatestResult["review"];
 	isQueued?: boolean;
 	className?: string;
 }) {
-	const { kind, word } = review ? looksRight : stateWords[state];
+	const { kind, word } = review
+		? verdictWords[review.verdict]
+		: stateWords[state];
 	return (
 		<Status kind={isQueued ? "waiting" : kind} className={className}>
 			{isQueued ? "Queued" : word}

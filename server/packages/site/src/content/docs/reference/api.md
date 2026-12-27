@@ -205,8 +205,8 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 
 The two lists of the overview, for the session's organization, the latest first:
 
-- `needs_person`: runs of the last 14 days that failed or need review, until the same workflow runs again on the same documents or a person says that a run which needs review [looks right](#finish-a-review). Failures of one workflow with the same `reason` are one line.
-- `read`: the latest run of each workflow on each picture, when it is done, still works, or needed review and a person said that it looks right. `since` keeps only runs that started at that UTC time or later.
+- `needs_person`: runs of the last 14 days that failed or need review, until the same workflow runs again on the same documents or a person [reviews the result](#review-a-result). Failures of one workflow with the same `reason` are one line.
+- `read`: the latest run of each workflow on each picture, when it is done, still works, or needed review and has one. `since` keeps only runs that started at that UTC time or later.
 
 `limit` is 1 to 100, 20 by default.
 
@@ -249,22 +249,63 @@ The two lists of the overview, for the session's organization, the latest first:
 - `confidence` is a number from 0 to 1 for a decision, `low`, `medium` or `high` when a worker says so, and otherwise null.
 - `reason` is one plain sentence for a failed run and for one that needs review. `failedNodeKey` is the step where a failed run stopped. The full error stays in the run's details.
 - `advice` says what to do about a failed run, or is null.
-- `review` is `{ "by": "<name>", "at": "<time>" }` after a person said that a run which needs review looks right, and otherwise null. `by` is null when that account is gone. The `state` stays `needs_review`.
+- `review` is what a person said about the answer: `verdict` (`right` or `wrong`), `note`, `correctAnswer`, `by` and `at`. It is null without a review, and `by` is null when that account is gone. The `state` stays what it was.
 
-### Finish a review
+### Review a result
 
 ```http
 PUT /api/dashboard/runs/:id/review
 DELETE /api/dashboard/runs/:id/review
 ```
 
-`PUT` says that a run which needs review looks right, and `DELETE` takes that back. Neither has a body, and every member of the organization may do both. The run leaves or enters `needs_person` for the whole organization. The answer has the review as it is now:
+`PUT` says whether the answer of a run is right, for a run that is `done` or `needs_review`. The body is `{ "verdict": "right" }`, or for a wrong answer:
 
 ```json
-{ "review": { "by": "Aiko Tanaka", "at": "2026-12-24T10:02:00.000Z" } }
+{ "verdict": "wrong", "note": "One strap is open.", "correctAnswer": "No" }
 ```
 
-After `DELETE`, `review` is null. Both are safe to repeat, and the first person who agreed stays in `by`. `PUT` answers 409 for a run that does not need review. A run of another organization answers 404. A newer run of the same workflow on the same documents starts without a review.
+`note` (up to 500 characters) and `correctAnswer` (up to 200) are optional. A run without an answer takes no `correctAnswer`. `DELETE` has no body and takes the review back. Every member of the organization may do both. A run that needed review leaves or enters `needs_person` for the whole organization. The answer has the review as it is now:
+
+```json
+{
+  "review": {
+    "verdict": "wrong",
+    "note": "One strap is open.",
+    "correctAnswer": "No",
+    "by": "Aiko Tanaka",
+    "at": "2026-12-24T10:02:00.000Z"
+  }
+}
+```
+
+After `DELETE`, `review` is null, but the record of it stays in the database with the time and the person that took it back. Both are safe to repeat, and the first person stays in `by`. `PUT` answers 409 for a run that is running or failed, and when another review stands: take that one back first. A run of another organization answers 404. A newer run of the same workflow on the same documents starts without a review.
+
+### How often people agreed
+
+```http
+GET /api/dashboard/workflows/agreement?organizationId=<orgId>
+```
+
+Counts the reviews of the organization's runs for each version of a workflow, step and model, the latest version of a workflow first. Reviews that were taken back do not count.
+
+```json
+{
+  "agreements": [
+    {
+      "workflowId": "<agentGraphId>",
+      "version": "<graph_snapshot_hash>",
+      "versionSince": "2026-12-18T09:00:00.000Z",
+      "step": "Quality gate",
+      "model": "OPENAI / gpt-6-luna",
+      "right": 23,
+      "wrong": 2
+    }
+  ]
+}
+```
+
+- `version` is the hash of the workflow as the run used it. Every save makes a new one. `versionSince` is when it first ran. `version` is null for runs from before it was stored.
+- `step` is the step that gave the answer. `step` and `model` are null when they are not known.
 
 ## Dashboard Failing Workflows
 

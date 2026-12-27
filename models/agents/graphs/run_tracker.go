@@ -46,6 +46,8 @@ type RunTrackerOptions struct {
 	// CreateRun makes the run's row if it does not exist yet. Without it the run
 	// must have been accepted before.
 	CreateRun bool
+	// Snapshot is the workflow that a new run stores. An accepted run has its own.
+	Snapshot *Snapshot
 }
 
 // ErrRunNotActive means that the run is missing or already has an outcome.
@@ -72,6 +74,14 @@ func NewRunTrackerWithOptions(
 			return nil, fmt.Errorf("failed to encode initial state: %w", err)
 		}
 		run.InitialState = &stateStr
+		if options.Snapshot != nil {
+			// The run can work without it. It only has no version then.
+			if content, hash, err := PinSnapshot(options.Snapshot); err != nil {
+				log.Printf("graph run pin_failed run_id=%s err=%v", options.RunID, err)
+			} else {
+				run.GraphSnapshot, run.GraphSnapshotHash = &content, &hash
+			}
+		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(run).Error; err != nil {
 			return nil, fmt.Errorf("failed to create run record: %w", err)
 		}

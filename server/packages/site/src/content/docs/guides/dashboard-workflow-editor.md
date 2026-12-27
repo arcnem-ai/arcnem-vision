@@ -173,6 +173,12 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 - Expand a run to inspect initial state, per-step state deltas, final state, timing, and errors.
 - Decision steps show a table of answers with token usage and latency, read from the step's `__decision:<node_key>` provenance.
 
+## How often people agreed
+
+- On the page of a picture and in an open run, **Looks right** and **Wrong** say whether the answer is right. **Wrong** takes a note and the right answer. **Take back** ends a review; its record stays.
+- **Agreed** in the list of workflows is the share of reviewed answers that people called right, such as "92% of 25". Press it to see the share for each version of the workflow, step and model.
+- Only reviewed runs count. People look more at results that need review, so review some that were sure as well before you compare two versions.
+
 ## OCR and segmentation workflows
 
 - `create_document_ocr` persists normalized text, the raw OCR payload, and optional average confidence for a document.
