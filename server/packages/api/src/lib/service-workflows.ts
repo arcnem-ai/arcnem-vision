@@ -20,6 +20,7 @@ import type { Inngest } from "inngest";
 import { MAX_WORKFLOW_EVENT_BYTES } from "@/constants/requests";
 import { publishDashboardRealtimeEvent } from "@/lib/dashboard-realtime";
 import { isActiveRunStatus } from "@/lib/run-status";
+import { withoutSignatures } from "@/lib/storage-links";
 import {
 	buildExecutionScope,
 	buildSeededInitialState,
@@ -403,7 +404,7 @@ export async function executeServiceWorkflow(
 			status: "queued",
 			graphSnapshot,
 			graphSnapshotHash,
-			initialState: seededState,
+			initialState: withoutSignatures(seededState),
 			// Recorded even without an idempotency key so webhooks can find the caller.
 			apiKeyId: scope.apiKeyId ?? null,
 			idempotencyActor: idempotencyKey

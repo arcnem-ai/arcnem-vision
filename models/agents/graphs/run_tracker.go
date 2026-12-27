@@ -2,7 +2,6 @@ package graphs
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -13,6 +12,7 @@ import (
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -61,11 +61,10 @@ func NewRunTrackerWithOptions(
 		Status:       "running",
 	}
 	if options.CreateRun {
-		stateJSON, err := json.Marshal(initialState)
+		stateStr, err := encodeState(initialState)
 		if err != nil {
 			return nil, fmt.Errorf("failed to encode initial state: %w", err)
 		}
-		stateStr := string(stateJSON)
 		run.InitialState = &stateStr
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(run).Error; err != nil {
 			return nil, fmt.Errorf("failed to create run record: %w", err)
@@ -186,7 +185,7 @@ func (t *RunTracker) finishStep(step runningStep, delta map[string]any) {
 // step records the terminal status.
 func (t *RunTracker) failStep(step runningStep, err error) {
 	// A failed node has no state. The key stays because stored steps have it.
-	payload := map[string]any{"error": err.Error(), "state": nil}
+	payload := map[string]any{"error": s3.RemoveLinks(err.Error()), "state": nil}
 	var failure *nodeFailure
 	if errors.As(err, &failure) {
 		maps.Copy(payload, failure.record)
@@ -201,8 +200,8 @@ func (t *RunTracker) endStep(event string, step runningStep, stateDelta map[stri
 		return
 	}
 	updates := map[string]any{"finished_at": finishedAt}
-	if deltaJSON, err := json.Marshal(stateDelta); err == nil {
-		updates["state_delta"] = string(deltaJSON)
+	if deltaJSON, err := encodeState(stateDelta); err == nil {
+		updates["state_delta"] = deltaJSON
 	}
 	if err := t.db.Model(step.row).Updates(updates).Error; err != nil {
 		log.Printf(
@@ -242,9 +241,9 @@ func terminalRunUpdates(outcome RunOutcome) (map[string]any, error) {
 		updates["error"] = outcome.Error
 	}
 	if outcome.FinalState != nil {
-		stateJSON, err := json.Marshal(outcome.FinalState)
+		stateJSON, err := encodeState(outcome.FinalState)
 		if err == nil {
-			updates["final_state"] = string(stateJSON)
+			updates["final_state"] = stateJSON
 		}
 	}
 

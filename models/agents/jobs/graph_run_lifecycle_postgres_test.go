@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -390,6 +391,66 @@ func executeEvent(runID string) map[string]any {
 	}}
 }
 
+// requireNoSignedLink checks everything that is stored about the runs: the rows
+// and the step outputs at Inngest.
+func (e *execution) requireNoSignedLink(t *testing.T) {
+	t.Helper()
+	var rows []string
+	if err := e.l.db.Raw(`SELECT to_jsonb(r)::text FROM agent_graph_runs r
+		UNION ALL SELECT to_jsonb(s)::text FROM agent_graph_run_steps s`).Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range e.steps {
+		rows = append(rows, string(output))
+	}
+	for _, row := range rows {
+		if strings.Contains(row, "X-Amz-") {
+			t.Errorf("a signed link is stored: %s", row)
+		}
+	}
+}
+
+func TestFailedImageDownloadKeepsTheSignedLinkPrivatePostgres(t *testing.T) {
+	l := newLifecycle(t)
+	mustExec(t, l.db, `UPDATE agent_graph_nodes SET input_key = 'temp_url', config = '{"input_mode":"image_url"}' WHERE node_key = 'describe'`)
+	var logged bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(previous)
+
+	execution := l.start("process-document-upload", uploadEvent())
+	response := execution.finish(t)
+
+	runs := l.runs(t)
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error == nil || !strings.Contains(*runs[0].Error, "failed to download image from bucket.localhost:9000") {
+		t.Fatalf("want one failed run that names the host, got %+v, %s", runs, response.Body)
+	}
+	execution.requireNoSignedLink(t)
+	for name, text := range map[string]string{"error": *runs[0].Error, "log": logged.String(), "function result": response.Body.String()} {
+		if strings.Contains(text, "X-Amz-") {
+			t.Errorf("the %s holds the signed link: %s", name, text)
+		}
+	}
+}
+
+// The record of a step keeps an image link without its signature, under the
+// host that the MCP service uses. The node after it must get one that opens.
+func TestRepeatSignsARecordedImageLinkAgainPostgres(t *testing.T) {
+	l := newLifecycle(t)
+	mustExec(t, l.db, `UPDATE agent_graph_nodes SET config = '{"input_mode":"image_url"}' WHERE node_key = 'summarize'`)
+	execution := l.start("process-document-upload", uploadEvent())
+	execution.kill(t, "describe")
+	mustExec(t, l.db, `UPDATE agent_graph_run_steps SET finished_at = now(), state_delta = '{"description":"http://minio.invalid/bucket/a.png"}'`)
+	execution.finish(t)
+
+	// No storage runs here, so the host in the error shows which link was used.
+	runs := l.runs(t)
+	if len(runs) != 1 || runs[0].Error == nil || !strings.Contains(*runs[0].Error, "from bucket.localhost:9000") {
+		t.Fatalf("the recorded link was not signed again: %+v", runs)
+	}
+	execution.requireNoSignedLink(t)
+}
+
 func TestRepeatAfterACrashContinuesTheRunPostgres(t *testing.T) {
 	for name, webhooks := range map[string][]string{
 		"process-document-upload": nil, // Upload runs have no service key, so no webhook.
@@ -423,6 +484,7 @@ func TestRepeatAfterACrashContinuesTheRunPostgres(t *testing.T) {
 			if got := l.webhooks(t, runs[0].ID); !slices.Equal(got, webhooks) {
 				t.Errorf("webhooks = %v, want %v", got, webhooks)
 			}
+			execution.requireNoSignedLink(t)
 		})
 	}
 }

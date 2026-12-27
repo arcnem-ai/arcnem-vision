@@ -48,6 +48,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Read checks.** The dashboard checks the current organization membership for every document, document chat stays inside its selection, and the keys of an archived project answer 401.
 - **One contract per image job.** The MCP tools call segmentation, OCR and embedding models through one interface each, and the model record names the adapter. An unknown adapter or the wrong provider fails before an image is sent. An embedding whose length is not the model's `embedding_dim` is refused. Stored results do not change.
 - **Fast document search.** Semantic search and similar documents use the vector indexes, and text search no longer parses every text for each question. A description is embedded when it is saved; a search catches up on at most 64 and still answers when the embedding fails.
+- **Signed links.** Logs, stored runs and error messages hold storage links without their signature. A run that continues signs the links to its own documents again.
 
 ### Fixed
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -51,16 +53,69 @@ const authorizedMCPDocumentsQuery = `
 	LEFT JOIN document_descriptions description ON description.document_id = allowed.id
 `
 
+func (s mcpExecutionScope) authorizedDocuments(ctx context.Context) ([]authorizedMCPDocument, error) {
+	var rows []authorizedMCPDocument
+	if err := s.db.WithContext(ctx).Raw(authorizedMCPDocumentsQuery,
+		s.documentIDs, s.organizationID, s.projectID, s.organizationID, s.projectID,
+	).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("load MCP execution scope: %w", err)
+	}
+	return rows, nil
+}
+
+func (s mcpExecutionScope) signDocument(ctx context.Context, document authorizedMCPDocument) (string, error) {
+	return s.s3.PresignDownload(ctx, document.Bucket, document.ObjectKey, 15*time.Minute)
+}
+
+// SignRecordedLinks gives the links to the run's documents in a recorded state
+// delta a new signature. The record keeps them without one, and a node that
+// follows can need the image. Only documents that the run may read are signed.
+// The object decides the match and not the host, because the MCP service, which
+// made the link, can reach the storage under another name.
+func SignRecordedLinks(ctx context.Context, delta map[string]any) error {
+	scope, ok := ctx.Value(mcpScopeKey{}).(mcpExecutionScope)
+	if !ok || scope.db == nil || scope.s3 == nil {
+		return nil
+	}
+	paths := make(map[string]string)
+	for key, value := range delta {
+		text, ok := value.(string)
+		if !ok || !(strings.HasPrefix(text, "http://") || strings.HasPrefix(text, "https://")) {
+			continue
+		}
+		if link, err := url.Parse(text); err == nil {
+			paths[key] = link.Path
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	documents, err := scope.authorizedDocuments(ctx)
+	if err != nil {
+		return err
+	}
+	for key, path := range paths {
+		for _, document := range documents {
+			if path != "/"+document.Bucket+"/"+document.ObjectKey && path != "/"+document.ObjectKey {
+				continue
+			}
+			if delta[key], err = scope.signDocument(ctx, document); err != nil {
+				return fmt.Errorf("sign document %s: %w", document.DocumentID, err)
+			}
+			break
+		}
+	}
+	return nil
+}
+
 func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]any) (map[string]any, error) {
 	scope, ok := ctx.Value(mcpScopeKey{}).(mcpExecutionScope)
 	if !ok || scope.db == nil || scope.organizationID == "" || scope.projectID == "" || len(scope.documentIDs) == 0 {
 		return nil, fmt.Errorf("MCP tool call requires a trusted workflow execution scope")
 	}
-	var rows []authorizedMCPDocument
-	if err := scope.db.WithContext(ctx).Raw(authorizedMCPDocumentsQuery,
-		scope.documentIDs, scope.organizationID, scope.projectID, scope.organizationID, scope.projectID,
-	).Find(&rows).Error; err != nil {
-		return nil, fmt.Errorf("load MCP execution scope: %w", err)
+	rows, err := scope.authorizedDocuments(ctx)
+	if err != nil {
+		return nil, err
 	}
 	allowedDocuments := make(map[string]bool, len(rows))
 	allowedDescriptions := make(map[string]bool, len(rows))
@@ -138,11 +193,11 @@ func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]
 		document := documentsByID[guarded["document_id"].(string)]
 		// The image source must match the authorized document, not a URL supplied
 		// by graph configuration, initial state, or model output.
-		url, err := scope.s3.PresignDownload(ctx, document.Bucket, document.ObjectKey, 15*time.Minute)
+		imageURL, err := scope.signDocument(ctx, document)
 		if err != nil {
 			return nil, fmt.Errorf("prepare authorized document URL: %w", err)
 		}
-		guarded["temp_url"] = url
+		guarded["temp_url"] = imageURL
 	}
 	return guarded, nil
 }

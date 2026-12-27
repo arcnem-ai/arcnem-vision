@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"github.com/sashabaranov/go-openai"
 	"github.com/tmc/langchaingo/llms"
 )
@@ -93,7 +94,7 @@ func (m *retryingModel) Call(
 	prompt string,
 	options ...llms.CallOption,
 ) (string, error) {
-	prompt = removeStorageLinks(prompt)
+	prompt = s3.RemoveLinks(prompt)
 	hash := sha256.Sum256([]byte(prompt))
 	return runProviderCall(ctx, m.providerCallMetadata, len(prompt), fmt.Sprintf("%x", hash), func() (string, error) {
 		return m.model.Call(ctx, prompt, options...)
@@ -186,10 +187,10 @@ func WithDeciderRetry(decider Decider, node string, provider string, modelName s
 }
 
 func (d *retryingDecider) Decide(ctx context.Context, request DecisionRequest) (*DecisionResult, error) {
-	request.Instructions = removeStorageLinks(request.Instructions)
-	request.Text = removeStorageLinks(request.Text)
+	request.Instructions = s3.RemoveLinks(request.Instructions)
+	request.Text = s3.RemoveLinks(request.Text)
 	if request.JSON != nil {
-		request.JSON = json.RawMessage(removeStorageLinks(string(request.JSON)))
+		request.JSON = json.RawMessage(s3.RemoveLinks(string(request.JSON)))
 	}
 	requestBytes, requestHash := decisionFingerprint(request)
 	var lastErr error

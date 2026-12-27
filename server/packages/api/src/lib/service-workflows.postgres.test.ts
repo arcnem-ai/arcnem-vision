@@ -90,6 +90,7 @@ describePostgres("executeServiceWorkflow", () => {
 				initialState: { note },
 			});
 
+			const object = "https://storage.example.com/bucket/a.png";
 			const tooLarge = await executeServiceWorkflow(
 				db,
 				inngest,
@@ -113,9 +114,16 @@ describePostgres("executeServiceWorkflow", () => {
 				db,
 				inngest,
 				scope,
-				request("small"),
+				request(`${object}?X-Amz-Signature=secret`),
 			);
 			expect(accepted.status).toBe(202);
+			// The run needs the caller's link, but its stored copy must not open.
+			expect(JSON.stringify(sent)).toContain("X-Amz-Signature=secret");
+			const [stored] = await db
+				.select({ initialState: schema.agentGraphRuns.initialState })
+				.from(schema.agentGraphRuns)
+				.where(eq(schema.agentGraphRuns.projectId, seeded.project.id));
+			expect(stored?.initialState).toMatchObject({ note: object });
 			expect(sent).toHaveLength(1);
 		});
 	});

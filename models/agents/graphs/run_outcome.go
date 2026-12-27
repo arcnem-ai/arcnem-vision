@@ -3,7 +3,10 @@ package graphs
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"unicode/utf8"
+
+	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 )
 
 // MaxCheckpointedStateBytes keeps a run outcome under Inngest's 4 MiB step output limit,
@@ -30,7 +33,17 @@ func FailedRun(runErr error) RunOutcome {
 	if runErr != nil && runErr.Error() != "" {
 		message = runErr.Error()
 	}
-	return RunOutcome{Status: "failed", Error: truncateRunError(message)}
+	return RunOutcome{Status: "failed", Error: truncateRunError(s3.RemoveLinks(message))}
+}
+
+// encodeState encodes run state for storage. Signed links lose their signature:
+// everyone who can read the run could open the document with them.
+func encodeState(state any) (string, error) {
+	encoded, err := json.Marshal(state)
+	if err != nil {
+		return "", err
+	}
+	return s3.UnsignLinks(string(encoded)), nil
 }
 
 func truncateRunError(message string) string {
@@ -46,12 +59,13 @@ func truncateRunError(message string) string {
 
 // GraphRunOutcome converts a graph invocation result into an outcome that can always
 // be checkpointed. A state that cannot be encoded is omitted, and a state too large
-// to checkpoint fails the run instead of leaving it unfinalized.
+// to checkpoint fails the run instead of leaving it unfinalized. The outcome is
+// also step output at Inngest, so its state holds no signed link.
 func GraphRunOutcome(finalState map[string]any, runErr error) RunOutcome {
 	if runErr != nil {
 		return FailedRun(runErr)
 	}
-	encoded, err := json.Marshal(finalState)
+	encoded, err := encodeState(finalState)
 	if err != nil {
 		return CompletedRun(nil)
 	}
@@ -62,5 +76,11 @@ func GraphRunOutcome(finalState map[string]any, runErr error) RunOutcome {
 			MaxCheckpointedStateBytes,
 		))
 	}
-	return CompletedRun(finalState)
+	var stored map[string]any
+	decoder := json.NewDecoder(strings.NewReader(encoded))
+	decoder.UseNumber() // keeps large numbers exact
+	if err := decoder.Decode(&stored); err != nil {
+		return CompletedRun(nil)
+	}
+	return CompletedRun(stored)
 }

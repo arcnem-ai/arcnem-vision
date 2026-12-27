@@ -24,6 +24,7 @@ Graphs use template/version and instance records. Worker, tool, supervisor, deci
 
 - Better Auth provides dashboard sessions and API keys. Workflow keys bind to one graph; service keys remain project-scoped orchestration credentials. Preserve organization/project checks in shared domain operations.
 - API keys are stored as SHA-256 hashes. Never log raw keys, session tokens, provider credentials, or signed URLs.
+- Wrap the error of a download with `s3.DownloadError` from `models/shared/s3`, which names the host and not the link. Stored run state and step output keep storage links without their signature; a repeated run signs them again.
 - Drizzle owns schema changes; regenerate Go database bindings after applying a migration to the intended local database. Do not hand-edit generated bindings.
 - Use UUIDv7 for new primary keys. Keep embedding dimensions consistent with model metadata and vector indexes; current CLIP embeddings use 768 dimensions with HNSW cosine indexes.
 - Keep application-domain values such as `kind`, `status`, and `visibility` as text in the database and validate allowed values in application code, not enum-style database check constraints.
