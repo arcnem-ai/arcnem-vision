@@ -53,6 +53,9 @@ export const resultLineSchema = z.object({
 
 export type ResultLine = z.infer<typeof resultLineSchema>;
 
+// What a picture shows of the latest run that read it.
+export type LatestResult = Pick<ResultLine, "state" | "answer" | "question">;
+
 export const resultsResponseSchema = z.object({
 	results: z.array(resultLineSchema),
 	// All lines of the list, not only those on this page.

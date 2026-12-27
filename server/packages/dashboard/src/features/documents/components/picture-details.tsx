@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { JsonDetails } from "@/components/ui/json-details";
 import { Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatShortDate } from "@/features/documents/document-facts";
@@ -116,14 +117,7 @@ function OCRResultCard({ result }: { result: OCRResultItem }) {
 				</div>
 			) : null}
 
-			<details>
-				<summary className="w-fit rounded-sm text-sm text-muted-foreground hover:text-foreground">
-					Raw JSON
-				</summary>
-				<pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 font-mono text-xs">
-					{JSON.stringify(result.result ?? {}, null, 2)}
-				</pre>
-			</details>
+			<JsonDetails title="Raw JSON" data={result.result ?? {}} />
 		</Card>
 	);
 }

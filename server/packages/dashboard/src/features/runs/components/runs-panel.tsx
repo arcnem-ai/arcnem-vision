@@ -2,63 +2,30 @@ import {
 	DASHBOARD_REALTIME_SCOPE,
 	type EqualFailures,
 } from "@arcnem-vision/shared";
-import { useHydrated } from "@tanstack/react-router";
+import { Link, useHydrated } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronDown } from "lucide-react";
-import {
-	type ComponentProps,
-	useEffect,
-	useEffectEvent,
-	useState,
-} from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
-import { Notice } from "@/components/ui/notice";
+import { FailedNotice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Status } from "@/components/ui/status";
+import { Thumbnail } from "@/features/documents/components/picture-image";
 import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
+import { RunAnswer, RunState } from "@/features/runs/components/run-result";
 import { RunStepsDetail } from "@/features/runs/components/run-steps-detail";
 import {
 	getAgentGraphRun,
 	getAgentGraphRuns,
 } from "@/features/runs/server/runs-data";
 import type { RunItem, RunsResponse } from "@/features/runs/types";
+import { useRunAgain } from "@/features/runs/use-run-again";
+import { duration, exactTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
-
-const runStatus: Record<
-	string,
-	{ kind: ComponentProps<typeof Status>["kind"]; label: string }
-> = {
-	completed: { kind: "done", label: "Completed" },
-	running: { kind: "running", label: "Running" },
-	failed: { kind: "failed", label: "Failed" },
-	queued: { kind: "waiting", label: "Queued" },
-};
-
-function formatDuration(
-	status: string,
-	start: string,
-	end: string | null,
-): string {
-	// A queued run waits for its organization's concurrency budget.
-	if (!end) return status === "queued" ? "queued" : "running";
-	const ms = new Date(end).getTime() - new Date(start).getTime();
-	if (ms < 1000) return `${ms}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
-}
-
-function formatTimestamp(iso: string): string {
-	return new Date(iso).toLocaleString(undefined, {
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit",
-	});
-}
 
 function mergeRuns(primary: RunItem[], secondary: RunItem[]): RunItem[] {
 	const runsById = new Map<string, RunItem>();
@@ -73,57 +40,139 @@ function mergeRuns(primary: RunItem[], secondary: RunItem[]): RunItem[] {
 	);
 }
 
+const columnsClassName =
+	"lg:grid-cols-[13rem_minmax(0,1fr)_minmax(0,16rem)_7rem_5rem_6.5rem_1rem]";
+
 function RunRow({
 	run,
-	isExpanded,
+	isOpen,
+	isAskedAgain,
 	onToggle,
+	onRunAgain,
+	onImageError,
 	refreshToken,
 }: {
 	run: RunItem;
-	isExpanded: boolean;
+	isOpen: boolean;
+	isAskedAgain: boolean;
 	onToggle: () => void;
+	onRunAgain: (documentId: string) => void;
+	onImageError: () => void;
 	refreshToken: number;
 }) {
-	const status = runStatus[run.status] ?? { kind: "other", label: run.status };
+	const toggleRef = useRef<HTMLButtonElement | null>(null);
+	const { document, documentCount } = run;
 	// The server does not know the time zone of the reader.
-	const startedAt = useHydrated() ? formatTimestamp(run.startedAt) : null;
+	const startedAt = useHydrated() ? exactTime(run.startedAt) : null;
+	const took = run.finishedAt ? duration(run.startedAt, run.finishedAt) : null;
+	const name = document ? (document.name ?? "Picture") : "No picture";
+	const result = run.reason ?? (run.answer ? <RunAnswer {...run} /> : null);
 	return (
 		<li className="border-b">
-			<button
-				type="button"
-				aria-expanded={isExpanded}
-				className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 rounded-sm py-2.5 text-left transition-colors hover:bg-muted sm:grid-cols-[8rem_minmax(0,1fr)_auto_5rem_auto]"
-				onClick={onToggle}
-			>
-				<Status kind={status.kind}>{status.label}</Status>
-				<span className="order-last col-span-full min-w-0 sm:order-none sm:col-span-1">
-					<span className="block truncate font-medium">{run.workflowName}</span>
-					{run.error ? (
-						<span className="block truncate text-sm text-muted-foreground">
-							{run.error}
+			<div className="relative">
+				<button
+					ref={toggleRef}
+					type="button"
+					aria-expanded={isOpen}
+					className={cn(
+						"grid w-full grid-cols-[minmax(0,1fr)_1rem] items-center gap-x-4 gap-y-2 rounded-sm py-2.5 text-left transition-colors hover:bg-muted lg:min-h-14.5 lg:py-1.5",
+						columnsClassName,
+					)}
+					onClick={onToggle}
+				>
+					<span className="flex min-w-0 items-center gap-4">
+						<Thumbnail
+							url={document?.thumbnailUrl ?? null}
+							onError={onImageError}
+						/>
+						<RunState
+							state={run.state}
+							isQueued={run.status === "queued"}
+							className="gap-2 text-base"
+						/>
+					</span>
+					<span className="order-last col-span-full min-w-0 lg:order-none lg:col-span-1">
+						<span className="block truncate">
+							{documentCount > 1
+								? `${name} and ${documentCount - 1} more`
+								: name}
 						</span>
-					) : null}
-				</span>
-				<span className="hidden text-sm text-muted-foreground tabular-nums sm:block">
-					{startedAt}
-				</span>
-				<span className="hidden text-right text-sm text-muted-foreground tabular-nums sm:block">
-					{formatDuration(run.status, run.startedAt, run.finishedAt)}
-				</span>
-				<span className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums">
-					<span className="sm:hidden">
-						{startedAt} ·{" "}
-						{formatDuration(run.status, run.startedAt, run.finishedAt)}
+						{result ? (
+							<span className="mt-0.5 block text-sm text-muted-foreground lg:truncate">
+								{result}
+							</span>
+						) : null}
+						<span className="mt-0.5 block text-sm text-muted-foreground tabular-nums lg:hidden">
+							{[run.workflowName, startedAt, took].filter(Boolean).join(" · ")}
+						</span>
+					</span>
+					<span className="hidden truncate text-sm text-secondary-foreground lg:block">
+						{run.workflowName}
+					</span>
+					<span className="hidden text-sm text-muted-foreground tabular-nums lg:block">
+						{startedAt}
+					</span>
+					<span className="hidden text-sm text-muted-foreground tabular-nums lg:block">
+						{took}
 					</span>
 					<ChevronDown
-						className={cn("transition-transform", isExpanded && "rotate-180")}
+						aria-hidden="true"
+						className={cn(
+							"text-muted-foreground transition-transform lg:col-start-7",
+							isOpen && "rotate-180",
+						)}
 					/>
-				</span>
-			</button>
-			{isExpanded ? (
-				<RunStepsDetail runId={run.id} refreshToken={refreshToken} />
+				</button>
+				{run.state === "failed" &&
+				document &&
+				documentCount === 1 &&
+				!isAskedAgain ? (
+					<Button
+						variant="outline"
+						className="absolute top-3 right-8 lg:top-1/2 lg:-translate-y-1/2"
+						onClick={() => {
+							// The button goes away. The focus stays in its row.
+							toggleRef.current?.focus({ preventScroll: true });
+							onRunAgain(document.id);
+						}}
+					>
+						Run again
+					</Button>
+				) : null}
+			</div>
+			{isOpen ? (
+				<div className="space-y-5 pt-2 pb-8 lg:pl-56">
+					{document ? (
+						<Link
+							to="/pictures/$pictureId"
+							params={{ pictureId: document.id }}
+							search={(previous) => ({ showArchived: previous.showArchived })}
+							className={buttonVariants({ variant: "outline" })}
+						>
+							Open picture
+						</Link>
+					) : null}
+					<RunStepsDetail runId={run.id} refreshToken={refreshToken} />
+				</div>
 			) : null}
 		</li>
+	);
+}
+
+export function RunsLoading() {
+	return (
+		<div aria-busy="true" className="border-t">
+			<span className="sr-only" role="status">
+				Loading
+			</span>
+			{["a", "b", "c", "d", "e", "f"].map((key) => (
+				<div key={key} className="flex h-14.5 items-center gap-4 border-b">
+					<Skeleton className="h-9 w-13.5" />
+					<Skeleton className="h-4 w-20" />
+					<Skeleton className="h-4 flex-1 lg:ml-12" />
+				</div>
+			))}
+		</div>
 	);
 }
 
@@ -140,6 +189,7 @@ export function RunsPanel({
 }) {
 	const fetchRun = useServerFn(getAgentGraphRun);
 	const fetchRuns = useServerFn(getAgentGraphRuns);
+	const { askedRunIds, runAgain } = useRunAgain();
 	const [runs, setRuns] = useState<RunItem[]>(initialData?.runs ?? []);
 	const [nextCursor, setNextCursor] = useState<string | null>(
 		initialData?.nextCursor ?? null,
@@ -222,33 +272,18 @@ export function RunsPanel({
 			setRuns((prev) => mergeRuns(prev, result.runs));
 			setNextCursor(result.nextCursor);
 		} catch {
-			// silently fail, user can retry
+			toast.error("More runs could not be loaded.");
 		} finally {
 			setLoadingMore(false);
 		}
 	};
 
-	if (loadState === "loading") {
-		return (
-			<div aria-busy="true" className="space-y-3">
-				{["a", "b", "c"].map((key) => (
-					<Skeleton key={key} className="h-10 w-full" />
-				))}
-			</div>
-		);
-	}
+	if (loadState === "loading") return <RunsLoading />;
 	if (loadState === "failed") {
 		return (
-			<Notice tone="error">
-				The runs could not be loaded.{" "}
-				<button
-					type="button"
-					className="rounded-sm font-medium underline underline-offset-4"
-					onClick={() => void refreshRecentRuns()}
-				>
-					Try again
-				</button>
-			</Notice>
+			<FailedNotice onTryAgain={async () => refreshRecentRuns()}>
+				The runs could not be loaded.
+			</FailedNotice>
 		);
 	}
 	if (runs.length === 0) {
@@ -258,20 +293,48 @@ export function RunsPanel({
 			</Empty>
 		) : (
 			<Empty title="No runs yet">
-				A run appears here each time a workflow reads a picture.
+				Open a picture under{" "}
+				<Link to="/pictures" className="rounded-sm underline">
+					Pictures
+				</Link>{" "}
+				and run a workflow on it.
 			</Empty>
 		);
 	}
 
 	return (
 		<>
+			<div
+				aria-hidden="true"
+				className={cn(
+					"hidden gap-x-4 pb-2 text-sm text-muted-foreground lg:grid",
+					columnsClassName,
+				)}
+			>
+				<span>State</span>
+				<span>Picture</span>
+				<span>Workflow</span>
+				<span>Started</span>
+				<span>Took</span>
+			</div>
 			<ul className="border-t">
 				{runs.map((run) => (
 					<RunRow
 						key={run.id}
 						run={run}
-						isExpanded={expandedRunId === run.id}
+						isOpen={expandedRunId === run.id}
+						isAskedAgain={askedRunIds.has(run.id)}
 						refreshToken={expandedRunRefreshToken}
+						onImageError={() => void refreshRunById(run.id)}
+						onRunAgain={(documentId) =>
+							void runAgain({
+								runId: run.id,
+								workflowId: run.agentGraphId,
+								documentId,
+							}).then((hasStarted) => {
+								if (hasStarted) toast.success("The workflow runs again");
+							})
+						}
 						onToggle={() =>
 							setExpandedRunId((prev) => (prev === run.id ? null : run.id))
 						}

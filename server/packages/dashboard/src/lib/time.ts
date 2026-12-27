@@ -52,3 +52,23 @@ export function fullTime(iso: string) {
 export function today() {
 	return longDay.format(new Date()).replace(",", "");
 }
+
+/** "420 ms", "4.2 s" or "1 min 12 s" */
+export function duration(start: string, end: string) {
+	const ms = new Date(end).getTime() - new Date(start).getTime();
+	if (ms < 1000) return `${ms} ms`;
+	if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`;
+	const seconds = Math.round(ms / 1000);
+	return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago", or "23 Dec" */
+export function timeAgo(iso: string) {
+	const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
+	if (minutes < 1) return "just now";
+	if (minutes < 60) return `${minutes} min ago`;
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) return `${hours} h ago`;
+	const days = Math.floor(hours / 24);
+	return days < 7 ? `${days} d ago` : day.format(new Date(iso));
+}

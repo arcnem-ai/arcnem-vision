@@ -1,10 +1,15 @@
 import { agentGraphRuns, agentGraphs } from "@arcnem-vision/db/schema";
-import { getRunsQuerySchema } from "@arcnem-vision/shared";
+import type { PGDB } from "@arcnem-vision/db/server";
+import { getRunsQuerySchema, type RunItem } from "@arcnem-vision/shared";
+import type { S3Client } from "bun";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
 import { readId, readValidatedInput } from "@/lib/request-validation";
-import { findEqualFailureIds } from "@/lib/run-results/list-results";
+import {
+	findEqualFailureIds,
+	findRunLines,
+} from "@/lib/run-results/list-results";
 import type { HonoServerContext } from "@/types/serverContext";
 
 const PAGE_SIZE = 20;
@@ -12,6 +17,52 @@ const PAGE_SIZE = 20;
 export const dashboardRunsRouter = new Hono<HonoServerContext>({
 	strict: false,
 });
+
+const runColumns = {
+	id: agentGraphRuns.id,
+	agentGraphId: agentGraphRuns.agentGraphId,
+	status: agentGraphRuns.status,
+	error: agentGraphRuns.error,
+	startedAt: agentGraphRuns.startedAt,
+	finishedAt: agentGraphRuns.finishedAt,
+	workflowName: agentGraphs.name,
+};
+
+type RunRow = Pick<
+	typeof agentGraphRuns.$inferSelect,
+	"id" | "agentGraphId" | "status" | "error" | "startedAt" | "finishedAt"
+> & { workflowName: string };
+
+async function toRunItems(
+	db: PGDB,
+	s3Client: S3Client,
+	organizationId: string,
+	rows: RunRow[],
+): Promise<RunItem[]> {
+	const lines = await findRunLines(
+		db,
+		s3Client,
+		organizationId,
+		rows.map((row) => row.id),
+	);
+	return rows.flatMap((row) => {
+		const line = lines.get(row.id);
+		// The run was deleted between the two queries.
+		if (!line) return [];
+		const { state, answer, question, reason, document, documentCount } = line;
+		return {
+			...row,
+			startedAt: row.startedAt.toISOString(),
+			finishedAt: row.finishedAt?.toISOString() ?? null,
+			state,
+			answer,
+			question,
+			reason,
+			document,
+			documentCount,
+		};
+	});
+}
 
 dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 	const access = await requireDashboardOrganizationContext(c);
@@ -57,15 +108,7 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 		: undefined;
 
 	const rows = await db
-		.select({
-			id: agentGraphRuns.id,
-			agentGraphId: agentGraphRuns.agentGraphId,
-			status: agentGraphRuns.status,
-			error: agentGraphRuns.error,
-			startedAt: agentGraphRuns.startedAt,
-			finishedAt: agentGraphRuns.finishedAt,
-			workflowName: agentGraphs.name,
-		})
+		.select(runColumns)
 		.from(agentGraphRuns)
 		.innerJoin(agentGraphs, eq(agentGraphRuns.agentGraphId, agentGraphs.id))
 		.where(
@@ -84,17 +127,12 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 	const pageRows = hasMore ? rows.slice(0, limit) : rows;
 
 	return c.json({
-		runs: pageRows.map((row) => ({
-			id: row.id,
-			agentGraphId: row.agentGraphId,
-			workflowName: row.workflowName,
-			status: row.status,
-			error: row.error,
-			startedAt: new Date(row.startedAt).toISOString(),
-			finishedAt: row.finishedAt
-				? new Date(row.finishedAt).toISOString()
-				: null,
-		})),
+		runs: await toRunItems(
+			db,
+			c.get("s3Client"),
+			access.context.organizationId,
+			pageRows,
+		),
 		nextCursor: hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null,
 	});
 });
@@ -110,15 +148,7 @@ dashboardRunsRouter.get("/dashboard/runs/:id", async (c) => {
 
 	const db = c.get("dbClient");
 	const [row] = await db
-		.select({
-			id: agentGraphRuns.id,
-			agentGraphId: agentGraphRuns.agentGraphId,
-			status: agentGraphRuns.status,
-			error: agentGraphRuns.error,
-			startedAt: agentGraphRuns.startedAt,
-			finishedAt: agentGraphRuns.finishedAt,
-			workflowName: agentGraphs.name,
-		})
+		.select(runColumns)
 		.from(agentGraphRuns)
 		.innerJoin(agentGraphs, eq(agentGraphRuns.agentGraphId, agentGraphs.id))
 		.where(
@@ -133,15 +163,13 @@ dashboardRunsRouter.get("/dashboard/runs/:id", async (c) => {
 		return c.json(null);
 	}
 
-	return c.json({
-		id: row.id,
-		agentGraphId: row.agentGraphId,
-		workflowName: row.workflowName,
-		status: row.status,
-		error: row.error,
-		startedAt: new Date(row.startedAt).toISOString(),
-		finishedAt: row.finishedAt ? new Date(row.finishedAt).toISOString() : null,
-	});
+	const [run = null] = await toRunItems(
+		db,
+		c.get("s3Client"),
+		access.context.organizationId,
+		[row],
+	);
+	return c.json(run);
 });
 
 dashboardRunsRouter.get("/dashboard/runs/:id/steps", async (c) => {

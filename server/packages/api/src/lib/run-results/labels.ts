@@ -49,7 +49,18 @@ const RANDOM_NAME =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.|$)/i;
 
 // An upload is stored under a random name, which tells a person nothing.
-export function fileName(objectKey: string) {
+function fileName(objectKey: string) {
 	const name = objectKey.split("/").at(-1) ?? "";
 	return name === "" || RANDOM_NAME.test(name) ? null : name;
+}
+
+/** The file name, or the start of the description when the upload kept none. */
+export function documentName(document: {
+	objectKey: string;
+	description: string | null;
+}) {
+	return (
+		fileName(document.objectKey) ??
+		(document.description ? shorten(document.description) : null)
+	);
 }

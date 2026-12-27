@@ -1,27 +1,29 @@
 import { Link, useHydrated } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { ArrowUp, ImageIcon, Plus, RotateCw } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
-import { toast } from "sonner";
+import { ArrowUp, RotateCw } from "lucide-react";
+import { type ReactNode, useRef } from "react";
 import { PageHead, PartHead } from "@/components/page-head";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
-import { Notice } from "@/components/ui/notice";
+import { FailedNotice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Status } from "@/components/ui/status";
 import type { DashboardData } from "@/features/dashboard/types";
 import {
-	PictureImage,
-	pictureGridClassName,
-} from "@/features/documents/components/picture-image";
-import { runDocumentWorkflow } from "@/features/documents/server/document-mutations";
-import { PICTURE_TYPES } from "@/features/documents/use-upload-picture";
-import { AddPicturesDialog } from "@/features/overview/components/add-pictures-dialog";
+	FirstPicture,
+	useAddPictures,
+} from "@/features/documents/components/add-pictures";
+import { Thumbnail } from "@/features/documents/components/picture-image";
+import {
+	PictureGrid,
+	PictureGridLoading,
+	PictureTile,
+} from "@/features/documents/components/picture-tile";
 import { lineKey } from "@/features/overview/overview-lines";
 import type { ResultLine } from "@/features/overview/types";
 import { FIRST_NEEDS, useOverview } from "@/features/overview/use-overview";
-import { exactTime, shortTime, today } from "@/lib/time";
-import { errorMessage, plural } from "@/lib/utils";
+import { RunAnswer, RunState } from "@/features/runs/components/run-result";
+import { useRunAgain } from "@/features/runs/use-run-again";
+import { exactTime, today } from "@/lib/time";
+import { plural } from "@/lib/utils";
 
 const quietLink =
 	"rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground";
@@ -32,32 +34,6 @@ function nameOf(line: ResultLine) {
 	return line.documentCount > 1
 		? `${name} and ${line.documentCount - 1} more`
 		: name;
-}
-
-const stateWords = {
-	failed: { kind: "failed", word: "Failed" },
-	needs_review: { kind: "review", word: "Needs review" },
-	running: { kind: "running", word: "Reading" },
-	done: { kind: "done", word: "Done" },
-} as const;
-
-function LineState({
-	line,
-	isQueued,
-}: {
-	line: ResultLine;
-	isQueued?: boolean;
-}) {
-	const { kind, word } = stateWords[line.state];
-	return (
-		// At the top of its line, or the line is taller than one with an answer.
-		<Status
-			kind={isQueued ? "waiting" : kind}
-			className="gap-2 align-top text-base"
-		>
-			{isQueued ? "Queued" : word}
-		</Status>
-	);
 }
 
 function LineAction({
@@ -134,17 +110,15 @@ function NeedsRow({
 			className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 border-b py-2.5 lg:min-h-14.5 lg:grid-cols-3 lg:py-1.5 xl:grid-cols-4"
 		>
 			<div className="flex min-w-0 items-center gap-4">
-				<div className="h-9 w-13.5 shrink-0 overflow-hidden rounded-sm bg-muted">
-					{line.document ? (
-						<Thumbnail
-							url={line.document.thumbnailUrl}
-							onError={onImageError}
-						/>
-					) : (
-						<NoThumbnail />
-					)}
-				</div>
-				<LineState line={line} isQueued={isQueued} />
+				<Thumbnail
+					url={line.document?.thumbnailUrl ?? null}
+					onError={onImageError}
+				/>
+				<RunState
+					state={line.state}
+					isQueued={isQueued}
+					className="gap-2 text-base"
+				/>
 			</div>
 			<div className="order-last col-span-full min-w-0 lg:order-none lg:col-span-1 xl:col-span-2">
 				<p className="truncate" title={title}>
@@ -152,7 +126,7 @@ function NeedsRow({
 				</p>
 				<p className="text-sm leading-4.5 text-muted-foreground lg:mt-1.5 lg:truncate">
 					{line.state === "done" ? (
-						<Answer line={line} />
+						<RunAnswer {...line} />
 					) : line.state === "running" || isQueued ? null : (
 						why
 					)}
@@ -179,90 +153,6 @@ function NeedsRow({
 	);
 }
 
-function NoThumbnail() {
-	return (
-		<div className="grid h-full place-items-center text-muted-foreground">
-			<ImageIcon aria-hidden="true" />
-		</div>
-	);
-}
-
-function Thumbnail({ url, onError }: { url: string; onError: () => void }) {
-	const [failedUrl, setFailedUrl] = useState<string | null>(null);
-	if (failedUrl === url) return <NoThumbnail />;
-	return (
-		<img
-			src={url}
-			// The name is beside it.
-			alt=""
-			className="h-full w-full object-cover"
-			onError={() => {
-				setFailedUrl(url);
-				onError();
-			}}
-		/>
-	);
-}
-
-function Answer({ line }: { line: ResultLine }) {
-	return line.answer ? (
-		<>
-			<span className="font-semibold text-foreground tabular-nums">
-				{line.answer}
-			</span>
-			{line.question ? (
-				<span className="ml-2 text-secondary-foreground">{line.question}</span>
-			) : null}
-		</>
-	) : null;
-}
-
-function PictureTile({
-	line,
-	onImageError,
-}: {
-	line: ResultLine;
-	onImageError: () => void;
-}) {
-	const { document } = line;
-	if (!document) return null;
-	const name = nameOf(line);
-	return (
-		<li className="min-w-0">
-			<Link
-				to="/pictures/$pictureId"
-				params={{ pictureId: document.id }}
-				search={(previous) => ({ showArchived: previous.showArchived })}
-				className="block rounded-lg"
-			>
-				<div className="aspect-322/190 overflow-hidden rounded-lg bg-muted">
-					<PictureImage
-						url={document.thumbnailUrl}
-						alt={document.description ?? name}
-						onError={onImageError}
-					/>
-				</div>
-				<p
-					className="mt-2.5 truncate"
-					title={[line.answer, line.question].filter(Boolean).join(" · ")}
-				>
-					{line.state === "done" && line.answer ? (
-						<Answer line={line} />
-					) : (
-						<LineState line={line} />
-					)}
-				</p>
-				<p className="mt-px flex justify-between gap-3 text-sm leading-4.5 text-muted-foreground">
-					<span className="truncate">{name}</span>
-					<time dateTime={line.startedAt} className="shrink-0 tabular-nums">
-						{shortTime(line.startedAt)}
-					</time>
-				</p>
-			</Link>
-		</li>
-	);
-}
-
 function OverviewHead({ children }: { children?: ReactNode }) {
 	// The server does not know the date of the reader.
 	const isHydrated = useHydrated();
@@ -275,44 +165,10 @@ function OverviewHead({ children }: { children?: ReactNode }) {
 
 function OverviewLoading() {
 	return (
-		<div aria-busy="true">
-			<OverviewHead />
-			<span className="sr-only" role="status">
-				Loading
-			</span>
-			<Skeleton className="mb-3 h-5 w-24" />
-			<div className={pictureGridClassName}>
-				{["a", "b", "c", "d", "e", "f", "g", "h"].map((key) => (
-					<div key={key}>
-						<Skeleton className="aspect-322/190 w-full rounded-lg" />
-						<Skeleton className="mt-3 h-4 w-1/2" />
-						<Skeleton className="mt-2 h-3.5 w-full" />
-					</div>
-				))}
-			</div>
-		</div>
-	);
-}
-
-function OverviewFailed({ onTryAgain }: { onTryAgain: () => Promise<void> }) {
-	const [isTrying, setIsTrying] = useState(false);
-	return (
 		<>
 			<OverviewHead />
-			<Notice tone="error">
-				The overview could not be loaded.{" "}
-				<button
-					type="button"
-					className="rounded-sm font-medium underline underline-offset-4"
-					disabled={isTrying}
-					onClick={() => {
-						setIsTrying(true);
-						void onTryAgain().finally(() => setIsTrying(false));
-					}}
-				>
-					{isTrying ? "Trying..." : "Try again"}
-				</button>
-			</Notice>
+			<Skeleton className="mb-3 h-5 w-24" />
+			<PictureGridLoading />
 		</>
 	);
 }
@@ -336,67 +192,33 @@ export function OverviewPanel({
 		showAllNeeds,
 		expectPictures,
 	} = useOverview(organizationId);
-	const startWorkflow = useServerFn(runDocumentWorkflow);
 	const contentRef = useRef<HTMLDivElement | null>(null);
-	const fileInputRef = useRef<HTMLInputElement | null>(null);
-	const [files, setFiles] = useState<File[]>([]);
-	// The failed run that each row asked to repeat, until a newer one is there.
-	const [queued, setQueued] = useState<ReadonlySet<string>>(new Set());
+	const { addButton, addDialog, hasProject } = useAddPictures({
+		projects,
+		workflows,
+		onAdded: (documentIds, areRead) => {
+			if (areRead) expectPictures(documentIds);
+		},
+	});
+	const { askedRunIds, runAgain } = useRunAgain();
 
 	if (!overview) {
 		return isStale ? (
-			<OverviewFailed onTryAgain={refresh} />
+			<>
+				<OverviewHead />
+				<FailedNotice onTryAgain={refresh}>
+					The overview could not be loaded.
+				</FailedNotice>
+			</>
 		) : (
 			<OverviewLoading />
 		);
 	}
 	const { needsPerson, read, isReadToday, hasPictures } = overview;
-	const openProjects = projects.filter((project) => !project.archivedAt);
-	const openWorkflows = workflows.filter((workflow) => !workflow.archivedAt);
-
-	const runAgain = async (line: ResultLine) => {
-		if (!line.document) return;
-		setQueued((current) => new Set(current).add(line.runId));
-		try {
-			await startWorkflow({
-				data: { documentId: line.document.id, workflowId: line.workflowId },
-			});
-		} catch (error) {
-			setQueued((current) => {
-				const next = new Set(current);
-				next.delete(line.runId);
-				return next;
-			});
-			toast.error(errorMessage(error, "The workflow could not start."));
-		}
-	};
-
-	const addButton = (
-		<Button
-			title="JPG, PNG or WebP, up to 10 MB each"
-			disabled={openProjects.length === 0}
-			onClick={() => fileInputRef.current?.click()}
-		>
-			<Plus />
-			Add pictures
-		</Button>
-	);
 
 	return (
 		<div ref={contentRef} tabIndex={-1} className="outline-none">
 			<OverviewHead>{hasPictures ? addButton : null}</OverviewHead>
-			<input
-				ref={fileInputRef}
-				type="file"
-				multiple
-				accept={PICTURE_TYPES.join(",")}
-				aria-label="Pictures to add"
-				className="hidden"
-				onChange={(event) => {
-					setFiles([...(event.target.files ?? [])]);
-					event.target.value = "";
-				}}
-			/>
 
 			{needsPerson.results.length > 0 ? (
 				<section className="mb-8">
@@ -406,9 +228,16 @@ export function OverviewPanel({
 							<NeedsRow
 								key={lineKey(line)}
 								line={line}
-								isQueued={queued.has(line.runId)}
+								isQueued={askedRunIds.has(line.runId)}
 								onImageError={refresh}
-								onRunAgain={() => void runAgain(line)}
+								onRunAgain={() => {
+									if (!line.document) return;
+									void runAgain({
+										runId: line.runId,
+										workflowId: line.workflowId,
+										documentId: line.document.id,
+									});
+								}}
 							/>
 						))}
 					</ul>
@@ -447,15 +276,20 @@ export function OverviewPanel({
 							All pictures
 						</Link>
 					</PartHead>
-					<ul className={pictureGridClassName}>
-						{read.results.map((line) => (
-							<PictureTile
-								key={lineKey(line)}
-								line={line}
-								onImageError={refresh}
-							/>
-						))}
-					</ul>
+					<PictureGrid>
+						{read.results.map((line) =>
+							line.document ? (
+								<PictureTile
+									key={lineKey(line)}
+									picture={line.document}
+									name={nameOf(line)}
+									result={line}
+									time={line.startedAt}
+									onImageError={refresh}
+								/>
+							) : null,
+						)}
+					</PictureGrid>
 				</section>
 			) : hasPictures ? (
 				needsPerson.results.length > 0 ? null : (
@@ -468,19 +302,7 @@ export function OverviewPanel({
 					</Empty>
 				)
 			) : (
-				<div className="grid aspect-322/190 w-full place-items-center rounded-lg border sm:max-w-80.5">
-					{openProjects.length > 0 ? (
-						addButton
-					) : (
-						<p className="p-4 text-center text-sm text-muted-foreground">
-							Create a project under{" "}
-							<Link to="/keys" className="rounded-sm underline">
-								Keys
-							</Link>{" "}
-							first.
-						</p>
-					)}
-				</div>
+				<FirstPicture hasProject={hasProject} addButton={addButton} />
 			)}
 
 			<div
@@ -506,15 +328,7 @@ export function OverviewPanel({
 				) : null}
 			</div>
 
-			{files.length > 0 ? (
-				<AddPicturesDialog
-					files={files}
-					projects={openProjects}
-					workflows={openWorkflows}
-					onAdded={expectPictures}
-					onClose={() => setFiles([])}
-				/>
-			) : null}
+			{addDialog}
 		</div>
 	);
 }

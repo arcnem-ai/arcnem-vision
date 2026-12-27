@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ProjectAPIKeysPanel } from "@/features/dashboard/components/project-api-keys-panel";
+import { KeysPanel } from "@/features/dashboard/components/keys-panel";
 import { useDashboard } from "@/features/dashboard/dashboard-context";
 
 export const Route = createFileRoute("/_dashboard/keys")({
@@ -9,7 +9,5 @@ export const Route = createFileRoute("/_dashboard/keys")({
 
 function KeysSection() {
 	const { dashboard, showArchived } = useDashboard();
-	return (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={showArchived} />
-	);
+	return <KeysPanel dashboard={dashboard} showArchived={showArchived} />;
 }

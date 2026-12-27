@@ -23,6 +23,7 @@ import {
 } from "@/lib/document-uploads/processing-event";
 import { readId, readValidatedBody } from "@/lib/request-validation";
 import { listDocumentResults } from "@/lib/run-results/document-results";
+import { withLatestResults } from "@/lib/run-results/list-results";
 import { findActiveWorkflowById } from "@/lib/workflow-run-availability";
 import { requireSession } from "@/middleware/requireSession";
 import type { HonoServerContext } from "@/types/serverContext";
@@ -60,7 +61,13 @@ export function registerDashboardDocumentDetailRoutes(
 			return c.json({ message: "Document not found" }, 404);
 		}
 
-		return c.json(document);
+		const [item] = await withLatestResults(
+			c.get("dbClient"),
+			c.get("s3Client"),
+			documentAccess.document.organizationId,
+			[document],
+		);
+		return c.json(item);
 	});
 
 	router.get(

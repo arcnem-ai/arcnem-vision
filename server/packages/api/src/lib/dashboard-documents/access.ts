@@ -121,11 +121,5 @@ export async function findDashboardDocumentById(
 		return null;
 	}
 
-	return toDocumentItem(
-		{
-			...targetDocument,
-			distance: null,
-		},
-		c.get("s3Client"),
-	);
+	return toDocumentItem(targetDocument, c.get("s3Client"));
 }

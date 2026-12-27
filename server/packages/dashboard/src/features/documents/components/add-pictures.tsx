@@ -1,5 +1,7 @@
+import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { Plus } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter } from "@/components/ui/dialog";
@@ -15,6 +17,7 @@ import { Status } from "@/components/ui/status";
 import type { DashboardData } from "@/features/dashboard/types";
 import { runDocumentWorkflow } from "@/features/documents/server/document-mutations";
 import {
+	PICTURE_TYPES,
 	useUploadPicture,
 	whyNotAPicture,
 } from "@/features/documents/use-upload-picture";
@@ -22,6 +25,9 @@ import { errorMessage, plural } from "@/lib/utils";
 
 const NO_WORKFLOW = "none";
 const UPLOADS_AT_ONCE = 3;
+
+/** `areRead` tells if a workflow now reads them. */
+type AddedPictures = (documentIds: string[], areRead: boolean) => void;
 
 type Item = {
 	file: File;
@@ -42,7 +48,7 @@ function toItem(file: File): Item {
 }
 
 /** Where the chosen files go, what reads them, and how far they are. */
-export function AddPicturesDialog({
+function AddPicturesDialog({
 	files,
 	projects,
 	workflows,
@@ -52,8 +58,7 @@ export function AddPicturesDialog({
 	files: File[];
 	projects: DashboardData["projects"];
 	workflows: DashboardData["workflows"];
-	/** The pictures that a workflow now reads. */
-	onAdded: (documentIds: string[]) => void;
+	onAdded: AddedPictures;
 	onClose: () => void;
 }) {
 	const uploadPicture = useUploadPicture();
@@ -109,7 +114,7 @@ export function AddPicturesDialog({
 
 		if (added.length > 0) {
 			toast.success(`${plural(added.length, "picture")} added`);
-			if (reads) onAdded(added);
+			onAdded(added, reads);
 		}
 		if (failures === 0 && pictures.length === items.length) onClose();
 	};
@@ -210,5 +215,86 @@ export function AddPicturesDialog({
 				) : null}
 			</DialogFooter>
 		</Dialog>
+	);
+}
+
+/**
+ * The button that adds pictures and the dialog it opens. They are apart, because
+ * the button moves when the first picture is there and the dialog stays.
+ */
+export function useAddPictures({
+	projects,
+	workflows,
+	onAdded,
+}: {
+	projects: DashboardData["projects"];
+	workflows: DashboardData["workflows"];
+	onAdded: AddedPictures;
+}) {
+	const inputRef = useRef<HTMLInputElement | null>(null);
+	const [files, setFiles] = useState<File[]>([]);
+	const openProjects = projects.filter((project) => !project.archivedAt);
+	return {
+		hasProject: openProjects.length > 0,
+		addButton: (
+			<Button
+				title="JPG, PNG or WebP, up to 10 MB each"
+				disabled={openProjects.length === 0}
+				onClick={() => inputRef.current?.click()}
+			>
+				<Plus />
+				Add pictures
+			</Button>
+		),
+		addDialog: (
+			<>
+				<input
+					ref={inputRef}
+					type="file"
+					multiple
+					accept={PICTURE_TYPES.join(",")}
+					aria-label="Pictures to add"
+					className="hidden"
+					onChange={(event) => {
+						setFiles([...(event.target.files ?? [])]);
+						event.target.value = "";
+					}}
+				/>
+				{files.length > 0 ? (
+					<AddPicturesDialog
+						files={files}
+						projects={openProjects}
+						workflows={workflows.filter((workflow) => !workflow.archivedAt)}
+						onAdded={onAdded}
+						onClose={() => setFiles([])}
+					/>
+				) : null}
+			</>
+		),
+	};
+}
+
+/** The outline where the first picture will be. */
+export function FirstPicture({
+	hasProject,
+	addButton,
+}: {
+	hasProject: boolean;
+	addButton: ReactNode;
+}) {
+	return (
+		<div className="grid aspect-322/190 w-full place-items-center rounded-lg border sm:max-w-80.5">
+			{hasProject ? (
+				addButton
+			) : (
+				<p className="p-4 text-center text-sm text-muted-foreground">
+					Create a project under{" "}
+					<Link to="/keys" className="rounded-sm underline">
+						Keys
+					</Link>{" "}
+					first.
+				</p>
+			)}
+		</div>
 	);
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idInput } from "./ids";
 import { jsonValueSchema } from "./json";
-import { equalFailuresSchema } from "./results";
+import { equalFailuresSchema, resultLineSchema } from "./results";
 
 export const runItemSchema = z.object({
 	id: z.string().min(1),
@@ -11,6 +11,15 @@ export const runItemSchema = z.object({
 	error: z.string().nullable(),
 	startedAt: z.string().min(1),
 	finishedAt: z.string().nullable(),
+	// The same facts as the line of the run on the overview.
+	...resultLineSchema.pick({
+		state: true,
+		answer: true,
+		question: true,
+		reason: true,
+		document: true,
+		documentCount: true,
+	}).shape,
 });
 
 export type RunItem = z.infer<typeof runItemSchema>;

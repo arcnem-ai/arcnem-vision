@@ -6,11 +6,11 @@ React dashboard for managing projects, workflow keys, service keys, workflows, u
 
 Each section has its own address in the top bar. `/` is the overview, which opens projects and keys for now. Old `/?tab=` links still open their section.
 
-- **Keys** (`/keys`): create projects, issue workflow keys bound to default workflows, and manage service keys for broader orchestration.
+- **Keys** (`/keys`): create projects, issue workflow keys bound to default workflows, and manage service keys for broader orchestration. A key opens in its own dialog with one Save.
 - **Workflows** (`/workflows`): create/edit graph workflows with a visual canvas, browse reusable templates, generate draft graphs from a natural-language brief, and start a new workflow from any template.
-- **Pictures** (`/pictures`): browse uploads, run semantic search from the top bar (`?q=`), ask grounded questions across the current collection, and upload directly from the dashboard.
+- **Pictures** (`/pictures`): browse uploads with their latest answer, run semantic search from the top bar (`?q=`), ask grounded questions across the current collection, and upload directly from the dashboard.
 - **One picture** (`/pictures/<id>`): the answer with its reason, the text read and the things found with their outlines, earlier answers, full text and segments. Run a workflow, publish the picture, or go to the next one.
-- **Runs** (`/runs`): inspect execution history and per-step state changes with realtime refresh.
+- **Runs** (`/runs`): see each run with its picture and answer, open its steps, run a failed one again, and follow per-step state changes with realtime refresh.
 
 The dashboard runs as a TanStack Start app and talks to the API server for data and mutations.
 
@@ -43,8 +43,8 @@ Dashboard chat, realtime, auth, and AI workflow draft generation all proxy throu
 
 ## Workflow editor notes
 
-- Operators can click **Generate with AI** to describe a workflow and open an unsaved draft seeded from the live model and tool catalog.
-- **Workflows** has a searchable template picker. Operators can search by workflow name, node role, or tool, then clone a template into a new workflow canvas.
+- **New workflow** opens an empty one, one from a template, or **Generate with AI**, where operators describe a workflow and open an unsaved draft seeded from the live model and tool catalog.
+- **From a template** opens a searchable picker. Operators can search by workflow name, node role, or tool, then clone a template into a new workflow canvas.
 - Started workflows keep their source template provenance on `agent_graph_template_id` and `agent_graph_template_version_id`.
 - Node types: `worker`, `supervisor`, `decision`, `condition`, `tool`
 - Worker/supervisor nodes require an OpenAI, Anthropic, Google or OpenRouter chat model. **Add a model from OpenRouter** in the node inspector adds one by its ID, and the model select only lists OpenRouter models that can do what the node needs (images, tools, a forced tool call, structured output, reasoning). Run details show which model and host answered, with tokens and cost
@@ -69,7 +69,7 @@ Dashboard chat, realtime, auth, and AI workflow draft generation all proxy throu
 ## Realtime notes
 
 - The dashboard subscribes to the local `/api/realtime/dashboard` proxy, which forwards to `/api/dashboard/realtime`
-- Documents refresh on document creation, description updates, and segmentation creation
+- Pictures refresh on document creation, description updates, segmentation creation, and when a run starts or ends
 - Runs refresh on run creation, step changes, and run completion
 
 ## Build

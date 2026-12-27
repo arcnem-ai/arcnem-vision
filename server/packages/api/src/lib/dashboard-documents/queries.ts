@@ -106,10 +106,7 @@ export async function listDashboardDocumentPage(
 	const pageRows = hasMore ? rows.slice(0, filters.limit) : rows;
 
 	return {
-		rows: pageRows.map((row) => ({
-			...row,
-			distance: null,
-		})),
+		rows: pageRows,
 		nextCursor: hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null,
 	};
 }

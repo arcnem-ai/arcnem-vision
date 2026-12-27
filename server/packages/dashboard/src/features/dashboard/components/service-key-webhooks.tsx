@@ -1,16 +1,15 @@
-"use client";
-
 import type {
 	WebhookDelivery,
 	WebhookEndpoint,
 	WebhookEndpointCreated,
 } from "@arcnem-vision/shared";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronDown, Copy, RefreshCw, Send, Webhook } from "lucide-react";
+import { RefreshCw, Send } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { PartHead } from "@/components/page-head";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Notice } from "@/components/ui/notice";
+import { FailedNotice, Notice } from "@/components/ui/notice";
 import { Status } from "@/components/ui/status";
 import {
 	createWebhookEndpoint,
@@ -20,7 +19,9 @@ import {
 	revokeWebhookEndpoint,
 } from "@/features/dashboard/server-fns";
 import type { StatusMessage } from "@/features/dashboard/types";
-import { cn } from "@/lib/utils";
+import { fullTime } from "@/lib/time";
+import { cn, errorMessage, plural } from "@/lib/utils";
+import { SecretField } from "./secret-field";
 
 const DELIVERY_PAGE_SIZE = 10;
 
@@ -31,17 +32,6 @@ const deliveryStatus = {
 	cancelled: { kind: "off", label: "Cancelled" },
 } as const satisfies Record<WebhookDelivery["status"], object>;
 
-function errorText(error: unknown, fallback: string) {
-	return error instanceof Error && error.message ? error.message : fallback;
-}
-
-function formatWhen(iso: string) {
-	return new Date(iso).toLocaleString(undefined, {
-		dateStyle: "medium",
-		timeStyle: "short",
-	});
-}
-
 function lastAttemptSummary(delivery: WebhookDelivery) {
 	const last = delivery.attempts.at(-1);
 	if (!last) return "Not attempted yet";
@@ -51,54 +41,18 @@ function lastAttemptSummary(delivery: WebhookDelivery) {
 			? last.errorCategory.replaceAll("_", " ")
 			: last.outcome;
 	const count = delivery.attempts.length;
-	return `${count} ${count === 1 ? "attempt" : "attempts"} · last ${result}`;
-}
-
-function SigningSecretNotice({
-	created,
-	onDismiss,
-}: {
-	created: WebhookEndpointCreated;
-	onDismiss: () => void;
-}) {
-	const [copied, setCopied] = useState(false);
-	const copy = async () => {
-		try {
-			await navigator.clipboard.writeText(created.signingSecret);
-			setCopied(true);
-		} catch {
-			setCopied(false);
-		}
-	};
-	return (
-		<div className="space-y-3 rounded-md border p-3">
-			<div>
-				<p className="font-semibold">Signing secret</p>
-				<p className="text-sm wrap-anywhere text-secondary-foreground">
-					Give this to the receiver for {created.endpoint.url}. It is only shown
-					once.
-				</p>
-			</div>
-			<code className="block overflow-x-auto rounded-md bg-muted px-3 py-2 text-sm">
-				{created.signingSecret}
-			</code>
-			<div className="flex gap-2">
-				<Button variant="outline" onClick={() => void copy()}>
-					<Copy />
-					{copied ? "Copied" : "Copy secret"}
-				</Button>
-				<Button onClick={onDismiss}>Done</Button>
-			</div>
-		</div>
-	);
+	return `${plural(count, "attempt")} · last ${result}`;
 }
 
 export function ServiceKeyWebhooks({
 	apiKeyId,
 	readOnly,
+	onSecretChange,
 }: {
 	apiKeyId: string;
 	readOnly: boolean;
+	/** True while a signing secret is shown that nobody can see again. */
+	onSecretChange: (isShown: boolean) => void;
 }) {
 	const listEndpointsFn = useServerFn(listWebhookEndpoints);
 	const createEndpointFn = useServerFn(createWebhookEndpoint);
@@ -106,8 +60,8 @@ export function ServiceKeyWebhooks({
 	const listDeliveriesFn = useServerFn(listWebhookDeliveries);
 	const resendDeliveryFn = useServerFn(resendWebhookDelivery);
 
-	const [open, setOpen] = useState(false);
-	const [loading, setLoading] = useState(false);
+	const [loading, setLoading] = useState(true);
+	const [loadProblem, setLoadProblem] = useState<string | null>(null);
 	const [endpoints, setEndpoints] = useState<WebhookEndpoint[]>([]);
 	const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
 	const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -128,19 +82,17 @@ export function ServiceKeyWebhooks({
 			setEndpoints(endpointResult.endpoints);
 			setDeliveries(deliveryResult.deliveries);
 			setNextCursor(deliveryResult.nextCursor);
-		} catch (error) {
-			setMessage({
-				tone: "error",
-				text: errorText(error, "Failed to load webhooks."),
-			});
+			setLoadProblem(null);
+		} catch {
+			setLoadProblem("The webhooks could not be loaded.");
 		} finally {
 			setLoading(false);
 		}
 	}, [apiKeyId, listDeliveriesFn, listEndpointsFn]);
 
 	useEffect(() => {
-		if (open) void load();
-	}, [open, load]);
+		void load();
+	}, [load]);
 
 	const loadMore = async () => {
 		if (!nextCursor) return;
@@ -154,20 +106,16 @@ export function ServiceKeyWebhooks({
 		} catch (error) {
 			setMessage({
 				tone: "error",
-				text: errorText(error, "Failed to load more deliveries."),
+				text: errorMessage(error, "Older deliveries could not be loaded."),
 			});
 		} finally {
 			setBusyId(null);
 		}
 	};
 
-	// Each signing secret is shown once, so a new endpoint waits until the current
-	// secret has been dismissed.
-	const addLocked = readOnly || adding || created !== null;
-
 	const addEndpoint = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		if (addLocked) return;
+		if (adding) return;
 		setAdding(true);
 		setMessage(null);
 		try {
@@ -175,12 +123,13 @@ export function ServiceKeyWebhooks({
 				data: { apiKeyId, url: newUrl.trim() },
 			});
 			setCreated(result);
+			onSecretChange(true);
 			setNewUrl("");
 			setEndpoints((current) => [result.endpoint, ...current]);
 		} catch (error) {
 			setMessage({
 				tone: "error",
-				text: errorText(error, "Failed to add webhook endpoint."),
+				text: errorMessage(error, "The webhook could not be added."),
 			});
 		} finally {
 			setAdding(false);
@@ -200,11 +149,11 @@ export function ServiceKeyWebhooks({
 				),
 			);
 			setConfirmRevokeId(null);
-			setMessage({ tone: "success", text: "Endpoint revoked." });
+			setMessage({ tone: "success", text: "Webhook revoked" });
 		} catch (error) {
 			setMessage({
 				tone: "error",
-				text: errorText(error, "Failed to revoke webhook endpoint."),
+				text: errorMessage(error, "The webhook could not be revoked."),
 			});
 		} finally {
 			setBusyId(null);
@@ -223,11 +172,11 @@ export function ServiceKeyWebhooks({
 					delivery.id === queued.id ? queued : delivery,
 				),
 			);
-			setMessage({ tone: "success", text: "Delivery queued to resend." });
+			setMessage({ tone: "success", text: "Sending it again" });
 		} catch (error) {
 			setMessage({
 				tone: "error",
-				text: errorText(error, "Failed to resend webhook delivery."),
+				text: errorMessage(error, "The delivery could not be sent again."),
 			});
 		} finally {
 			setBusyId(null);
@@ -243,211 +192,203 @@ export function ServiceKeyWebhooks({
 		endpoints.map((endpoint) => [endpoint.id, endpoint.url]),
 	);
 
+	if (loadProblem && endpoints.length === 0 && deliveries.length === 0) {
+		return (
+			<section className="border-t pt-4">
+				<PartHead title="Webhooks" />
+				<FailedNotice onTryAgain={load}>{loadProblem}</FailedNotice>
+			</section>
+		);
+	}
+
 	return (
-		<div className="border-t pt-2">
-			<button
-				type="button"
-				onClick={() => setOpen((current) => !current)}
-				aria-expanded={open}
-				className="flex w-full items-center gap-2 rounded-sm py-1 text-left text-sm font-medium"
-			>
-				<Webhook className="text-muted-foreground" />
-				Webhooks
-				<ChevronDown
-					className={cn(
-						"ml-auto text-muted-foreground transition-transform",
-						open && "rotate-180",
-					)}
-				/>
-			</button>
+		<section className="space-y-4 border-t pt-4">
+			<div>
+				<PartHead title="Webhooks">
+					<Button
+						variant="ghost"
+						size="sm"
+						onClick={() => void load()}
+						disabled={loading}
+					>
+						<RefreshCw className={cn(loading && "animate-spin")} />
+						Refresh
+					</Button>
+				</PartHead>
+				{message ? (
+					<Notice tone={message.tone} className="mb-3">
+						{message.text}
+					</Notice>
+				) : loadProblem ? (
+					<Notice tone="error" className="mb-3">
+						{loadProblem}
+					</Notice>
+				) : null}
 
-			{open ? (
-				<div className="space-y-4 pt-3">
-					<p className="text-sm text-muted-foreground">
-						Signed workflow.completed and workflow.failed events for executions
-						started with this key.
-					</p>
-
-					{message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
-
-					{created ? (
-						<SigningSecretNotice
-							created={created}
-							onDismiss={() => setCreated(null)}
-						/>
-					) : null}
-
+				{created ? (
+					// The next endpoint waits until this secret is stored.
+					<div className="space-y-3 rounded-lg border p-4">
+						<div>
+							<h4 className="font-semibold">Signing secret</h4>
+							<p className="text-sm wrap-anywhere text-secondary-foreground">
+								For the receiver at {created.endpoint.url}. Store it now. It is
+								only shown once.
+							</p>
+						</div>
+						<SecretField value={created.signingSecret} />
+						<Button
+							onClick={() => {
+								setCreated(null);
+								onSecretChange(false);
+							}}
+						>
+							Done
+						</Button>
+					</div>
+				) : readOnly ? null : (
 					<form
 						className="flex flex-col gap-2 sm:flex-row"
 						onSubmit={(event) => void addEndpoint(event)}
 					>
 						<Input
-							id={`webhook-url-${apiKeyId}`}
-							aria-label="Webhook endpoint URL"
+							aria-label="Address of the new webhook"
 							type="url"
 							value={newUrl}
 							onChange={(event) => setNewUrl(event.target.value)}
 							placeholder="https://example.com/webhooks/vision"
-							disabled={addLocked}
+							disabled={adding}
 						/>
 						<Button
 							type="submit"
 							variant="outline"
-							disabled={addLocked || newUrl.trim().length === 0}
+							disabled={adding || newUrl.trim().length === 0}
 						>
-							{adding ? "Adding..." : "Add endpoint"}
+							{adding ? "Adding..." : "Add webhook"}
 						</Button>
 					</form>
-					{created ? (
-						<p className="text-sm text-muted-foreground">
-							Store the signing secret above and click Done before adding
-							another endpoint.
-						</p>
-					) : null}
-
-					<div>
-						<div className="flex items-center justify-between border-b pb-1">
-							<h3 className="text-sm font-semibold">Endpoints</h3>
-							<Button
-								variant="ghost"
-								size="sm"
-								onClick={() => void load()}
-								disabled={loading}
+				)}
+				{endpoints.length === 0 ? (
+					<p className="py-3 text-sm text-muted-foreground">
+						{loading ? "Loading..." : "No webhooks yet"}
+					</p>
+				) : (
+					<ul>
+						{endpoints.map((endpoint) => (
+							<li
+								key={endpoint.id}
+								className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
 							>
-								<RefreshCw className={cn(loading && "animate-spin")} />
-								Refresh
-							</Button>
-						</div>
-						{endpoints.length === 0 ? (
-							<p className="py-3 text-sm text-muted-foreground">
-								{loading ? "Loading..." : "No endpoints yet."}
-							</p>
-						) : (
-							<ul>
-								{endpoints.map((endpoint) => (
-									<li
-										key={endpoint.id}
-										className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
-									>
-										<div className="min-w-0">
-											<p className="truncate text-sm">{endpoint.url}</p>
-											<p className="text-sm text-muted-foreground tabular-nums">
-												Added {formatWhen(endpoint.createdAt)}
-												{endpoint.revokedAt
-													? ` · revoked ${formatWhen(endpoint.revokedAt)}`
-													: ""}
-											</p>
-										</div>
-										<div className="flex items-center gap-2">
-											<Status
-												kind={endpoint.status === "enabled" ? "done" : "off"}
-											>
-												{endpoint.status === "enabled" ? "Enabled" : "Revoked"}
-											</Status>
-											{endpoint.status === "enabled" && !readOnly ? (
-												confirmRevokeId === endpoint.id ? (
-													<>
-														<Button
-															size="sm"
-															onClick={() => void revoke(endpoint.id)}
-															disabled={busyId === endpoint.id}
-														>
-															{busyId === endpoint.id
-																? "Revoking..."
-																: "Confirm revoke"}
-														</Button>
-														<Button
-															size="sm"
-															variant="ghost"
-															onClick={() => setConfirmRevokeId(null)}
-														>
-															Keep
-														</Button>
-													</>
-												) : (
-													<Button
-														size="sm"
-														variant="outline"
-														onClick={() => setConfirmRevokeId(endpoint.id)}
-													>
-														Revoke
-													</Button>
-												)
-											) : null}
-										</div>
-									</li>
-								))}
-							</ul>
-						)}
-					</div>
-
-					<div>
-						<h3 className="border-b pb-2 text-sm font-semibold">
-							Recent deliveries
-						</h3>
-						{deliveries.length === 0 ? (
-							<p className="py-3 text-sm text-muted-foreground">
-								{loading
-									? "Loading..."
-									: "No deliveries yet. They appear when an execution started with this key finishes."}
-							</p>
-						) : (
-							<ul>
-								{deliveries.map((delivery) => {
-									// A resend supersedes any earlier request, so it is always safe.
-									const canResend =
-										!readOnly && enabledEndpointIds.has(delivery.endpointId);
-									const status = deliveryStatus[delivery.status];
-									return (
-										<li
-											key={delivery.id}
-											className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
-										>
-											<div className="min-w-0">
-												<div className="flex flex-wrap items-center gap-x-3">
-													<Status kind={status.kind}>{status.label}</Status>
-													<span className="text-sm">{delivery.eventType}</span>
-												</div>
-												<p className="text-sm wrap-anywhere text-muted-foreground tabular-nums">
-													Execution {delivery.executionId} ·{" "}
-													{lastAttemptSummary(delivery)} ·{" "}
-													{formatWhen(delivery.createdAt)}
-												</p>
-												<p className="truncate text-sm text-muted-foreground">
-													{endpointUrlById.get(delivery.endpointId) ??
-														delivery.endpointId}
-												</p>
-											</div>
-											{canResend ? (
+								<div className="min-w-0">
+									<p className="truncate text-sm">{endpoint.url}</p>
+									<p className="text-sm text-muted-foreground tabular-nums">
+										Added {fullTime(endpoint.createdAt)}
+										{endpoint.revokedAt
+											? ` · revoked ${fullTime(endpoint.revokedAt)}`
+											: ""}
+									</p>
+								</div>
+								<div className="flex items-center gap-2">
+									<Status kind={endpoint.status === "enabled" ? "done" : "off"}>
+										{endpoint.status === "enabled" ? "Enabled" : "Revoked"}
+									</Status>
+									{endpoint.status === "enabled" && !readOnly ? (
+										confirmRevokeId === endpoint.id ? (
+											<>
 												<Button
 													size="sm"
-													variant="outline"
-													onClick={() => void resend(delivery.id)}
-													disabled={busyId === delivery.id}
+													onClick={() => void revoke(endpoint.id)}
+													disabled={busyId === endpoint.id}
 												>
-													<Send />
-													{busyId === delivery.id ? "Resending..." : "Resend"}
+													{busyId === endpoint.id
+														? "Revoking..."
+														: "Confirm revoke"}
 												</Button>
-											) : null}
-										</li>
-									);
-								})}
-							</ul>
-						)}
-						{nextCursor ? (
-							<Button
-								variant="ghost"
-								size="sm"
-								className="mt-2"
-								onClick={() => void loadMore()}
-								disabled={busyId === "more"}
-							>
-								{busyId === "more" ? "Loading..." : "Show older deliveries"}
-							</Button>
-						) : null}
-					</div>
-				</div>
-			) : null}
-		</div>
+												<Button
+													size="sm"
+													variant="ghost"
+													onClick={() => setConfirmRevokeId(null)}
+												>
+													Keep
+												</Button>
+											</>
+										) : (
+											<Button
+												size="sm"
+												variant="outline"
+												onClick={() => setConfirmRevokeId(endpoint.id)}
+											>
+												Revoke
+											</Button>
+										)
+									) : null}
+								</div>
+							</li>
+						))}
+					</ul>
+				)}
+			</div>
+
+			<div>
+				<h3 className="border-b pb-2 text-sm font-semibold">Deliveries</h3>
+				{deliveries.length === 0 ? (
+					<p className="py-3 text-sm text-muted-foreground">
+						{loading ? "Loading..." : "Nothing sent yet"}
+					</p>
+				) : (
+					<ul>
+						{deliveries.map((delivery) => {
+							// A resend supersedes any earlier request, so it is always safe.
+							const canResend =
+								!readOnly && enabledEndpointIds.has(delivery.endpointId);
+							const status = deliveryStatus[delivery.status];
+							return (
+								<li
+									key={delivery.id}
+									className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
+								>
+									<div className="min-w-0">
+										<div className="flex flex-wrap items-center gap-x-3">
+											<Status kind={status.kind}>{status.label}</Status>
+											<span className="text-sm">{delivery.eventType}</span>
+										</div>
+										<p className="text-sm wrap-anywhere text-muted-foreground tabular-nums">
+											Execution {delivery.executionId} ·{" "}
+											{lastAttemptSummary(delivery)} ·{" "}
+											{fullTime(delivery.createdAt)}
+										</p>
+										<p className="truncate text-sm text-muted-foreground">
+											{endpointUrlById.get(delivery.endpointId) ??
+												delivery.endpointId}
+										</p>
+									</div>
+									{canResend ? (
+										<Button
+											size="sm"
+											variant="outline"
+											onClick={() => void resend(delivery.id)}
+											disabled={busyId === delivery.id}
+										>
+											<Send />
+											{busyId === delivery.id ? "Resending..." : "Resend"}
+										</Button>
+									) : null}
+								</li>
+							);
+						})}
+					</ul>
+				)}
+				{nextCursor ? (
+					<Button
+						variant="ghost"
+						size="sm"
+						className="mt-2"
+						onClick={() => void loadMore()}
+						disabled={busyId === "more"}
+					>
+						{busyId === "more" ? "Loading..." : "Show older deliveries"}
+					</Button>
+				) : null}
+			</div>
+		</section>
 	);
 }

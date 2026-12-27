@@ -1,5 +1,4 @@
 import type { DashboardData } from "@/features/dashboard/types";
-import type { DocumentItem } from "@/features/documents/types";
 
 export type SourceAPIKey =
 	| DashboardData["workflowApiKeys"][number]
@@ -34,13 +33,4 @@ export function formatShortDate(value: string): string {
 		month: "short",
 		day: "numeric",
 	});
-}
-
-/** An upload gets a random name in the storage, which would say nothing. */
-export function getPictureName({
-	objectKey,
-}: Pick<DocumentItem, "objectKey">): string {
-	const file = objectKey.split("/").pop() ?? objectKey;
-	const random = /^([0-9a-f]{8})-[0-9a-f-]{27}\./i.exec(file);
-	return random ? `Picture ${random[1]}` : file;
 }

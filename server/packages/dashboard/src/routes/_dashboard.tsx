@@ -1,4 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+	DashboardFailed,
+	DashboardLoading,
+} from "@/features/dashboard/components/dashboard-states";
 import { parseDashboardSearch } from "@/features/dashboard/dashboard-navigation";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
 import { getDashboardData } from "@/features/dashboard/server-fns";
@@ -11,6 +15,8 @@ export const Route = createFileRoute("/_dashboard")({
 		showArchived: search.showArchived === true,
 	}),
 	component: DashboardRoute,
+	pendingComponent: DashboardLoading,
+	errorComponent: DashboardFailed,
 	loader: async ({ deps }) => {
 		const dashboard = await getDashboardData({
 			data: {
@@ -18,27 +24,16 @@ export const Route = createFileRoute("/_dashboard")({
 			},
 		});
 
-		let documents = { documents: [], nextCursor: null } as Awaited<
-			ReturnType<typeof getDocuments>
-		>;
-		let runs = { runs: [], nextCursor: null } as Awaited<
-			ReturnType<typeof getAgentGraphRuns>
-		>;
-		if (dashboard.organization) {
-			const [docsResult, runsResult] = await Promise.allSettled([
-				getDocuments({ data: {} }),
-				getAgentGraphRuns({
-					data: { organizationId: dashboard.organization.id },
-				}),
-			]);
-			if (docsResult.status === "fulfilled") {
-				documents = docsResult.value;
-			}
-			if (runsResult.status === "fulfilled") {
-				runs = runsResult.value;
-			}
+		if (!dashboard.organization) {
+			return { dashboard, documents: null, runs: null };
 		}
-
+		// A section whose list is missing says so and asks for it again.
+		const [documents, runs] = await Promise.all([
+			getDocuments({ data: {} }).catch(() => null),
+			getAgentGraphRuns({
+				data: { organizationId: dashboard.organization.id },
+			}).catch(() => null),
+		]);
 		return { dashboard, documents, runs };
 	},
 });

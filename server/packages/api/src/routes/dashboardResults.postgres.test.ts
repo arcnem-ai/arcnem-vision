@@ -749,6 +749,44 @@ describePostgres("dashboard results in PostgreSQL", () => {
 		});
 	});
 
+	test("the list of runs says what each run found, on which picture", async () => {
+		await withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const foreign = await (await seedOrganization(db)).addDocument();
+			const document = await org.addDocument("dock-4-pallet");
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const run = (probability: number, documentId: string) =>
+				org.addRun(workflow, {
+					documentIds: [documentId],
+					finalState: { check: { load_secured: yes(probability) } },
+				});
+			await run(0.97, document.id);
+			await run(0.58, document.id);
+			await run(0.97, foreign.id);
+			await org.addRun(workflow, { status: "failed", error: "x" });
+
+			const { runs } = await org.runs("");
+			expect(runs).toMatchObject([
+				{ state: "failed", answer: null, document: null, documentCount: 0 },
+				{ state: "done", document: null },
+				{
+					state: "needs_review",
+					answer: "Yes",
+					reason: "Load secured? Not sure, 58%",
+				},
+				{
+					state: "done",
+					answer: "Yes",
+					question: "Load secured",
+					reason: null,
+					document: { id: document.id, name: "dock-4-pallet.png" },
+					documentCount: 1,
+				},
+			]);
+			expect(runs[0]?.reason).toBeString();
+		});
+	});
+
 	test("only the organization's own runs and documents", async () => {
 		await withRollback(async (db) => {
 			const [mine, other] = [

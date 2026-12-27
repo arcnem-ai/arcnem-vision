@@ -9,9 +9,9 @@ import { Window } from "happy-dom";
 import type { ReactNode } from "react";
 import type {
 	DocumentFindings,
-	DocumentItem,
 	DocumentResult,
 	OCRResultItem,
+	PictureItem,
 } from "@/features/documents/types";
 import type { Overview, ResultLine } from "@/features/overview/types";
 import type { RunItem } from "@/features/runs/types";
@@ -106,9 +106,7 @@ const {
 const { DashboardRealtimeProvider } = await import(
 	"@/features/realtime/dashboard-realtime-provider"
 );
-const { ProjectAPIKeysPanel } = await import(
-	"./components/project-api-keys-panel"
-);
+const { KeysPanel } = await import("./components/keys-panel");
 const { DocumentGalleryPanel } = await import(
 	"@/features/documents/components/document-gallery-panel"
 );
@@ -120,9 +118,12 @@ const documentsData = await import(
 	"@/features/documents/server/documents-data"
 );
 const runsData = await import("@/features/runs/server/runs-data");
-const { createServiceAPIKey, updateServiceAPIKey } = await import(
-	"./server-fns"
-);
+const {
+	createServiceAPIKey,
+	listWebhookDeliveries,
+	listWebhookEndpoints,
+	updateServiceAPIKey,
+} = await import("./server-fns");
 const { Dialog } = await import("@/components/ui/dialog");
 const { OverviewPanel } = await import(
 	"@/features/overview/components/overview-panel"
@@ -256,7 +257,15 @@ function dashboardData(
 	serviceKey: Partial<DashboardData["serviceApiKeys"][number]> = {},
 ): DashboardData {
 	return {
-		projects: [{ id: "project-1", name: "Shelves", archivedAt: null }],
+		projects: [
+			{
+				id: "project-1",
+				name: "Shelves",
+				archivedAt: null,
+				workflowApiKeyCount: 0,
+				serviceApiKeyCount: 1,
+			},
+		],
 		workflows: [],
 		workflowApiKeys: [],
 		serviceApiKeys: [
@@ -280,15 +289,16 @@ function dashboardData(
 	} as unknown as DashboardData;
 }
 
-function documentItem(id: string): DocumentItem {
+function documentItem(id: string): PictureItem {
 	return {
 		id,
 		objectKey: `uploads/${id}.png`,
 		contentType: "image/png",
 		sizeBytes: 1,
 		createdAt: CREATED_AT,
+		name: `${id}.png`,
 		description: `about ${id}`,
-		distance: null,
+		latestResult: null,
 		projectId: "project-1",
 		apiKeyId: null,
 		thumbnailUrl: `http://storage.test/${id}.png?signature=1`,
@@ -296,7 +306,7 @@ function documentItem(id: string): DocumentItem {
 }
 
 function gallery(
-	documents: string[],
+	documents: string[] | null,
 	nextCursor: string | null = null,
 	searchQuery = "",
 	searchRun = 0,
@@ -304,19 +314,16 @@ function gallery(
 ) {
 	return (
 		<DocumentGalleryPanel
-			initialData={{ documents: documents.map(documentItem), nextCursor }}
-			organizationId={ORGANIZATION_ID}
-			organizationName="Org"
-			projects={dashboardData().projects}
-			workflowApiKeys={[]}
-			serviceApiKeys={[]}
+			initialData={
+				documents && { documents: documents.map(documentItem), nextCursor }
+			}
+			organization={{ id: ORGANIZATION_ID, name: "Org" }}
+			dashboard={{ ...dashboardData(), serviceApiKeys: [] }}
 			showArchived={false}
 			searchQuery={searchQuery}
 			searchRun={searchRun}
-			onClearSearch={() => {}}
 			filters={{}}
-			onFiltersChange={() => {}}
-			onAdded={() => {}}
+			onSearchChange={() => {}}
 			openPicture={openPicture}
 		/>
 	);
@@ -388,7 +395,7 @@ function answerDocumentDetails({
 
 test("a used API key changes its counter and does not run the loader", async () => {
 	const { container } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboardData()} showArchived={false} />
+		<KeysPanel dashboard={dashboardData()} showArchived={false} />
 	));
 	expect(container.textContent).toContain("4 requests");
 
@@ -407,7 +414,7 @@ test("a used API key changes its counter and does not run the loader", async () 
 test("newer loader data wins over an older counter event", async () => {
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
+		<KeysPanel dashboard={dashboard} showArchived={false} />
 	));
 	await send({
 		reason: "api-key-used",
@@ -426,42 +433,75 @@ test("newer loader data wins over an older counter event", async () => {
 });
 
 test("an unsaved key name survives a loader run", async () => {
+	answers.set(listWebhookEndpoints, () => ({ endpoints: [] }));
+	answers.set(listWebhookDeliveries, () => ({
+		deliveries: [],
+		nextCursor: null,
+	}));
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
+		<KeysPanel dashboard={dashboard} showArchived={false} />
 	));
-	await type(inputWith(container, "Camera"), "Camera at the door");
+	await click(buttonWith(container, "Camera"));
+	expect(buttonWith(document.body, "Save")).toBeUndefined();
+	await type(inputWith(document.body, "Camera"), "Camera at the door");
+	expect(buttonWith(document.body, "Save")).toBeDefined();
 
 	dashboard = dashboardData({ enabled: false });
 	await render();
 
-	expect(inputWith(container, "Camera at the door")).toBeDefined();
+	expect(inputWith(document.body, "Camera at the door")).toBeDefined();
 	// The field nobody touched follows the server.
 	expect(
-		container
-			.querySelector("button[aria-pressed]")
-			?.getAttribute("aria-pressed"),
-	).toBe("false");
+		document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked,
+	).toBe(false);
 });
 
-test("a saved key name follows the server again", async () => {
+test("one save sends the changes of a key and closes it", async () => {
 	answers.set(updateServiceAPIKey, () => ({}));
-	let dashboard = dashboardData();
-	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
+	answers.set(listWebhookEndpoints, () => ({ endpoints: [] }));
+	answers.set(listWebhookDeliveries, () => ({
+		deliveries: [],
+		nextCursor: null,
+	}));
+	const { container } = await mount(() => (
+		<KeysPanel dashboard={dashboardData()} showArchived={false} />
 	));
-	await type(inputWith(container, "Camera"), "Door");
-	await click(
-		[...container.querySelectorAll("button")].find(
-			(button) => button.textContent === "Save",
-		),
+	await click(buttonWith(container, "Camera"));
+	const name = inputWith(document.body, "Camera");
+	await type(name, "Door");
+	await click(document.querySelector('input[type="checkbox"]'));
+	await pressEnter(name);
+
+	expect(calls.at(-1)?.data).toEqual({
+		apiKeyId: "key-1",
+		name: "Door",
+		enabled: false,
+	});
+	expect(loaderRuns).toHaveBeenCalledTimes(1);
+	expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("a key that was not saved says why and keeps the changes", async () => {
+	answers.set(updateServiceAPIKey, () => {
+		throw new Error("The name is taken.");
+	});
+	answers.set(listWebhookEndpoints, () => {
+		throw new Error("no connection");
+	});
+	const { container } = await mount(() => (
+		<KeysPanel dashboard={dashboardData()} showArchived={false} />
+	));
+	await click(buttonWith(container, "Camera"));
+	expect(document.body.textContent).toContain(
+		"The webhooks could not be loaded.",
 	);
-	expect(calls.at(-1)?.data).toMatchObject({ name: "Door", enabled: true });
+	const name = inputWith(document.body, "Camera");
+	await type(name, "Door");
+	await pressEnter(name);
 
-	dashboard = dashboardData({ name: "Renamed elsewhere" });
-	await render();
-
-	expect(inputWith(container, "Renamed elsewhere")).toBeDefined();
+	expect(document.body.textContent).toContain("The name is taken.");
+	expect(inputWith(document.body, "Door")).toBeDefined();
 });
 
 test("a new key loads the list at once and keeps its secret", async () => {
@@ -475,32 +515,28 @@ test("a new key loads the list at once and keeps its secret", async () => {
 	}));
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
+		<KeysPanel dashboard={dashboard} showArchived={false} />
 	));
-	const name = container.querySelector<HTMLInputElement>(
-		'input[aria-label="Name of the new service key"]',
+	await click(buttonWith(container, "New key"));
+	const name = document.querySelector<HTMLInputElement>(
+		'input[placeholder="Warehouse backend"]',
 	);
 	if (!name) throw new Error("no field for the name of a new key");
 	await type(name, "Door");
 	await pressEnter(name);
 	expect(loaderRuns).toHaveBeenCalledTimes(1);
-
-	await click(buttonWith(document.body, "Done"));
-	// The loader has not answered yet.
-	expect(container.textContent).toContain(secret);
+	expect(document.body.textContent).toContain(secret);
 
 	dashboard = dashboardData();
 	const [camera] = dashboard.serviceApiKeys;
 	if (!camera) throw new Error("no key to copy");
 	dashboard.serviceApiKeys.unshift({ ...camera, id: "key-2", name: "Door" });
 	await render();
-	expect(container.textContent).toContain(secret);
-	expect(inputWith(container, "Door")).toBeDefined();
+	expect(document.body.textContent).toContain(secret);
+	expect(buttonWith(container, "Door")).toBeDefined();
 
-	// The key was deleted elsewhere.
-	dashboard = dashboardData();
-	await render();
-	expect(container.textContent).not.toContain(secret);
+	await click(buttonWith(document.body, "Done"));
+	expect(document.body.textContent).not.toContain(secret);
 });
 
 test("a closed dialog gives the focus back", async () => {
@@ -846,6 +882,9 @@ test("opening a run does not handle the last event again", async () => {
 		startedAt: CREATED_AT,
 		finishedAt: null,
 		error: null,
+		state: "running",
+		document: null,
+		documentCount: 0,
 	} as unknown as RunItem;
 	answers.set(runsData.getAgentGraphRun, () => run);
 	answers.set(runsData.getAgentGraphRuns, () => ({
@@ -865,6 +904,102 @@ test("opening a run does not handle the last event again", async () => {
 	await click(buttonWith(container, "Describe"));
 
 	expect(countCalls(runsData.getAgentGraphRun)).toBe(1);
+});
+
+test("a finished run changes the answer under its picture", async () => {
+	answers.set(runsData.getAgentGraphRun, () => ({ document: { id: "a" } }));
+	answers.set(documentsData.getDocument, () => ({
+		...documentItem("a"),
+		latestResult: { state: "done", answer: "Yes", question: "Sharp" },
+	}));
+	const { container } = await mount(() => gallery(["b", "a"]));
+	expect(container.textContent).not.toContain("Yes");
+
+	await send({ reason: "run-step-changed", runId: "run-1" });
+	expect(countCalls(runsData.getAgentGraphRun)).toBe(0);
+	await send({ reason: "run-finished", runId: "run-1" });
+
+	expect(container.textContent).toContain("YesSharp");
+	expect(shownDocuments(container)).toEqual(["about b", "about a"]);
+});
+
+test("pictures and runs that did not load say so and load again", async () => {
+	answers.set(documentsData.getDocuments, () => ({
+		documents: [documentItem("a")],
+		nextCursor: null,
+	}));
+	const pictures = await mount(() => gallery(null));
+	expect(pictures.container.textContent).toContain(
+		"The pictures could not be loaded.",
+	);
+	await click(buttonWith(pictures.container, "Try again"));
+	expect(shownDocuments(pictures.container)).toEqual(["about a"]);
+	await unmount?.();
+
+	let isUp = false;
+	answers.set(runsData.getAgentGraphRuns, () => {
+		if (!isUp) throw new Error("no connection");
+		return { runs: [], nextCursor: null };
+	});
+	const root = createRootRoute({
+		component: () => (
+			<RunsPanel initialData={null} organizationId={ORGANIZATION_ID} />
+		),
+	});
+	const runsRouter = createRouter({
+		routeTree: root,
+		history: createMemoryHistory(),
+	});
+	await runsRouter.load();
+	const runs = await mount(() => <Matches />, runsRouter);
+	expect(runs.container.textContent).toContain("The runs could not be loaded.");
+	isUp = true;
+	await click(buttonWith(runs.container, "Try again"));
+	expect(runs.container.textContent).toContain("No runs yet");
+});
+
+test("a failed run runs again from its row", async () => {
+	const run: RunItem = {
+		id: "run-1",
+		agentGraphId: "workflow-1",
+		workflowName: "Describe",
+		status: "failed",
+		error: "error in node describe: 503",
+		startedAt: CREATED_AT,
+		finishedAt: RUN_ENDED_AT,
+		state: "failed",
+		answer: null,
+		question: null,
+		reason: "The model provider did not answer",
+		document: {
+			id: "a",
+			name: "sign.png",
+			description: null,
+			thumbnailUrl: "http://storage.test/a.png",
+		},
+		documentCount: 1,
+	};
+	answers.set(runsData.getAgentGraphRuns, () => ({
+		runs: [run],
+		nextCursor: null,
+	}));
+	answers.set(documentMutations.runDocumentWorkflow, () => ({}));
+	const { container } = await mount(() => (
+		<RunsPanel
+			initialData={{ runs: [run], nextCursor: null }}
+			organizationId={ORGANIZATION_ID}
+		/>
+	));
+	expect(container.textContent).toContain("The model provider did not answer");
+	expect(container.textContent).not.toContain("503");
+
+	await click(buttonWith(container, "Run again"));
+	expect(calls.at(-1)?.data).toEqual({
+		documentId: "a",
+		workflowId: "workflow-1",
+	});
+	expect(buttonWith(container, "Run again")).toBeUndefined();
+	expect(document.activeElement?.getAttribute("aria-expanded")).toBe("false");
 });
 
 test("gallery images load lazily, and a link that ended is fetched again once", async () => {

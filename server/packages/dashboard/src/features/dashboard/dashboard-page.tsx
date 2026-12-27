@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AccountMenu } from "@/features/dashboard/components/account-menu";
 import { DashboardAuthCard } from "@/features/dashboard/components/dashboard-auth-card";
 import { DashboardCreateOrganizationCard } from "@/features/dashboard/components/dashboard-create-organization-card";
+import { mainClassName } from "@/features/dashboard/components/dashboard-states";
 import { PictureSearch } from "@/features/dashboard/components/picture-search";
 import { TopBar } from "@/features/dashboard/components/top-bar";
 import { WorkflowCanvasEditor } from "@/features/dashboard/components/workflow-canvas-editor";
@@ -22,8 +23,8 @@ export function DashboardPage({
 	showArchived,
 }: {
 	dashboard: DashboardData;
-	documents: DocumentsResponse;
-	runs: RunsResponse;
+	documents: DocumentsResponse | null;
+	runs: RunsResponse | null;
 	showArchived: boolean;
 }) {
 	const controller = useDashboardPageController(dashboard);
@@ -50,7 +51,7 @@ export function DashboardPage({
 				) : null}
 			</TopBar>
 
-			<main className="mx-auto max-w-360 px-4 pt-5 pb-24 sm:px-6 sm:pt-7 lg:px-10">
+			<main className={mainClassName}>
 				{isSignedIn ? null : (
 					<DashboardAuthCard
 						signUpEnabled={dashboard.auth.signUpEnabled}
