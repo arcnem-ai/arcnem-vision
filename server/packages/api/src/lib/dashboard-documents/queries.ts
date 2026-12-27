@@ -1,9 +1,11 @@
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import type { DocumentNeighbors } from "@arcnem-vision/shared";
+import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import { latestDocumentDescription } from "@/lib/document-descriptions";
 import { topLevelDocumentCondition } from "./access";
 import type {
+	DashboardDocumentFilters,
 	DashboardDocumentPage,
 	DashboardDocumentPageFilters,
 	DashboardIssuedUpload,
@@ -57,10 +59,7 @@ export async function findIssuedDashboardUpload(
 	return upload ?? null;
 }
 
-export async function listDashboardDocumentPage(
-	dbClient: PGDB,
-	filters: DashboardDocumentPageFilters,
-): Promise<DashboardDocumentPage> {
+function listConditions(filters: DashboardDocumentFilters) {
 	const conditions = [
 		eq(documents.organizationId, filters.organizationId),
 		topLevelDocumentCondition,
@@ -73,6 +72,14 @@ export async function listDashboardDocumentPage(
 	} else if (filters.apiKeyId) {
 		conditions.push(eq(documents.apiKeyId, filters.apiKeyId));
 	}
+	return conditions;
+}
+
+export async function listDashboardDocumentPage(
+	dbClient: PGDB,
+	filters: DashboardDocumentPageFilters,
+): Promise<DashboardDocumentPage> {
+	const conditions = listConditions(filters);
 	if (filters.cursor) {
 		conditions.push(lt(documents.id, filters.cursor));
 	}
@@ -104,5 +111,43 @@ export async function listDashboardDocumentPage(
 			distance: null,
 		})),
 		nextCursor: hasMore ? (pageRows[pageRows.length - 1]?.id ?? null) : null,
+	};
+}
+
+/** The place of a document in the list that these filters give. */
+export async function findDashboardDocumentNeighbors(
+	dbClient: PGDB,
+	documentId: string,
+	filters: DashboardDocumentFilters,
+): Promise<DocumentNeighbors> {
+	const inList = and(...listConditions(filters));
+	const [newer, older, counts] = await Promise.all([
+		dbClient
+			.select({ id: documents.id })
+			.from(documents)
+			.where(and(inList, gt(documents.id, documentId)))
+			.orderBy(asc(documents.id))
+			.limit(1),
+		dbClient
+			.select({ id: documents.id })
+			.from(documents)
+			.where(and(inList, lt(documents.id, documentId)))
+			.orderBy(desc(documents.id))
+			.limit(1),
+		dbClient
+			.select({
+				total: sql<number>`count(*)::int`,
+				place: sql<number>`count(*) FILTER (WHERE ${documents.id} >= ${documentId})::int`,
+				isInList: sql<boolean>`coalesce(bool_or(${documents.id} = ${documentId}), false)`,
+			})
+			.from(documents)
+			.where(inList),
+	]);
+	const { total = 0, place = 0, isInList = false } = counts[0] ?? {};
+	return {
+		previousId: newer[0]?.id ?? null,
+		nextId: older[0]?.id ?? null,
+		position: isInList ? place : null,
+		total,
 	};
 }

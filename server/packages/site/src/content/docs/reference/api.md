@@ -375,6 +375,35 @@ A finding has the same shape for every model:
 - `confidence`: from 0 to 1, or `null` when the model gives none
 - `box`: `[xMin, yMin, xMax, yMax]` as fractions of the upright picture, from its top left corner, or `null`
 
+### Read the answers for one document
+
+```http
+GET /api/dashboard/documents/:id/results
+```
+
+`results` has the latest 20 runs on the document, newest first. An entry has the fields of a [dashboard result](#dashboard-results) without `document`, `documentCount` and `runCount`, and also:
+
+- `explanation`: why the answer is what it is, in the words of the model, or `null`
+- `decidedFrom`: `text`, `area` or both, for the findings that the answer was decided from. It is empty when the model looked at the whole picture.
+- `steps`: `nodeKey`, `label`, `startedAt` and `finishedAt` of each step
+
+### Find the documents beside one
+
+```http
+GET /api/dashboard/documents/:id/neighbors
+```
+
+Takes the project and source filters of the document list and answers in the same order, newest first: `previousId`, `nextId`, `position` (from 1, or `null` when the filters leave the document out) and `total`.
+
+### Publish a document
+
+```http
+GET /api/dashboard/documents/:id/publication
+PUT /api/dashboard/documents/:id/publication
+```
+
+`PUT` takes `{ "isPublished": true }` or `{ "isPublished": false }`. Both answer with `isPublished` and `publicUrl`, which is `null` while the document is not published. Publishing sets the visibility to `public`, as in the service API; taking it back sets it to `org`, and changes nothing for a document that is not published. The file stays where it is, so an address that was shared before can still open it.
+
 ## Grounded Collection Chat
 
 ```http

@@ -122,9 +122,9 @@ Behind those workflows, the MCP layer currently exposes document description, do
 |---|---|
 | ![Docs Search and Chat](server/packages/site/public/dashboard-docs-chat.png) | ![Agent Run Details](server/packages/site/public/dashboard-run-detail.png) |
 
-| Image Detail Workspace | AI Workflow Drafting |
+| Page of One Picture | AI Workflow Drafting |
 |---|---|
-| ![Selected Document and Run Workflow Panel](server/packages/site/public/dashboard-docs-segmentation-detail.png) | ![AI Workflow Draft Generation](server/packages/site/public/dashboard-workflow-ai-draft.png) |
+| ![Page of one picture with its answer and outlines](server/packages/site/public/dashboard-docs-segmentation-detail.png) | ![AI Workflow Draft Generation](server/packages/site/public/dashboard-workflow-ai-draft.png) |
 
 ## Quickstart
 

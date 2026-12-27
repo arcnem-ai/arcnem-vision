@@ -47,6 +47,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Where things are in a picture.** `GET /api/dashboard/documents/:id/findings` returns every area and text that segmentation and OCR found, with a label, a confidence and a box in fractions of the picture, in one shape for every model.
 - **The reason of a decision.** A decision answer keeps a `reason` of at most two sentences when the model gives one. The decision APIs in the catalog do not document one today.
 - **The overview.** The first page of the dashboard shows what needs a person, with "Run again" and "Review" in each row, and then the pictures that were read today with their answers. "Add pictures" adds several files at once and can start a workflow on them. New results come in without a reload and wait for a click before they move anything. Equal failures are one line that links to its runs.
+- **A page for each picture.** It replaces the image dialog and has its own address. Beside the picture are the answer with its reason, the text read and the things found; pointing, tapping or the arrow keys light a finding on the picture. **Publish result** gives the picture a public address. **Stop publishing** hides it again, but does not end an address that was shared.
 
 ### Changed
 

@@ -72,11 +72,9 @@ function LineAction({
 	if (state === "needs_review") {
 		return document ? (
 			<Link
-				to="/pictures"
-				search={(previous) => ({
-					showArchived: previous.showArchived,
-					picture: document.id,
-				})}
+				to="/pictures/$pictureId"
+				params={{ pictureId: document.id }}
+				search={(previous) => ({ showArchived: previous.showArchived })}
 				className={className}
 			>
 				Review
@@ -232,11 +230,9 @@ function PictureTile({
 	return (
 		<li className="min-w-0">
 			<Link
-				to="/pictures"
-				search={(previous) => ({
-					showArchived: previous.showArchived,
-					picture: document.id,
-				})}
+				to="/pictures/$pictureId"
+				params={{ pictureId: document.id }}
+				search={(previous) => ({ showArchived: previous.showArchived })}
 				className="block rounded-lg"
 			>
 				<div className="aspect-322/190 overflow-hidden rounded-lg bg-muted">

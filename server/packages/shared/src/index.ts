@@ -3,6 +3,7 @@ export * from "./auth/auth-feature-flags";
 export * from "./auth/organization-roles";
 export * from "./contracts/dashboard";
 export * from "./contracts/document-chat";
+export * from "./contracts/document-results";
 export * from "./contracts/findings";
 export * from "./contracts/ids";
 export * from "./contracts/json";

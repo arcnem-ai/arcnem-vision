@@ -1,3 +1,9 @@
+import {
+	documentFindingsResponseSchema,
+	documentNeighborsSchema,
+	documentPublicationSchema,
+	documentResultsResponseSchema,
+} from "@arcnem-vision/shared";
 import { createServerFn } from "@tanstack/react-start";
 import type {
 	DocumentItem,
@@ -7,25 +13,32 @@ import type {
 } from "@/features/documents/types";
 import { fetchDashboardAPI } from "@/lib/api-server";
 
+type ListFilters = {
+	projectId?: string;
+	apiKeyId?: string;
+	dashboardUploadsOnly?: boolean;
+};
+
+function filterParams(filters: ListFilters) {
+	const params = new URLSearchParams();
+	if (filters.projectId?.trim())
+		params.set("projectId", filters.projectId.trim());
+	if (filters.apiKeyId?.trim()) params.set("apiKeyId", filters.apiKeyId.trim());
+	if (filters.dashboardUploadsOnly) params.set("dashboardUploadsOnly", "true");
+	return params;
+}
+
 export const getDocuments = createServerFn({ method: "GET" })
 	.validator(
-		(input: {
-			cursor?: string;
-			limit?: number;
-			query?: string;
-			projectId?: string;
-			apiKeyId?: string;
-			dashboardUploadsOnly?: boolean;
-		}) => input,
+		(
+			input: ListFilters & { cursor?: string; limit?: number; query?: string },
+		) => input,
 	)
 	.handler(async ({ data }): Promise<DocumentsResponse> => {
-		const params = new URLSearchParams();
+		const params = filterParams(data);
 		if (data.limit) params.set("limit", String(data.limit));
 		if (data.cursor) params.set("cursor", data.cursor);
 		if (data.query?.trim()) params.set("query", data.query.trim());
-		if (data.projectId?.trim()) params.set("projectId", data.projectId.trim());
-		if (data.apiKeyId?.trim()) params.set("apiKeyId", data.apiKeyId.trim());
-		if (data.dashboardUploadsOnly) params.set("dashboardUploadsOnly", "true");
 
 		return fetchDashboardAPI<DocumentsResponse>(
 			`/dashboard/documents?${params}`,
@@ -71,3 +84,49 @@ export const getDocument = createServerFn({ method: "GET" })
 			},
 		);
 	});
+
+export const getDocumentResults = createServerFn({ method: "GET" })
+	.validator((input: { documentId: string }) => input)
+	.handler(async ({ data }) =>
+		fetchDashboardAPI(
+			`/dashboard/documents/${encodeURIComponent(data.documentId)}/results`,
+			{ method: "GET", fallbackErrorMessage: "Failed to fetch results." },
+			documentResultsResponseSchema,
+		),
+	);
+
+export const getDocumentFindings = createServerFn({ method: "GET" })
+	.validator((input: { documentId: string }) => input)
+	.handler(async ({ data }) =>
+		fetchDashboardAPI(
+			`/dashboard/documents/${encodeURIComponent(data.documentId)}/findings`,
+			{ method: "GET", fallbackErrorMessage: "Failed to fetch findings." },
+			documentFindingsResponseSchema,
+		),
+	);
+
+export const getDocumentPublication = createServerFn({ method: "GET" })
+	.validator((input: { documentId: string }) => input)
+	.handler(async ({ data }) =>
+		fetchDashboardAPI(
+			`/dashboard/documents/${encodeURIComponent(data.documentId)}/publication`,
+			{
+				method: "GET",
+				fallbackErrorMessage: "Failed to fetch the publication.",
+			},
+			documentPublicationSchema,
+		),
+	);
+
+export const getDocumentNeighbors = createServerFn({ method: "GET" })
+	.validator((input: ListFilters & { documentId: string }) => input)
+	.handler(async ({ data }) =>
+		fetchDashboardAPI(
+			`/dashboard/documents/${encodeURIComponent(data.documentId)}/neighbors?${filterParams(data)}`,
+			{
+				method: "GET",
+				fallbackErrorMessage: "Failed to fetch the next pictures.",
+			},
+			documentNeighborsSchema,
+		),
+	);

@@ -18,7 +18,12 @@ export type APIDocumentRow = {
 	distance?: number | string | null;
 };
 
-function buildPublicDocumentURL(objectKey: string) {
+/** Null for a document that is not published. */
+export function getPublicDocumentURL({
+	objectKey,
+	visibility,
+}: Pick<APIDocumentRow, "objectKey" | "visibility">) {
+	if (visibility !== "public") return null;
 	const publicBaseURL = getAPIEnvVar(API_ENV_VAR.S3_PUBLIC_BASE_URL).trim();
 	return new URL(objectKey, `${publicBaseURL}/`).toString();
 }
@@ -47,10 +52,7 @@ export function toAPIDocumentItem(row: APIDocumentRow, s3Client: S3Client) {
 		distance: row.distance == null ? null : Number(row.distance),
 		downloadUrl,
 		thumbnailUrl: downloadUrl,
-		publicUrl:
-			row.visibility === "public"
-				? buildPublicDocumentURL(row.objectKey)
-				: null,
+		publicUrl: getPublicDocumentURL(row),
 	};
 }
 

@@ -122,9 +122,9 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 |---|---|
 | ![Docs検索とコレクションチャット](server/packages/site/public/dashboard-docs-chat.png) | ![エージェント実行詳細](server/packages/site/public/dashboard-run-detail.png) |
 
-| 画像詳細ワークスペース | AIワークフロー下書き |
+| 画像ページ | AIワークフロー下書き |
 |---|---|
-| ![選択中のドキュメントと実行パネル](server/packages/site/public/dashboard-docs-segmentation-detail.png) | ![AIワークフロー下書き生成](server/packages/site/public/dashboard-workflow-ai-draft.png) |
+| ![回答と枠を表示した画像ページ](server/packages/site/public/dashboard-docs-segmentation-detail.png) | ![AIワークフロー下書き生成](server/packages/site/public/dashboard-workflow-ai-draft.png) |
 
 ## クイックスタート
 

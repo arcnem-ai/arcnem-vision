@@ -30,9 +30,15 @@ describe("parsePicturesSearch", () => {
 		expect(parsePicturesSearch({ q: true })).toEqual({ q: "true" });
 	});
 
+	test("keeps the filters of the list", () => {
+		expect(
+			parsePicturesSearch({ project: "p-1", source: "dashboard-uploads" }),
+		).toEqual({ project: "p-1", source: "dashboard-uploads" });
+	});
+
 	test("drops an empty search and other values", () => {
 		expect(parsePicturesSearch({ q: "  " })).toEqual({});
-		expect(parsePicturesSearch({ q: ["a"] })).toEqual({});
+		expect(parsePicturesSearch({ q: ["a"], project: {} })).toEqual({});
 		expect(parsePicturesSearch({})).toEqual({});
 	});
 });

@@ -142,11 +142,15 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 - **New chat** clears the current ephemeral session without changing the document library.
 - **Add From Dashboard** uploads a one-off image into a project without binding it to an API key.
 - Dashboard uploads are intentionally separate from workflow-key automation: they create a document first, then let you queue whichever saved workflow you want.
-- Click any document to choose a different workflow and queue it without changing the source key's saved assignment.
+- Click any picture to open its page. **Run again** repeats the workflow, and the menu beside it runs another one without changing the source key's saved assignment.
 
 ![Pictures with collection chat open and grounded sources](/dashboard-docs-chat.png)
 
-![Selected document with a related segmented result](/dashboard-docs-segmentation-detail.png)
+![The page of one picture with its answer, the text that was read and the outlines](/dashboard-docs-segmentation-detail.png)
+
+- The page of a picture has its own address, `/pictures/<id>`. Beside the picture are the question, the answer with how sure it is, the reason, the text that was read and the things that were found.
+- At rest, only the findings that the answer was decided from have an outline. Point at a row or at an area, use the arrow keys, or tap, to light one finding. Results from before places were stored show the lists without outlines.
+- **Publish result** gives the picture a public address after you confirm it. **Stop publishing** hides the address again, but someone who already has it can still open the picture.
 
 - Related OCR results stay attached to the source document and show the model label, extracted text, average confidence when available, and the raw normalized payload.
 - Derived segmented images stay attached to the source document and show the model label plus prompt used to create them.

@@ -261,6 +261,35 @@ GET /api/dashboard/documents/:id/findings
 - `confidence`: 0〜1。モデルが返さない場合は `null`
 - `box`: 正しい向きの画像の左上を原点とした割合 `[xMin, yMin, xMax, yMax]`、または `null`
 
+### 1つのドキュメントの回答を読む
+
+```http
+GET /api/dashboard/documents/:id/results
+```
+
+`results` には、ドキュメントに対する直近20件の実行が新しい順に入ります。各項目は `/api/dashboard/results` の1行から `document`、`documentCount`、`runCount` を除いたもので、次の情報が加わります。
+
+- `explanation`: モデル自身の言葉による回答の理由、または `null`
+- `decidedFrom`: 回答の根拠になった結果の種類（`text`、`area`、または両方）。モデルが画像全体を見た場合は空です。
+- `steps`: 各ステップの `nodeKey`、`label`、`startedAt`、`finishedAt`
+
+### 前後のドキュメントを調べる
+
+```http
+GET /api/dashboard/documents/:id/neighbors
+```
+
+ドキュメント一覧と同じプロジェクトとソースのフィルターを受け取り、同じ順序（新しい順）で `previousId`、`nextId`、`position`（1から。フィルターに含まれない場合は `null`）、`total` を返します。
+
+### ドキュメントを公開する
+
+```http
+GET /api/dashboard/documents/:id/publication
+PUT /api/dashboard/documents/:id/publication
+```
+
+`PUT` は `{ "isPublished": true }` または `{ "isPublished": false }` を受け取ります。どちらも `isPublished` と `publicUrl` を返し、公開していない間の `publicUrl` は `null` です。公開するとサービス API と同じく visibility が `public` になり、取り消すと `org` になります。公開していないドキュメントは変わりません。ファイルの場所は変わらないため、共有済みのアドレスは取り消し後も開ける場合があります。
+
 ## 根拠付きコレクションチャット
 
 ```http

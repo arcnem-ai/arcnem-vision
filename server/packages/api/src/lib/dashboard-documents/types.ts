@@ -73,11 +73,11 @@ export type DashboardDocumentSearchFilters = {
 	dashboardUploadsOnly?: boolean;
 };
 
-export type DashboardDocumentPageFilters = {
+export type DashboardDocumentFilters = DashboardDocumentSearchFilters & {
 	organizationId: string;
-	projectId?: string;
-	apiKeyId?: string;
-	dashboardUploadsOnly?: boolean;
+};
+
+export type DashboardDocumentPageFilters = DashboardDocumentFilters & {
 	cursor?: string;
 	limit: number;
 };

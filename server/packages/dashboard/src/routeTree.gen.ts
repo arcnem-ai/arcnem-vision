@@ -17,6 +17,7 @@ import { Route as DashboardRunsRouteImport } from './routes/_dashboard/runs'
 import { Route as DashboardWorkflowsRouteImport } from './routes/_dashboard/workflows'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 import { Route as OauthLoginRouteImport } from './routes/oauth/login'
+import { Route as DashboardPicturesPictureIdRouteImport } from './routes/_dashboard/pictures.$pictureId'
 import { Route as ApiDocumentsChatRouteImport } from './routes/api/documents/chat'
 import { Route as ApiRealtimeDashboardRouteImport } from './routes/api/realtime/dashboard'
 
@@ -59,6 +60,12 @@ const OauthLoginRoute = OauthLoginRouteImport.update({
   path: '/oauth/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DashboardPicturesPictureIdRoute =
+  DashboardPicturesPictureIdRouteImport.update({
+    id: '/$pictureId',
+    path: '/$pictureId',
+    getParentRoute: () => DashboardPicturesRoute,
+  } as any)
 const ApiDocumentsChatRoute = ApiDocumentsChatRouteImport.update({
   id: '/api/documents/chat',
   path: '/api/documents/chat',
@@ -73,22 +80,24 @@ const ApiRealtimeDashboardRoute = ApiRealtimeDashboardRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof DashboardIndexRoute
   '/keys': typeof DashboardKeysRoute
-  '/pictures': typeof DashboardPicturesRoute
+  '/pictures': typeof DashboardPicturesRouteWithChildren
   '/runs': typeof DashboardRunsRoute
   '/workflows': typeof DashboardWorkflowsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/oauth/login': typeof OauthLoginRoute
+  '/pictures/$pictureId': typeof DashboardPicturesPictureIdRoute
   '/api/documents/chat': typeof ApiDocumentsChatRoute
   '/api/realtime/dashboard': typeof ApiRealtimeDashboardRoute
 }
 export interface FileRoutesByTo {
   '/keys': typeof DashboardKeysRoute
-  '/pictures': typeof DashboardPicturesRoute
+  '/pictures': typeof DashboardPicturesRouteWithChildren
   '/runs': typeof DashboardRunsRoute
   '/workflows': typeof DashboardWorkflowsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/oauth/login': typeof OauthLoginRoute
   '/': typeof DashboardIndexRoute
+  '/pictures/$pictureId': typeof DashboardPicturesPictureIdRoute
   '/api/documents/chat': typeof ApiDocumentsChatRoute
   '/api/realtime/dashboard': typeof ApiRealtimeDashboardRoute
 }
@@ -96,12 +105,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_dashboard': typeof DashboardRouteWithChildren
   '/_dashboard/keys': typeof DashboardKeysRoute
-  '/_dashboard/pictures': typeof DashboardPicturesRoute
+  '/_dashboard/pictures': typeof DashboardPicturesRouteWithChildren
   '/_dashboard/runs': typeof DashboardRunsRoute
   '/_dashboard/workflows': typeof DashboardWorkflowsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/oauth/login': typeof OauthLoginRoute
   '/_dashboard/': typeof DashboardIndexRoute
+  '/_dashboard/pictures/$pictureId': typeof DashboardPicturesPictureIdRoute
   '/api/documents/chat': typeof ApiDocumentsChatRoute
   '/api/realtime/dashboard': typeof ApiRealtimeDashboardRoute
 }
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
     | '/workflows'
     | '/oauth/consent'
     | '/oauth/login'
+    | '/pictures/$pictureId'
     | '/api/documents/chat'
     | '/api/realtime/dashboard'
   fileRoutesByTo: FileRoutesByTo
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '/oauth/consent'
     | '/oauth/login'
     | '/'
+    | '/pictures/$pictureId'
     | '/api/documents/chat'
     | '/api/realtime/dashboard'
   id:
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
     | '/oauth/consent'
     | '/oauth/login'
     | '/_dashboard/'
+    | '/_dashboard/pictures/$pictureId'
     | '/api/documents/chat'
     | '/api/realtime/dashboard'
   fileRoutesById: FileRoutesById
@@ -208,6 +221,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OauthLoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_dashboard/pictures/$pictureId': {
+      id: '/_dashboard/pictures/$pictureId'
+      path: '/$pictureId'
+      fullPath: '/pictures/$pictureId'
+      preLoaderRoute: typeof DashboardPicturesPictureIdRouteImport
+      parentRoute: typeof DashboardPicturesRoute
+    }
     '/api/documents/chat': {
       id: '/api/documents/chat'
       path: '/api/documents/chat'
@@ -225,9 +245,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface DashboardPicturesRouteChildren {
+  DashboardPicturesPictureIdRoute: typeof DashboardPicturesPictureIdRoute
+}
+
+const DashboardPicturesRouteChildren: DashboardPicturesRouteChildren = {
+  DashboardPicturesPictureIdRoute: DashboardPicturesPictureIdRoute,
+}
+
+const DashboardPicturesRouteWithChildren =
+  DashboardPicturesRoute._addFileChildren(DashboardPicturesRouteChildren)
+
 interface DashboardRouteChildren {
   DashboardKeysRoute: typeof DashboardKeysRoute
-  DashboardPicturesRoute: typeof DashboardPicturesRoute
+  DashboardPicturesRoute: typeof DashboardPicturesRouteWithChildren
   DashboardRunsRoute: typeof DashboardRunsRoute
   DashboardWorkflowsRoute: typeof DashboardWorkflowsRoute
   DashboardIndexRoute: typeof DashboardIndexRoute
@@ -235,7 +266,7 @@ interface DashboardRouteChildren {
 
 const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardKeysRoute: DashboardKeysRoute,
-  DashboardPicturesRoute: DashboardPicturesRoute,
+  DashboardPicturesRoute: DashboardPicturesRouteWithChildren,
   DashboardRunsRoute: DashboardRunsRoute,
   DashboardWorkflowsRoute: DashboardWorkflowsRoute,
   DashboardIndexRoute: DashboardIndexRoute,

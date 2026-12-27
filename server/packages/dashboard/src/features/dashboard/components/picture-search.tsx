@@ -58,6 +58,7 @@ export function PictureSearch({
 		void navigate({
 			to: "/pictures",
 			search: (previous) => ({
+				...parsePicturesSearch(previous),
 				showArchived: previous.showArchived,
 				q: nextQuery || undefined,
 			}),

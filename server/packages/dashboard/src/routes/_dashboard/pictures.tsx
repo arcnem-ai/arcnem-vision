@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
 import { PageHead } from "@/components/page-head";
 import { NoOrganization } from "@/features/dashboard/components/no-organization";
 import { useDashboard } from "@/features/dashboard/dashboard-context";
@@ -12,7 +12,8 @@ export const Route = createFileRoute("/_dashboard/pictures")({
 });
 
 function PicturesSection() {
-	const { q = "", picture } = Route.useSearch();
+	const { q = "", project, source } = Route.useSearch();
+	const { pictureId } = useParams({ strict: false });
 	const navigate = Route.useNavigate();
 	const { dashboard, documents, showArchived, searchRun } = useDashboard();
 	if (!dashboard.organization) {
@@ -33,21 +34,28 @@ function PicturesSection() {
 			projects={dashboard.projects}
 			workflowApiKeys={dashboard.workflowApiKeys}
 			serviceApiKeys={dashboard.serviceApiKeys}
-			workflows={dashboard.workflows}
 			showArchived={showArchived}
 			searchQuery={q}
 			searchRun={searchRun}
-			onClearSearch={() =>
+			filters={{ project, source }}
+			onFiltersChange={(filters) =>
 				void navigate({
-					search: (previous) => ({ ...previous, q: undefined }),
+					search: (previous) => ({ ...previous, ...filters }),
+					replace: true,
 					resetScroll: false,
 				})
 			}
-			openPictureId={picture}
-			onPictureClosed={() =>
+			onAdded={(id, filters) =>
 				void navigate({
-					search: (previous) => ({ ...previous, picture: undefined }),
-					replace: true,
+					to: "/pictures/$pictureId",
+					params: { pictureId: id },
+					search: (previous) => ({ ...previous, ...filters, q: undefined }),
+				})
+			}
+			openPicture={pictureId ? <Outlet /> : null}
+			onClearSearch={() =>
+				void navigate({
+					search: (previous) => ({ ...previous, q: undefined }),
 					resetScroll: false,
 				})
 			}
