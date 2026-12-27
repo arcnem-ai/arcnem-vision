@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0020` before you start the new API and agents.
+- Apply the migrations `0017` to `0021` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -17,6 +17,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - `bun run bootstrap`, which `deploy:prepare` runs, adds seven example workflows to the first organization of the installation. They run only when you use them. Archive the ones that you do not want; the bootstrap does not bring them back.
 - The first sweep closes old runs that never ended, and sends a `workflow.failed` webhook for those with an endpoint, at most 100 runs every 10 minutes. With a self-hosted Inngest server nothing needs to be registered by hand: the agents register the new functions when they start.
 - **Image models name their adapter.** Migration `0020` adds `segmentation_adapter`, `text_reader_adapter` or `embedding_adapter` to the config of the existing Replicate models. `text_reader_adapter` replaces `ocr_adapter`; its values are `replicate_deepseek_markdown` and `replicate_dots_confidence`. A segmentation, OCR or embedding model that you added yourself for another provider now fails; before, it was sent to Replicate.
+- Migration `0021` adds generated text search columns with an index to `document_descriptions` and `document_ocr_results`. Reads and writes of these two tables wait while it runs, so expect a pause on a large database.
 
 ### Added
 

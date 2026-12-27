@@ -29,6 +29,24 @@ const variableVector = customType<{ data: number[]; driverData: string }>({
 	},
 });
 
+const tsvector = customType<{ data: string }>({
+	dataType() {
+		return "tsvector";
+	},
+});
+
+// The stored text search of a text column, written by the database. Document
+// search looks at both forms. A tsvector holds at most 1 MB and a longer one
+// would fail the write, so a very long text is cut.
+const textSearchColumns = () => ({
+	searchEnglish: tsvector("search_english")
+		.notNull()
+		.generatedAlwaysAs(sql`to_tsvector('english', left("text", 100000))`),
+	searchSimple: tsvector("search_simple")
+		.notNull()
+		.generatedAlwaysAs(sql`to_tsvector('simple', left("text", 100000))`),
+});
+
 export const documents = pgTable(
 	"documents",
 	{
@@ -188,9 +206,6 @@ export const documentEmbeddings = pgTable(
 		index("document_embeddings_embedding_cosine_768_idx")
 			.using("hnsw", sql`(embedding::vector(768)) vector_cosine_ops`)
 			.where(sql`${table.embeddingDim} = 768`),
-		index("document_embeddings_embedding_cosine_1536_idx")
-			.using("hnsw", sql`(embedding::vector(1536)) vector_cosine_ops`)
-			.where(sql`${table.embeddingDim} = 1536`),
 	],
 );
 
@@ -205,6 +220,7 @@ export const documentDescriptions = pgTable(
 			.notNull()
 			.references(() => models.id, { onDelete: "restrict" }),
 		text: text().notNull(),
+		...textSearchColumns(),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 		updatedAt: timestamp("updated_at")
 			.defaultNow()
@@ -217,6 +233,11 @@ export const documentDescriptions = pgTable(
 			table.modelId,
 		),
 		index("document_descriptions_model_id_idx").on(table.modelId),
+		index("document_descriptions_text_search_idx").using(
+			"gin",
+			table.searchEnglish,
+			table.searchSimple,
+		),
 	],
 );
 
@@ -269,6 +290,7 @@ export const documentOCRResults = pgTable(
 			.references(() => models.id, { onDelete: "restrict" }),
 		input: jsonb("input").notNull().default("{}"),
 		text: text("text").notNull(),
+		...textSearchColumns(),
 		avgConfidence: integer("avg_confidence"),
 		result: jsonb("result").notNull(),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -280,6 +302,11 @@ export const documentOCRResults = pgTable(
 	(table) => [
 		index("document_ocr_results_document_id_idx").on(table.documentId),
 		index("document_ocr_results_model_id_idx").on(table.modelId),
+		index("document_ocr_results_text_search_idx").using(
+			"gin",
+			table.searchEnglish,
+			table.searchSimple,
+		),
 		index("document_ocr_results_document_created_at_idx").on(
 			table.documentId,
 			table.createdAt,
