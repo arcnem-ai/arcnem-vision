@@ -20,9 +20,10 @@ type supervisorRouter struct {
 	routeTool    llms.Tool
 	toolChoice   llms.ToolChoice
 	memberSet    map[string]struct{}
+	images       *supervisorImages
 }
 
-func newSupervisorRouter(snapshotNode *SnapshotNode, cfg supervisorConfig, model llms.Model) supervisorRouter {
+func newSupervisorRouter(snapshotNode *SnapshotNode, cfg supervisorConfig, model llms.Model, images *supervisorImages) supervisorRouter {
 	options := make([]any, 0, len(cfg.Members)+1)
 	memberSet := make(map[string]struct{}, len(cfg.Members))
 	for _, member := range cfg.Members {
@@ -44,6 +45,7 @@ func newSupervisorRouter(snapshotNode *SnapshotNode, cfg supervisorConfig, model
 			Function: &llms.FunctionReference{Name: "route"},
 		},
 		memberSet: memberSet,
+		images:    images,
 	}
 }
 
@@ -131,11 +133,16 @@ func (r supervisorRouter) buildInputMessages(
 			return nil, nil, err
 		}
 
+		storedMessage, err := r.images.store(input, humanMessage)
+		if err != nil {
+			return nil, nil, err
+		}
+
 		inputMessages = append(inputMessages, humanMessage)
-		return inputMessages, &humanMessage, nil
+		return inputMessages, &storedMessage, nil
 	}
 
-	messages, err := loadStateMessages(state, "messages")
+	messages, err := r.images.load(ctx, state)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -201,6 +208,10 @@ func (r supervisorRouter) buildDelta(
 	}
 
 	if next != "FINISH" || r.outputKey == nil {
+		return delta, nil
+	}
+	if _, ok := state["messages"]; !ok {
+		// FINISH on the first turn: no member has answered, so there is no output.
 		return delta, nil
 	}
 

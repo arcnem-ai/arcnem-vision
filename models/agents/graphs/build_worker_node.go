@@ -134,7 +134,7 @@ func BuildWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *cli
 // The node reads accumulated messages from state, invokes the ReAct agent, and
 // returns only the newly generated messages (delta) to prevent duplication when
 // the AppendReducer merges them back into state.
-func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *clients.MCPClient) (*NodeToAdd, error) {
+func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *clients.MCPClient, images *supervisorImages) (*NodeToAdd, error) {
 	model, ok := modelClient.(llms.Model)
 	if !ok {
 		return nil, fmt.Errorf("member worker %q: model client does not implement llms.Model", snapshotNode.Node.NodeKey)
@@ -163,7 +163,7 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 		Description: fmt.Sprintf("Supervisor member worker: %s", nodeKey),
 		Fn: func(ctx context.Context, state map[string]any) (map[string]any, error) {
 			ctx = clients.WithGeneration(ctx, workerConfig.GenerationConfig)
-			inputMessages, err := loadStateMessages(state, "messages")
+			inputMessages, err := images.load(ctx, state)
 			if err != nil {
 				return nil, fmt.Errorf("member worker %q: %w", nodeKey, err)
 			}
