@@ -84,7 +84,6 @@ export const sessions = pgTable(
 	},
 	(table) => [
 		index("sessions_userId_idx").on(table.userId),
-		index("sessions_token_idx").on(table.token),
 		index("sessions_activeOrganizationId_idx").on(table.activeOrganizationId),
 		index("sessions_expiresAt_idx").on(table.expiresAt),
 	],
@@ -110,7 +109,6 @@ export const verifications = pgTable(
 			table.identifier,
 			table.value,
 		),
-		index("verifications_identifier_idx").on(table.identifier),
 	],
 );
 
@@ -180,18 +178,14 @@ export const apikeys = pgTable(
 	],
 );
 
-export const organizations = pgTable(
-	"organizations",
-	{
-		id: uuid("id").primaryKey().default(sql`uuidv7()`),
-		name: text("name").notNull(),
-		slug: text("slug").notNull().unique(),
-		logo: text("logo"),
-		createdAt: timestamp("created_at").defaultNow().notNull(),
-		metadata: text("metadata"),
-	},
-	(table) => [uniqueIndex("organizations_slug_uidx").on(table.slug)],
-);
+export const organizations = pgTable("organizations", {
+	id: uuid("id").primaryKey().default(sql`uuidv7()`),
+	name: text("name").notNull(),
+	slug: text("slug").notNull().unique(),
+	logo: text("logo"),
+	createdAt: timestamp("created_at").defaultNow().notNull(),
+	metadata: text("metadata"),
+});
 
 export const members = pgTable(
 	"members",
@@ -211,7 +205,6 @@ export const members = pgTable(
 			table.organizationId,
 			table.userId,
 		),
-		index("members_organizationId_idx").on(table.organizationId),
 		index("members_userId_idx").on(table.userId),
 	],
 );
@@ -233,7 +226,6 @@ export const invitations = pgTable(
 			.references(() => users.id, { onDelete: "cascade" }),
 	},
 	(table) => [
-		index("invitations_organizationId_idx").on(table.organizationId),
 		index("invitations_email_idx").on(table.email),
 		index("invitations_organizationId_email_idx").on(
 			table.organizationId,
@@ -263,7 +255,6 @@ export const projects = pgTable(
 			table.organizationId,
 			table.slug,
 		),
-		index("projects_organizationId_idx").on(table.organizationId),
 		index("projects_organizationId_archivedAt_idx").on(
 			table.organizationId,
 			table.archivedAt,

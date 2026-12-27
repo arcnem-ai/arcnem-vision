@@ -44,44 +44,50 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to load source document: %w", err)
 		}
 
-		image, err := inference.PrepareImage(ctx, input.DocumentID+"-ocr", input.TempURL)
+		key := idempotencyKey(req)
+		record, err := findStoredOCR(db, input.DocumentID, key)
 		if err != nil {
-			return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
+			return nil, CreateDocumentOCROutput{}, err
 		}
-		reading, err := reader.ReadText(ctx, image, input.InputParams)
-		if err != nil {
-			return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
+		if record == nil {
+			image, err := inference.PrepareImage(ctx, input.DocumentID+"-ocr", input.TempURL)
+			if err != nil {
+				return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
+			}
+			reading, err := reader.ReadText(ctx, image, input.InputParams)
+			if err != nil {
+				return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
+			}
+
+			inputJSON, err := marshalJSON(reading.Input)
+			if err != nil {
+				return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to marshal ocr input: %w", err)
+			}
+			resultJSON, err := marshalJSON(reading.Raw)
+			if err != nil {
+				return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to marshal ocr result: %w", err)
+			}
+
+			record = &dbmodels.DocumentOcrResult{
+				DocumentID:     input.DocumentID,
+				ModelID:        model.ID,
+				Input:          inputJSON,
+				Text:           reading.Text,
+				Result:         resultJSON,
+				IdempotencyKey: key,
+			}
+			if reading.AvgConfidence != nil {
+				value := int32(*reading.AvgConfidence)
+				record.AvgConfidence = &value
+			}
+			if record, err = saveOCR(db, record); err != nil {
+				return nil, CreateDocumentOCROutput{}, err
+			}
 		}
 
-		inputJSON, err := marshalJSON(reading.Input)
+		out, err := ocrOutput(record)
 		if err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to marshal ocr input: %w", err)
-		}
-		resultJSON, err := marshalJSON(reading.Raw)
-		if err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to marshal ocr result: %w", err)
-		}
-
-		record := dbmodels.DocumentOcrResult{
-			DocumentID: input.DocumentID,
-			ModelID:    model.ID,
-			Input:      inputJSON,
-			Text:       reading.Text,
-			Result:     resultJSON,
-		}
-		if reading.AvgConfidence != nil {
-			value := int32(*reading.AvgConfidence)
-			record.AvgConfidence = &value
-		}
-		if err := db.Create(&record).Error; err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to save document ocr result: %w", err)
-		}
-
-		out := CreateDocumentOCROutput{
-			OCRResultID:   record.ID,
-			Text:          reading.Text,
-			AvgConfidence: reading.AvgConfidence,
-			Result:        reading.Raw,
+			return nil, CreateDocumentOCROutput{}, err
 		}
 
 		publishDashboardOCREvent(ctx, sourceDocument)

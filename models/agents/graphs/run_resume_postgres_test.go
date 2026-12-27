@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
 	"github.com/smallnest/langgraphgo/graph"
 	"gorm.io/driver/postgres"
@@ -92,6 +93,7 @@ func TestRepeatedLoopGivesEachRoundItsOwnResultPostgres(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tx, runID, dead := resumeTestDatabase(t)
 			var calls []int
+			keys := map[int][]string{}
 			attempt := func(dies bool) (RunOutcome, error) {
 				t.Helper()
 				*dead = false
@@ -104,6 +106,7 @@ func TestRepeatedLoopGivesEachRoundItsOwnResultPostgres(t *testing.T) {
 					round, _ := strconv.Atoi(last)
 					round++
 					calls = append(calls, round)
+					keys[round] = append(keys[round], clients.ToolCallKey(ctx, "create_document_ocr", map[string]any{"document_id": "same"}))
 					if dies && round == 3 {
 						*dead = true
 						cancel()
@@ -150,6 +153,19 @@ func TestRepeatedLoopGivesEachRoundItsOwnResultPostgres(t *testing.T) {
 			}
 			if !slices.Equal(calls, tc.calls) {
 				t.Errorf("paid rounds = %v, want %v", calls, tc.calls)
+			}
+			// A repeated round names its tool call as before, and no other round does.
+			if name != "row not written" {
+				named := map[string]bool{}
+				for round, attempts := range keys {
+					named[attempts[0]] = true
+					if attempts[0] == "" || len(slices.Compact(attempts)) != 1 {
+						t.Errorf("round %d has the keys %v, want the same one each time", round, attempts)
+					}
+				}
+				if len(named) != 3 {
+					t.Errorf("3 rounds have %d different keys", len(named))
+				}
 			}
 			var steps []int32
 			if err := tx.Raw("SELECT step_order FROM agent_graph_run_steps WHERE finished_at IS NOT NULL ORDER BY step_order").Scan(&steps).Error; err != nil {

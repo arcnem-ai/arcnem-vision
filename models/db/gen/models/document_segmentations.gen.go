@@ -20,6 +20,7 @@ type DocumentSegmentation struct {
 	Result              string    `gorm:"column:result;type:jsonb;not null" json:"result"`
 	CreatedAt           time.Time `gorm:"column:created_at;type:timestamp without time zone;not null;default:now()" json:"created_at"`
 	UpdatedAt           time.Time `gorm:"column:updated_at;type:timestamp without time zone;not null;default:now()" json:"updated_at"`
+	IdempotencyKey      *string   `gorm:"column:idempotency_key;type:text" json:"idempotency_key"`
 }
 
 // TableName DocumentSegmentation's table name

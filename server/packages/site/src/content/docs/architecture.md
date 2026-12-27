@@ -173,7 +173,7 @@ A service execution is stored as `queued` until its `run-graph` step starts, the
 ### How a run ends
 
 - **Time limit.** A run works for at most 30 minutes, counted from the first start of its graph and across repeats. Then it is marked `failed`.
-- **Repeats.** Inngest repeats a step that failed or lost its agents process up to two times. A repeat of `run-graph` continues the same run: nodes that finished give their recorded result, and only the node that was cut off calls its model or tool again.
+- **Repeats.** Inngest repeats a step that failed or lost its agents process up to two times. A repeat of `run-graph` continues the same run: nodes that finished give their recorded result, and only the node that was cut off calls its model or tool again. OCR and segmentation write once per step: if the tool had already stored its result, the repeat gets that result and the model does not run again.
 - **Failed for good.** When the repeats are used up, the run is marked `failed` and its webhook is sent. If the agents died in every attempt, the `close-failed-run` function does this.
 - **Sweeper.** Every 10 minutes the `fail-stale-runs` function closes runs that nothing can finish: `queued` for more than 2 hours, or `running` for more than 2 hours since the graph started. A closed run sends its webhook once, and its event does no work if it arrives later.
 
