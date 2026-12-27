@@ -347,11 +347,9 @@ function KeyHead({
 }
 
 export function ProjectAPIKeysPanel({
-	title,
 	dashboard,
 	showArchived,
 }: {
-	title: string;
 	dashboard: DashboardData;
 	showArchived: boolean;
 }) {
@@ -792,7 +790,7 @@ export function ProjectAPIKeysPanel({
 
 	return (
 		<>
-			<PageHead title={title}>
+			<PageHead title="Keys">
 				<ArchivedButton showArchived={showArchived} />
 			</PageHead>
 			{panelMessage ? (

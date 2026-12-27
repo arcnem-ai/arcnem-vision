@@ -142,13 +142,15 @@ Both the answers and the provenance are stored in the step's `state_delta` in `a
 
 ## When a run needs review
 
-`GET /api/dashboard/results` gives one line per run and says which runs need a person. Nothing stores "needs review"; it follows from what the run recorded. A completed run needs review when one of these is true:
+`GET /api/dashboard/results` lists what needs a person: failed runs and runs that need review. Nothing stores "needs review"; it follows from what the run recorded. A completed run needs review when one of these is true:
 
 1. **A gate stopped it.** A condition node sent the run to `END`, so the steps after it did not run.
 2. **A decision is uncertain.** It is less than 80% sure of its answer, the threshold of the Image Quality Gate. For a `predicate`, how sure it is means the larger of `probability` and 1 minus `probability`; for a `choice`, its `confidence`, or the probability of the chosen value; for a `score`, its `confidence`. When a condition node reads the answer, the workflow has its own threshold, and only rule 1 applies.
 3. **The workflow asks for it.** A worker's structured output has `manual_review_required` or `needs_better_image` as its `finding_type` or `result_type`.
 
 A condition that ends a run on purpose, for example because there is nothing more to do, counts as a gate too. To avoid that, send that branch to a last step instead of `END`.
+
+A run needs a person only while it is the latest of its workflow on the same documents, and for **14 days** after its start. Older runs stay under **Runs**. Failures of the same workflow with the same reason are one line with a count, so one refused key is one line and not hundreds.
 
 The rule reads the workflow as it is now. If you change a condition or an output key, older runs follow the change.
 

@@ -11,13 +11,15 @@ export const dashboardResultsRouter = new Hono<HonoServerContext>({
 	strict: false,
 });
 
-// One line per run for the overview: first what needs a person, then the latest.
+// The two lists of the overview: what needs a person, and what was read.
 dashboardResultsRouter.get("/dashboard/results", async (c) => {
 	const access = await requireDashboardOrganizationContext(c);
 	if (!access.ok) return access.response;
 
 	const limit = c.req.query("limit");
 	const parsed = readValidatedInput(getResultsQuerySchema, {
+		list: c.req.query("list"),
+		since: c.req.query("since") || undefined,
 		cursor: c.req.query("cursor") || undefined,
 		limit: limit ? Number(limit) : undefined,
 	});
@@ -25,8 +27,8 @@ dashboardResultsRouter.get("/dashboard/results", async (c) => {
 
 	return c.json(
 		await listResults(c.get("dbClient"), c.get("s3Client"), {
+			...parsed.data,
 			organizationId: access.context.organizationId,
-			cursor: parsed.data.cursor,
 			limit: parsed.data.limit ?? PAGE_SIZE,
 		}),
 	);

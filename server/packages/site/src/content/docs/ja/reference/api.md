@@ -129,20 +129,25 @@ POST   /api/service/webhook-deliveries/:id/resend
 ## ダッシュボードの結果API
 
 ```http
-GET /api/dashboard/results?limit=<n>&cursor=<nextCursor>
+GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&cursor=<nextCursor>
 ```
 
-セッションの組織の実行を1行ずつ返します。人の確認が必要な実行が先で、その後に新しい順で続きます。`limit` は 1 から 100 で、既定値は 20 です。
+セッションの組織について、概要画面の2つの一覧を新しい順で返します。
+
+- `needs_person`: 直近14日間に失敗した実行と確認が必要な実行です。同じワークフローが同じドキュメントで再び実行されると一覧から外れます。同じワークフローで `reason` も同じ失敗は1行にまとまります。
+- `read`: ワークフローと画像の組み合わせごとの最新の実行のうち、完了したものと実行中のものです。`since` を付けると、その UTC 時刻以降に始まった実行だけになります。
+
+`limit` は 1 から 100 で、既定値は 20 です。
 
 ```json
 {
   "results": [
     {
       "runId": "<runId>",
+      "runCount": 1,
       "workflowId": "<agentGraphId>",
       "workflowName": "Image Quality Gate",
       "state": "needs_review",
-      "needsPerson": true,
       "answer": "No",
       "question": "Sharp",
       "confidence": 0.69,
@@ -152,21 +157,22 @@ GET /api/dashboard/results?limit=<n>&cursor=<nextCursor>
       "finishedAt": "2026-12-24T09:45:01.000Z",
       "document": {
         "id": "<documentId>",
-        "objectKey": "uploads/.../image.png",
-        "contentType": "image/png",
-        "projectId": "<projectId>",
+        "name": "image.png",
+        "description": "A market stall in daylight.",
         "thumbnailUrl": "https://..."
       },
       "documentCount": 1
     }
   ],
-  "needsPersonCount": 1,
+  "count": 1,
   "nextCursor": null
 }
 ```
 
 - `state` は `running`(待機中を含む)、`failed`、`needs_review`、`done` のいずれかです。[実行に確認が必要になる条件](/ja/guides/decision-nodes/#実行に確認が必要になる条件) を参照してください。
-- `needsPerson` は、失敗した実行と確認が必要な実行で true です。同じワークフローが同じドキュメントで再び実行されると false になります。`needsPersonCount` はページ内だけでなく全体の件数です。
+- `runCount` が 1 より大きいのは同じ失敗をまとめた行だけで、行の内容は最新の実行です。`GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` で全件を取得できます。
+- `count` はページ内だけでなく一覧全体の行数です。
+- `document.name` はファイル名です。署名付きリンクでのアップロードにはファイル名が残らないため、その場合は説明の先頭、説明もなければ null です。
 - `answer` と `question` には、次のうち実行に最初に見つかったものが入ります: decision の回答、worker の構造化出力、condition の出力、supervisor が選んだメンバー、テキスト。
 - `confidence` は decision では 0 から 1 の数値、worker が示した場合は `low`、`medium`、`high`、それ以外は null です。
 - `reason` は、失敗した実行と確認が必要な実行の理由を1文で示します。`failedNodeKey` は失敗した実行が止まったステップです。エラーの全文は実行の詳細に残ります。

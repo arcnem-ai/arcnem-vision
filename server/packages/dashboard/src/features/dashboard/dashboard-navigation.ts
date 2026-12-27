@@ -14,6 +14,14 @@ export type DashboardSearch = {
 export type PicturesSearch = {
 	/** What the person searched for. */
 	q?: string;
+	/** The picture that is open. */
+	picture?: string;
+};
+
+/** Both together name one line of equal failures on the overview. */
+export type RunsSearch = {
+	workflow?: string;
+	failure?: string;
 };
 
 function isTrue(value: unknown) {
@@ -26,14 +34,25 @@ export function parseDashboardSearch(
 	return isTrue(search.showArchived) ? { showArchived: true } : {};
 }
 
+// The router reads a text such as `42` or `true` as a number or a boolean.
+function readText(value: unknown) {
+	return ["string", "number", "boolean"].includes(typeof value)
+		? String(value).trim()
+		: "";
+}
+
 export function parsePicturesSearch(
 	search: Record<string, unknown>,
 ): PicturesSearch {
-	// The router reads a search for `42` or `true` as a number or a boolean.
-	const q = ["string", "number", "boolean"].includes(typeof search.q)
-		? String(search.q).trim()
-		: "";
-	return q ? { q } : {};
+	const q = readText(search.q);
+	const picture = readText(search.picture);
+	return { ...(q ? { q } : {}), ...(picture ? { picture } : {}) };
+}
+
+export function parseRunsSearch(search: Record<string, unknown>): RunsSearch {
+	const workflow = readText(search.workflow);
+	const failure = readText(search.failure);
+	return workflow && failure ? { workflow, failure } : {};
 }
 
 // Before each section had its own address, `/?tab=` named it.

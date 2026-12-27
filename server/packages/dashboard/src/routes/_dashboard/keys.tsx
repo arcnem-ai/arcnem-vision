@@ -10,10 +10,6 @@ export const Route = createFileRoute("/_dashboard/keys")({
 function KeysSection() {
 	const { dashboard, showArchived } = useDashboard();
 	return (
-		<ProjectAPIKeysPanel
-			title="Keys"
-			dashboard={dashboard}
-			showArchived={showArchived}
-		/>
+		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={showArchived} />
 	);
 }

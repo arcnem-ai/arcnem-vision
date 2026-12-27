@@ -15,8 +15,10 @@ import { ACTIVE_RUN_STATUSES } from "@/lib/run-status";
 //    that asks for a person or for a better picture.
 //
 // Only the latest run of a workflow on the same documents can need a person: a
-// newer one replaces its failure or its doubt. Its state stays what it was.
+// newer one replaces its failure or its doubt. Its state stays what it was. And
+// only a run of the last 14 days can: older ones stay in the list of runs.
 
+export const NEEDS_PERSON_DAYS = 14;
 export const SURE_ENOUGH = 0.8;
 export const CONDITION_NEXT_PREFIX = "__condition_next:";
 export const VERDICT_FIELDS = ["finding_type", "result_type"] as const;
@@ -119,11 +121,15 @@ const documentIds = sql`coalesce(
 	jsonb_build_array(run.initial_state ->> 'document_id')
 )`;
 
+// The start of the period to read, or null for every run. Leaving older runs out
+// changes no answer: only a newer run can replace one.
+type Since = ReturnType<typeof sql> | null;
+
 // The organization's runs with what the rule needs to know of their workflow: the
 // keys its nodes write, the answers that its conditions read, and whether any node
 // can cause a review at all. Opening the states is most of the work, so OFFSET 0
 // makes PostgreSQL apply the organization first.
-const organizationRuns = (organizationId: string) => sql`
+const organizationRuns = (organizationId: string, since: Since) => sql`
 	SELECT run.*, workflow.name AS workflow_name, workflow.output_keys,
 		workflow.gated_answers, workflow.can_need_review
 	FROM (
@@ -148,19 +154,25 @@ const organizationRuns = (organizationId: string) => sql`
 		GROUP BY graph.id
 	) workflow
 	JOIN agent_graph_runs run ON run.agent_graph_id = workflow.id
+		${since ? sql`AND run.started_at >= ${since}` : sql``}
 	OFFSET 0`;
 
-// Every run of the organization with its state and its place in the list.
-export function placedRuns(organizationId: string) {
+// Where a failed run stopped. One that was cut off has no failed step, only a
+// step that never ended.
+const stoppedNodeKey = sql`
+	SELECT step.node_key
+	FROM agent_graph_run_steps step
+	WHERE step.run_id = line.id AND line.state = 'failed' AND (
+		coalesce(jsonb_exists(step.state_delta, 'error'), false)
+		OR step.finished_at IS NULL
+	)
+	ORDER BY coalesce(jsonb_exists(step.state_delta, 'error'), false) DESC, step.step_order DESC
+	LIMIT 1`;
+
+// The organization's runs that nothing newer replaces, each with its state.
+export function currentRuns(organizationId: string, since: Since) {
 	return sql`
-		SELECT
-			line.*,
-			line.state IN ('failed', 'needs_review') AND (
-				line.document_ids ->> 0 IS NULL OR row_number() OVER (
-					PARTITION BY line.workflow_id, line.document_ids
-					ORDER BY line.started_at DESC, line.id DESC
-				) = 1
-			) AS needs_person
+		SELECT line.*, stopped.node_key AS stopped_node_key
 		FROM (
 			SELECT
 				run.id,
@@ -169,7 +181,7 @@ export function placedRuns(organizationId: string) {
 				run.started_at,
 				run.finished_at,
 				run.error,
-				${documentIds} AS document_ids,
+				run.document_ids,
 				review.cause,
 				review.key AS cause_key,
 				review.question AS cause_question,
@@ -179,7 +191,18 @@ export function placedRuns(organizationId: string) {
 					WHEN review.cause IS NOT NULL THEN 'needs_review'
 					ELSE 'done'
 				END AS state
-			FROM (${organizationRuns(organizationId)}) run
+			FROM (
+				SELECT run.*, run.document_ids ->> 0 IS NULL OR row_number() OVER (
+					PARTITION BY run.agent_graph_id, run.document_ids
+					ORDER BY run.started_at DESC, run.id DESC
+				) = 1 AS is_latest
+				FROM (
+					SELECT run.*, ${documentIds} AS document_ids
+					FROM (${organizationRuns(organizationId, since)}) run
+				) run
+			) run
 			LEFT JOIN LATERAL (${reviewCause}) review ON true
-		) line`;
+			WHERE run.is_latest
+		) line
+		LEFT JOIN LATERAL (${stoppedNodeKey}) stopped ON true`;
 }

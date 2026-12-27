@@ -1,10 +1,12 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { ProjectAPIKeysPanel } from "@/features/dashboard/components/project-api-keys-panel";
+import { PageHead } from "@/components/page-head";
+import { NoOrganization } from "@/features/dashboard/components/no-organization";
 import { useDashboard } from "@/features/dashboard/dashboard-context";
 import {
 	parseDashboardSearch,
 	sectionOfOldLink,
 } from "@/features/dashboard/dashboard-navigation";
+import { OverviewPanel } from "@/features/overview/components/overview-panel";
 
 export const Route = createFileRoute("/_dashboard/")({
 	beforeLoad: ({ location }) => {
@@ -21,14 +23,23 @@ export const Route = createFileRoute("/_dashboard/")({
 	component: OverviewSection,
 });
 
-// Shows the keys until the overview exists.
 function OverviewSection() {
-	const { dashboard, showArchived } = useDashboard();
+	const { dashboard } = useDashboard();
+	if (!dashboard.organization) {
+		return (
+			<>
+				<PageHead title="Overview" />
+				<NoOrganization />
+			</>
+		);
+	}
 	return (
-		<ProjectAPIKeysPanel
-			title="Overview"
-			dashboard={dashboard}
-			showArchived={showArchived}
+		<OverviewPanel
+			// Another organization starts with its own overview.
+			key={dashboard.organization.id}
+			organizationId={dashboard.organization.id}
+			projects={dashboard.projects}
+			workflows={dashboard.workflows}
 		/>
 	);
 }

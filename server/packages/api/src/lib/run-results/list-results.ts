@@ -1,7 +1,9 @@
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import {
+	type EqualFailures,
 	formatResultsCursor,
+	type GetResultsQuery,
 	idInput,
 	type ResultLine,
 	type ResultState,
@@ -9,75 +11,174 @@ import {
 	type ResultsResponse,
 } from "@arcnem-vision/shared";
 import type { S3Client } from "bun";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { getImageLink } from "@/lib/dashboard-documents";
+import { latestDocumentDescription } from "@/lib/document-descriptions";
 import { describeFailure } from "./failure";
+import { fileName, shorten } from "./labels";
 import { describeReview, findAnswer, type ResultNode } from "./line";
 import {
 	CONDITION_NEXT_PREFIX,
-	placedRuns,
+	currentRuns,
+	NEEDS_PERSON_DAYS,
 	type ReviewCause,
 } from "./review-rule";
 
 const { agentGraphNodes, agentGraphRunSteps, agentGraphRuns, documents } =
 	schema;
 
-type PlacedRun = {
+type CurrentRun = {
 	id: string;
 	workflow_id: string;
 	workflow_name: string;
 	started_at: string;
 	finished_at: string | null;
 	error: string | null;
+	stopped_node_key: string | null;
 	document_ids: unknown;
 	cause: ReviewCause["cause"] | null;
 	cause_key: string | null;
 	cause_question: string | null;
 	state: ResultState;
-	needs_person: boolean;
 };
 
-const toISO = sql.raw(`'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`);
+const inUTC = (time: SQL) =>
+	sql`to_char(${time}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-// First what needs a person, then the latest. The count is of the whole list.
-async function findPage(
+const daysAgo = (days: number) =>
+	sql`(now() AT TIME ZONE 'UTC') - make_interval(days => ${days}::int)`;
+
+const fromUTC = (time: string) => sql`${time}::timestamptz AT TIME ZONE 'UTC'`;
+
+// The times are text with microseconds, as exact as the database, so that they
+// sort and compare as the times do.
+const runAsJSON = sql`to_jsonb(run) || jsonb_build_object(
+	'started_at', ${inUTC(sql`run.started_at`)},
+	'finished_at', ${inUTC(sql`run.finished_at`)}
+)`;
+
+// Compiling these queries takes longer than it saves.
+function queryRows<Row extends Record<string, unknown>>(db: PGDB, query: SQL) {
+	return db.transaction(async (tx) => {
+		await tx.execute(sql`SET LOCAL jit = off`);
+		return (await tx.execute<Row>(query)).rows;
+	});
+}
+
+// A line is its latest run, and for equal failures all of them.
+type Line = { run: CurrentRun; runIds: string[] };
+
+const placeOf = ({ run }: Line): ResultsCursor => ({
+	startedAt: run.started_at,
+	runId: run.id,
+});
+
+// The later one first, as ORDER BY started_at DESC, id DESC.
+function comparePlaces(a: ResultsCursor, b: ResultsCursor) {
+	const [left, right] = [formatResultsCursor(a), formatResultsCursor(b)];
+	return left < right ? 1 : left > right ? -1 : 0;
+}
+
+const reasonOf = (run: CurrentRun) =>
+	describeFailure(run.error, run.stopped_node_key).reason;
+
+// Everything that needs a person, the latest first. Failures of one workflow
+// with the same plain sentence are one line. The sentence is written here, so
+// SQL joins only what has the same message and step.
+async function findNeedsPerson(db: PGDB, organizationId: string) {
+	const rows = await queryRows<{ run: CurrentRun; run_ids: string[] }>(
+		db,
+		sql`
+			SELECT
+				(array_agg(${runAsJSON} ORDER BY run.started_at DESC, run.id DESC))[1] AS run,
+				jsonb_agg(run.id) AS run_ids
+			FROM (${currentRuns(organizationId, daysAgo(NEEDS_PERSON_DAYS))}) run
+			WHERE run.state IN ('failed', 'needs_review')
+			GROUP BY run.workflow_id, run.state, run.error, run.stopped_node_key,
+				CASE WHEN run.state = 'needs_review' THEN run.id END`,
+	);
+	const inOrder = rows
+		.map((row): Line => ({ run: row.run, runIds: row.run_ids }))
+		.sort((a, b) => comparePlaces(placeOf(a), placeOf(b)));
+
+	const lines = new Map<string, Line>();
+	for (const line of inOrder) {
+		const { run } = line;
+		const key = JSON.stringify(
+			run.state === "failed" ? [run.workflow_id, reasonOf(run)] : [run.id],
+		);
+		const later = lines.get(key);
+		if (later) later.runIds.push(...line.runIds);
+		else lines.set(key, line);
+	}
+	return [...lines.values()];
+}
+
+/** The runs behind one line of equal failures. */
+export async function findEqualFailureIds(
 	db: PGDB,
 	organizationId: string,
-	cursor: ResultsCursor | undefined,
-	limit: number,
+	{ workflowId, reason }: EqualFailures,
 ) {
-	const afterCursor = cursor
-		? sql`WHERE (placed.needs_person, placed.started_at, placed.id) < (
-			SELECT ${cursor.needsPerson}::boolean, run.started_at, run.id
-			FROM agent_graph_runs run
-			JOIN agent_graphs graph ON graph.id = run.agent_graph_id
-			WHERE run.id = ${cursor.runId} AND graph.organization_id = ${organizationId}
-		)`
-		: sql``;
-	const query = sql`
-		WITH placed AS MATERIALIZED (${placedRuns(organizationId)}),
-		page AS (
-			SELECT placed.* FROM placed ${afterCursor}
-			ORDER BY placed.needs_person DESC, placed.started_at DESC, placed.id DESC
-			LIMIT ${limit + 1}
-		)
-		SELECT
-			(SELECT count(*)::int FROM placed WHERE needs_person) AS count,
-			(
-				SELECT jsonb_agg(
-					to_jsonb(page) || jsonb_build_object(
-						'started_at', to_char(page.started_at, ${toISO}),
-						'finished_at', to_char(page.finished_at, ${toISO})
-					)
-					ORDER BY page.needs_person DESC, page.started_at DESC, page.id DESC
-				) FROM page
-			) AS runs`;
-	// Compiling this query takes longer than it saves.
-	const { rows } = await db.transaction(async (tx) => {
-		await tx.execute(sql`SET LOCAL jit = off`);
-		return tx.execute<{ count: number; runs: PlacedRun[] | null }>(query);
-	});
-	return { count: rows[0]?.count ?? 0, runs: rows[0]?.runs ?? [] };
+	const lines = await findNeedsPerson(db, organizationId);
+	return (
+		lines.find(
+			({ run }) =>
+				run.state === "failed" &&
+				run.workflow_id === workflowId.toLowerCase() &&
+				reasonOf(run) === reason,
+		)?.runIds ?? []
+	);
+}
+
+// The latest run of each workflow on each picture, when it is done or still
+// works. A run whose picture is gone, or that never had one, has nothing to show.
+async function findReadPage(
+	db: PGDB,
+	{
+		organizationId,
+		since,
+		cursor,
+		limit,
+	}: {
+		organizationId: string;
+		since?: string;
+		cursor?: ResultsCursor;
+		limit: number;
+	},
+) {
+	const documentId = sql`run.document_ids ->> 0`;
+	const rows = await queryRows<{ count: number; runs: CurrentRun[] | null }>(
+		db,
+		sql`
+			WITH read AS MATERIALIZED (
+				SELECT run.*
+				FROM (${currentRuns(organizationId, since ? fromUTC(since) : null)}) run
+				JOIN documents document ON document.organization_id = ${organizationId}
+					AND document.id = CASE
+						WHEN pg_input_is_valid(${documentId}, 'uuid') THEN (${documentId})::uuid
+					END
+				WHERE run.state IN ('running', 'done')
+			),
+			page AS (
+				SELECT run.* FROM read run
+				${cursor ? sql`WHERE (run.started_at, run.id) < (${fromUTC(cursor.startedAt)}, ${cursor.runId}::uuid)` : sql``}
+				ORDER BY run.started_at DESC, run.id DESC
+				LIMIT ${limit}
+			)
+			SELECT
+				(SELECT count(*)::int FROM read) AS count,
+				(
+					SELECT jsonb_agg(${runAsJSON} ORDER BY run.started_at DESC, run.id DESC)
+					FROM page run
+				) AS runs`,
+	);
+	return {
+		count: rows[0]?.count ?? 0,
+		lines: (rows[0]?.runs ?? []).map(
+			(run): Line => ({ run, runIds: [run.id] }),
+		),
+	};
 }
 
 // Only the parts of the final states that a line can show. A whole state can
@@ -108,12 +209,8 @@ function findSteps(db: PGDB, runIds: string[]) {
 		.select({
 			runId: agentGraphRunSteps.runId,
 			nodeKey: agentGraphRunSteps.nodeKey,
-			finishedAt: agentGraphRunSteps.finishedAt,
-			failed: sql<boolean>`${agentGraphRuns.status} = 'failed'
-				AND coalesce(jsonb_exists(${agentGraphRunSteps.stateDelta}, 'error'), false)`,
 		})
 		.from(agentGraphRunSteps)
-		.innerJoin(agentGraphRuns, eq(agentGraphRuns.id, agentGraphRunSteps.runId))
 		.where(inArray(agentGraphRunSteps.runId, runIds))
 		.orderBy(asc(agentGraphRunSteps.stepOrder));
 }
@@ -135,14 +232,15 @@ function findNodes(db: PGDB, workflowIds: string[]) {
 // A state can name any document, so only the organization's own are shown.
 function findDocuments(db: PGDB, organizationId: string, ids: string[]) {
 	if (ids.length === 0) return Promise.resolve([]);
+	const latestDescription = latestDocumentDescription(db);
 	return db
 		.select({
 			id: documents.id,
 			objectKey: documents.objectKey,
-			contentType: documents.contentType,
-			projectId: documents.projectId,
+			description: latestDescription.text,
 		})
 		.from(documents)
+		.leftJoinLateral(latestDescription, sql`true`)
 		.where(
 			and(
 				eq(documents.organizationId, organizationId),
@@ -154,7 +252,7 @@ function findDocuments(db: PGDB, organizationId: string, ids: string[]) {
 const isId = (value: unknown): value is string =>
 	idInput("documentId").safeParse(value).success;
 
-function documentIdsOf(run: PlacedRun) {
+function documentIdsOf(run: CurrentRun) {
 	return Array.isArray(run.document_ids) ? run.document_ids.filter(isId) : [];
 }
 
@@ -173,24 +271,53 @@ export async function listResults(
 	s3Client: S3Client,
 	{
 		organizationId,
+		list,
+		since,
 		cursor,
 		limit,
-	}: { organizationId: string; cursor?: ResultsCursor; limit: number },
+	}: GetResultsQuery & { organizationId: string; limit: number },
 ): Promise<ResultsResponse> {
-	const { count, runs } = await findPage(db, organizationId, cursor, limit);
-	const page = runs.slice(0, limit);
-	const last = page.at(-1);
-	if (!last) {
-		return { results: [], needsPersonCount: count, nextCursor: null };
+	let count: number;
+	let lines: Line[];
+	if (list === "needs_person") {
+		const all = await findNeedsPerson(db, organizationId);
+		count = all.length;
+		lines = cursor
+			? all.filter((line) => comparePlaces(placeOf(line), cursor) > 0)
+			: all;
+	} else {
+		({ count, lines } = await findReadPage(db, {
+			organizationId,
+			since,
+			cursor,
+			limit: limit + 1,
+		}));
 	}
+	const page = lines.slice(0, limit);
+	const last = page.at(-1);
+	if (!last) return { results: [], count, nextCursor: null };
 
-	const runIds = page.map((run) => run.id);
+	return {
+		results: await describeLines(db, s3Client, organizationId, page),
+		count,
+		nextCursor:
+			lines.length > limit ? formatResultsCursor(placeOf(last)) : null,
+	};
+}
+
+async function describeLines(
+	db: PGDB,
+	s3Client: S3Client,
+	organizationId: string,
+	lines: Line[],
+): Promise<ResultLine[]> {
+	const runIds = lines.map(({ run }) => run.id);
 	const [outputs, steps, nodes, documentRows] = await Promise.all([
 		findOutputs(db, runIds),
 		findSteps(db, runIds),
-		findNodes(db, [...new Set(page.map((run) => run.workflow_id))]),
+		findNodes(db, [...new Set(lines.map(({ run }) => run.workflow_id))]),
 		findDocuments(db, organizationId, [
-			...new Set(page.flatMap((run) => documentIdsOf(run).slice(0, 1))),
+			...new Set(lines.flatMap(({ run }) => documentIdsOf(run).slice(0, 1))),
 		]),
 	]);
 	const outputsByRun = new Map(outputs.map((row) => [row.runId, row.outputs]));
@@ -198,53 +325,43 @@ export async function listResults(
 	const nodesByWorkflow = groupBy(nodes, (node) => node.workflowId);
 	const documentsById = new Map(documentRows.map((row) => [row.id, row]));
 
-	const results = page.map((run): ResultLine => {
+	return lines.map(({ run, runIds }): ResultLine => {
 		const documentIds = documentIdsOf(run);
 		const document = documentsById.get((documentIds[0] ?? "").toLowerCase());
 		return {
 			runId: run.id,
+			runCount: runIds.length,
 			workflowId: run.workflow_id,
 			workflowName: run.workflow_name,
 			state: run.state,
-			needsPerson: run.needs_person,
 			...describeRun(
 				run,
 				nodesByWorkflow.get(run.workflow_id) ?? [],
 				outputsByRun.get(run.id) ?? {},
-				stepsByRun.get(run.id) ?? [],
+				(stepsByRun.get(run.id) ?? []).map((step) => step.nodeKey),
 			),
-			startedAt: run.started_at,
-			finishedAt: run.finished_at,
+			startedAt: new Date(run.started_at).toISOString(),
+			finishedAt: run.finished_at && new Date(run.finished_at).toISOString(),
 			document: document
 				? {
-						...document,
+						id: document.id,
+						name:
+							fileName(document.objectKey) ??
+							(document.description ? shorten(document.description) : null),
+						description: document.description,
 						thumbnailUrl: getImageLink(document.objectKey, s3Client),
 					}
 				: null,
 			documentCount: documentIds.length,
 		};
 	});
-
-	return {
-		results,
-		needsPersonCount: count,
-		nextCursor:
-			runs.length > limit
-				? formatResultsCursor({
-						needsPerson: last.needs_person,
-						runId: last.id,
-					})
-				: null,
-	};
 }
 
-type Step = Awaited<ReturnType<typeof findSteps>>[number];
-
 function describeRun(
-	run: PlacedRun,
+	run: CurrentRun,
 	nodes: ResultNode[],
 	outputs: Record<string, unknown>,
-	steps: Step[],
+	ran: string[],
 ): Pick<
 	ResultLine,
 	"answer" | "question" | "confidence" | "reason" | "failedNodeKey"
@@ -258,12 +375,7 @@ function describeRun(
 	};
 	if (run.state === "running") return nothing;
 	if (run.state === "failed") {
-		// A run that was cut off has no failed step, only one that never ended.
-		const latestFirst = [...steps].reverse();
-		const stopped =
-			latestFirst.find((step) => step.failed) ??
-			latestFirst.find((step) => !step.finishedAt);
-		const failure = describeFailure(run.error, stopped?.nodeKey ?? null);
+		const failure = describeFailure(run.error, run.stopped_node_key);
 		return {
 			...nothing,
 			reason: failure.reason,
@@ -271,7 +383,6 @@ function describeRun(
 		};
 	}
 
-	const ran = steps.map((step) => step.nodeKey);
 	if (run.cause && run.cause_key !== null) {
 		const review = describeReview(
 			{ cause: run.cause, key: run.cause_key, question: run.cause_question },

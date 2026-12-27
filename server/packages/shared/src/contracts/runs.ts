@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { idInput } from "./ids";
 import { jsonValueSchema } from "./json";
+import { equalFailuresSchema } from "./results";
 
 export const runItemSchema = z.object({
 	id: z.string().min(1),
@@ -45,6 +46,7 @@ export const getRunsQuerySchema = z.object({
 	organizationId: z.string().optional(),
 	cursor: idInput("cursor").optional(),
 	limit: z.number().int().min(1).max(100).optional(),
+	failures: equalFailuresSchema.optional(),
 });
 
 export type GetRunsQuery = z.infer<typeof getRunsQuerySchema>;
