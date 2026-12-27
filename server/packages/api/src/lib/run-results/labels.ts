@@ -52,19 +52,22 @@ export function shorten(text: string) {
 const RANDOM_NAME =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.|$)/i;
 
-// An upload is stored under a random name, which tells a person nothing.
-function fileName(objectKey: string) {
-	const name = objectKey.split("/").at(-1) ?? "";
+// The name that the upload kept. One without it is stored under a random name,
+// which tells a person nothing.
+function fileName(document: { fileName: string | null; objectKey: string }) {
+	if (document.fileName) return document.fileName;
+	const name = document.objectKey.split("/").at(-1) ?? "";
 	return name === "" || RANDOM_NAME.test(name) ? null : name;
 }
 
 /** The file name, or the start of the description when the upload kept none. */
 export function documentName(document: {
+	fileName: string | null;
 	objectKey: string;
 	description: string | null;
 }) {
 	return (
-		fileName(document.objectKey) ??
+		fileName(document) ??
 		(document.description ? shorten(document.description) : null)
 	);
 }

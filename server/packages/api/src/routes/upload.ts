@@ -60,7 +60,8 @@ uploadRouter.post(
 			}
 
 			const body = await readJSONBody(c.req);
-			const { contentType, size, visibility } = parsePresignRequestBody(body);
+			const { contentType, size, fileName, visibility } =
+				parsePresignRequestBody(body);
 			console.info("Issuing presigned upload", {
 				apiKeyId: verifiedKey.id,
 				contentType,
@@ -73,6 +74,7 @@ uploadRouter.post(
 					target: uploadTarget,
 					contentType,
 					size,
+					fileName,
 					documentVisibility: visibility ?? "org",
 				}),
 			);

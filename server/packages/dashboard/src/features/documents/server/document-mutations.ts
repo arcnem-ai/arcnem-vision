@@ -9,7 +9,12 @@ import { fetchDashboardAPI } from "@/lib/api-server";
 
 export const createDocumentUpload = createServerFn({ method: "POST" })
 	.validator(
-		(input: { projectId: string; contentType: string; size: number }) => input,
+		(input: {
+			projectId: string;
+			contentType: string;
+			size: number;
+			fileName: string;
+		}) => input,
 	)
 	.handler(async ({ data }): Promise<DocumentUploadTarget> => {
 		return fetchDashboardAPI<DocumentUploadTarget>(

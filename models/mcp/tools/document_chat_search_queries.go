@@ -21,6 +21,7 @@ func runRecentDocumentBrowse(
 		SELECT
 			d.id AS document_id,
 			d.object_key,
+			d.file_name,
 			d.content_type,
 			d.size_bytes,
 			d.project_id,
@@ -81,6 +82,7 @@ func buildRankedDocumentQuery(ranked string) string {
 		SELECT
 			d.id AS document_id,
 			d.object_key,
+			d.file_name,
 			d.content_type,
 			d.size_bytes,
 			d.project_id,
@@ -112,6 +114,17 @@ func buildRankedDocumentQuery(ranked string) string {
 		ORDER BY ranked.score DESC, d.created_at DESC
 	`, ranked)
 }
+
+// searchableFileName is the file name as it is and with its words apart, because
+// Postgres reads "shelf_12.jpg" as one word.
+const searchableFileName = `COALESCE(d.file_name || ' ' || translate(d.file_name, '._-()[]', '       '), '')`
+
+// fileNameHasQuery finds the query inside a file name, such as "1234" in
+// "IMG_12345.jpg", and in languages that write no spaces.
+const fileNameHasQuery = `strpos(lower(COALESCE(d.file_name, '')), NULLIF(lower(?), '')) > 0`
+
+// A match inside a word of a file name comes after every match of whole words.
+const partOfFileNameScore = 0.05
 
 // anyWordOfQuery is a text search query that matches when one word of the
 // user's query does. It is 'T' when a text without any of the words can match
@@ -146,31 +159,36 @@ func buildLexicalCandidateFilter() string {
 			SELECT document_id FROM document_ocr_results WHERE %s
 		)
 		OR %s
+		OR %s
+		OR %s
 		OR d.project_id IN (SELECT id FROM projects WHERE %s)
 		OR d.api_key_id IN (SELECT id FROM apikeys WHERE %s)
-	)`, english, simple, storedMatch, storedMatch, match("d.object_key"), match("name"), match("name"))
+	)`, english, simple, storedMatch, storedMatch, match("d.object_key"), match(searchableFileName), fileNameHasQuery, match("name"), match("name"))
 }
 
 // buildLexicalQuery joins the stored text search of the latest description and
-// the latest OCR text with that of the object key, project name and API key
+// the latest OCR text with that of the file name, object key, project name and API key
 // name. The first result is the query, the second how often it takes the user's
 // query before the scope's arguments.
 func buildLexicalQuery(filters string, useIndex bool) (string, int) {
 	match := `(
 		content.english @@ websearch_to_tsquery('english', ?)
 		OR content.simple @@ websearch_to_tsquery('simple', ?)
+		OR ` + fileNameHasQuery + `
 	)`
 	if useIndex {
 		match += " AND " + buildLexicalCandidateFilter()
 	}
 	// OFFSET 0 keeps the joined text search from being built again for each use.
+	score := fmt.Sprintf(`GREATEST(
+				ts_rank_cd(content.english, websearch_to_tsquery('english', ?)),
+				ts_rank_cd(content.simple, websearch_to_tsquery('simple', ?)),
+				CASE WHEN %s THEN %g ELSE 0 END
+			)`, fileNameHasQuery, partOfFileNameScore)
 	query := buildRankedDocumentQuery(fmt.Sprintf(`
 		SELECT
 			d.id AS document_id,
-			GREATEST(
-				ts_rank_cd(content.english, websearch_to_tsquery('english', ?)),
-				ts_rank_cd(content.simple, websearch_to_tsquery('simple', ?))
-			) AS score
+			%s AS score
 		FROM documents d
 		INNER JOIN projects p ON p.id = d.project_id
 		LEFT JOIN apikeys ak ON ak.id = d.api_key_id
@@ -194,7 +212,7 @@ func buildLexicalQuery(filters string, useIndex bool) (string, int) {
 					|| to_tsvector('english', names.text) AS english,
 				COALESCE(description.search_simple, '') || COALESCE(ocr.search_simple, '')
 					|| to_tsvector('simple', names.text) AS simple
-			FROM (SELECT d.object_key || ' ' || p.name || ' ' || COALESCE(ak.name, '') AS text) names
+			FROM (SELECT d.object_key || ' ' || %s || ' ' || p.name || ' ' || COALESCE(ak.name, '') AS text) names
 			OFFSET 0
 		) content
 		WHERE %s
@@ -202,8 +220,8 @@ func buildLexicalQuery(filters string, useIndex bool) (string, int) {
 			AND %s
 		ORDER BY score DESC, d.created_at DESC
 		LIMIT ?
-	`, match, visibleDocumentFilter, filters))
-	return query, 2 + strings.Count(match, "?")
+	`, score, searchableFileName, match, visibleDocumentFilter, filters))
+	return query, strings.Count(score+match, "?")
 }
 
 func runLexicalDocumentSearch(

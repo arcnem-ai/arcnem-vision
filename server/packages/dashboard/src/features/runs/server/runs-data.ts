@@ -1,6 +1,7 @@
 import {
 	type EqualFailures,
 	runItemSchema,
+	runReviewResponseSchema,
 	runStepsResponseSchema,
 	runsResponseSchema,
 } from "@arcnem-vision/shared";
@@ -52,6 +53,20 @@ export const getAgentGraphRun = createServerFn({ method: "GET" })
 				fallbackErrorMessage: "Failed to load workflow run.",
 			},
 			runItemSchema.nullable(),
+		),
+	);
+
+/** Says that a run which needs review looks right, or takes that back. */
+export const reviewRun = createServerFn({ method: "POST" })
+	.validator((input: { runId: string; looksRight: boolean }) => input)
+	.handler(async ({ data }) =>
+		fetchDashboardAPI(
+			`/dashboard/runs/${encodeURIComponent(data.runId)}/review`,
+			{
+				method: data.looksRight ? "PUT" : "DELETE",
+				fallbackErrorMessage: "The review could not be saved.",
+			},
+			runReviewResponseSchema,
 		),
 	);
 

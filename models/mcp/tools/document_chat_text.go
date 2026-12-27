@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func buildSearchSnippet(query string, description string, ocrText string, objectKey string, projectName string, apiKeyName *string) (string, string) {
+func buildSearchSnippet(query string, description string, ocrText string, name string, projectName string, apiKeyName *string) (string, string) {
 	queryTerms := splitTerms(query)
 	if snippet := excerptAroundTerms(description, queryTerms, 220); snippet != "" {
 		return snippet, "description"
@@ -16,7 +16,7 @@ func buildSearchSnippet(query string, description string, ocrText string, object
 		return snippet, "OCR text"
 	}
 
-	metadataFields := []string{projectName, objectKey}
+	metadataFields := []string{name, projectName}
 	if apiKeyName != nil {
 		metadataFields = append(metadataFields, *apiKeyName)
 	}
@@ -26,7 +26,7 @@ func buildSearchSnippet(query string, description string, ocrText string, object
 		}
 	}
 
-	return buildPreferredExcerpt(description, ocrText, objectKey), "document context"
+	return buildPreferredExcerpt(description, ocrText, name), "document context"
 }
 
 func buildPreferredExcerpt(description string, ocrText string, fallback string) string {
@@ -82,8 +82,17 @@ func buildSegmentationExcerpt(row segmentationContextRow) DocumentSegmentationEx
 	}
 }
 
-func buildDocumentLabel(objectKey string, documentID string) string {
-	base := strings.TrimSpace(filepath.Base(objectKey))
+// documentFileName is the name that the upload kept, or else the end of the
+// object key.
+func documentFileName(fileName *string, objectKey string) string {
+	if fileName != nil && *fileName != "" {
+		return *fileName
+	}
+	return filepath.Base(objectKey)
+}
+
+func buildDocumentLabel(name string, documentID string) string {
+	base := strings.TrimSpace(name)
 	if base != "" && base != "." && base != "/" {
 		return base
 	}

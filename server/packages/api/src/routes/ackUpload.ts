@@ -48,6 +48,7 @@ ackUploadRouter.post(
 					organizationId: presignedUploads.organizationId,
 					projectId: presignedUploads.projectId,
 					apiKeyId: presignedUploads.apiKeyId,
+					fileName: presignedUploads.fileName,
 					visibility: presignedUploads.visibility,
 					status: presignedUploads.status,
 					processingQueuedAt: presignedUploads.processingQueuedAt,

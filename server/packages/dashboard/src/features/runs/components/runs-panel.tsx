@@ -18,6 +18,7 @@ import {
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
 import { RunAnswer, RunState } from "@/features/runs/components/run-result";
+import { RunReview } from "@/features/runs/components/run-review";
 import { RunStepsDetail } from "@/features/runs/components/run-steps-detail";
 import {
 	getAgentGraphRun,
@@ -50,6 +51,7 @@ function RunRow({
 	isAskedAgain,
 	onToggle,
 	onRunAgain,
+	onReviewed,
 	onImageError,
 	refreshToken,
 }: {
@@ -58,6 +60,7 @@ function RunRow({
 	isAskedAgain: boolean;
 	onToggle: () => void;
 	onRunAgain: (documentId: string) => void;
+	onReviewed: () => void;
 	onImageError: () => void;
 	refreshToken: number;
 }) {
@@ -88,6 +91,7 @@ function RunRow({
 						/>
 						<RunState
 							state={run.state}
+							review={run.review}
 							isQueued={run.status === "queued"}
 							className="gap-2 text-base"
 						/>
@@ -159,6 +163,13 @@ function RunRow({
 						>
 							Open picture
 						</Link>
+					) : null}
+					{run.state === "needs_review" ? (
+						<RunReview
+							runId={run.id}
+							review={run.review}
+							onChanged={onReviewed}
+						/>
 					) : null}
 					{run.advice ? (
 						<Notice tone="info">
@@ -358,6 +369,7 @@ export function RunsPanel({
 						isAskedAgain={askedRunIds.has(run.id)}
 						refreshToken={expandedRunRefreshToken}
 						onImageError={() => void refreshRunById(run.id)}
+						onReviewed={() => void refreshRunById(run.id)}
 						onRunAgain={(documentId) =>
 							void runAgain({
 								runId: run.id,

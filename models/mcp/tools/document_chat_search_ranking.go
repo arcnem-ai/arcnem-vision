@@ -84,6 +84,9 @@ func mergeDocumentSearchRows(
 		strings.TrimSpace(incoming.ObjectKey) != "" {
 		current.ObjectKey = incoming.ObjectKey
 	}
+	if current.FileName == nil {
+		current.FileName = incoming.FileName
+	}
 	if strings.TrimSpace(current.ContentType) == "" &&
 		strings.TrimSpace(incoming.ContentType) != "" {
 		current.ContentType = incoming.ContentType

@@ -363,6 +363,7 @@ const priceResult: DocumentResult = {
 	workflowId: "workflow-1",
 	workflowName: "Price Sign Check",
 	state: "done",
+	review: null,
 	question: "Prices readable",
 	answer: "Yes",
 	confidence: 0.97,
@@ -1036,6 +1037,7 @@ test("a failed run runs again from its row", async () => {
 		startedAt: CREATED_AT,
 		finishedAt: RUN_ENDED_AT,
 		state: "failed",
+		review: null,
 		answer: null,
 		question: null,
 		reason: "The model provider did not answer",
@@ -1117,6 +1119,7 @@ function resultLine(
 		workflowId: "workflow-1",
 		workflowName: "Describe",
 		state: "done",
+		review: null,
 		answer: "Yes",
 		question: "Sharp",
 		confidence: null,
@@ -1282,6 +1285,131 @@ test("run again shows its progress in the row", async () => {
 	await settle();
 	expect(shownLines(container)).toEqual(["sign.png", "dock.png"]);
 	expect(buttonWith(container, "Run again")).toBeDefined();
+});
+
+const needsHead = (container: Element) =>
+	container.querySelector("h2")?.parentElement?.textContent;
+
+const REVIEWED = { by: "Ada", at: CREATED_AT };
+
+const reviewLine = (name: string, startedAt: number, more = {}) =>
+	resultLine(name, startedAt, {
+		state: "needs_review",
+		reason: "Sharp? Not sure, 55%",
+		...more,
+	});
+
+test("Looks right removes the line, and lowers the count", async () => {
+	let answer = overviewOf(
+		[reviewLine("sign", 5), failedLine("stall", 4)],
+		[resultLine("dock", 1)],
+	);
+	answers.set(runsData.reviewRun, ({ data }) => ({
+		review: data.looksRight ? REVIEWED : null,
+	}));
+	const { container } = await mountOverview(() => answer);
+	expect(needsHead(container)).toBe("Needs you2");
+
+	answer = overviewOf(
+		[failedLine("stall", 4)],
+		[reviewLine("sign", 5, { review: REVIEWED }), resultLine("dock", 1)],
+	);
+	await click(buttonWith(container, "Looks right"));
+	expect(calls.find((call) => call.fn === runsData.reviewRun)?.data).toEqual({
+		runId: "run-sign-5",
+		looksRight: true,
+	});
+	expect(shownLines(container)).toEqual(["stall.png", "dock.png"]);
+	expect(needsHead(container)).toBe("Needs you1");
+	expect(document.activeElement?.textContent).toContain("stall.png");
+	expect(buttonWith(container, "new")).toBeUndefined();
+});
+
+test("a second open page loses the line that another person finished", async () => {
+	const lines = ["a", "b", "c", "d", "e", "f"].map((name, index) =>
+		reviewLine(name, 9 - index),
+	);
+	const firstOf = (all: ResultLine[]) => {
+		const overview = overviewOf(all.slice(0, 5), []);
+		overview.needsPerson.count = all.length;
+		overview.needsPerson.nextCursor = all.length > 5 ? "next" : null;
+		return overview;
+	};
+	let answer = firstOf(lines);
+	const { container } = await mountOverview(() => answer);
+	const names = () => shownLines(container).map((name) => name?.[0]);
+	expect(names()).toEqual(["a", "b", "c", "d", "e"]);
+
+	// The older line fills the end, and nothing else moves.
+	answer = firstOf(lines.filter((_, index) => index !== 1));
+	await send({ reason: "run-reviewed", runId: lines[1]?.runId });
+	await settle();
+	expect(names()).toEqual(["a", "c", "d", "e", "f"]);
+	expect(needsHead(container)).toBe("Needs you5");
+
+	// Its person takes it back. It waits, as every line that comes in between.
+	answer = firstOf(lines);
+	await send({ reason: "run-review-undone", runId: lines[1]?.runId });
+	await settle();
+	expect(names()).toEqual(["a", "c", "d", "e", "f"]);
+	await click(buttonWith(container, "Show 1 new"));
+	expect(names()).toEqual(["a", "b", "c", "d", "e"]);
+
+	// A new line pushes "e" out of the answer, which says nothing about "e".
+	const newer = [reviewLine("ship", 20), ...lines];
+	answer = firstOf(newer);
+	await send({ reason: "run-finished", runId: "run-ship-20" });
+	await settle();
+	expect(names()).toEqual(["a", "b", "c", "d", "e"]);
+	answer = firstOf(newer.filter((line) => line !== lines[4]));
+	await send({ reason: "run-reviewed", runId: lines[4]?.runId });
+	await settle();
+	expect(names()).toEqual(["a", "b", "c", "d"]);
+});
+
+test("the last finished review shows the picture as read", async () => {
+	let answer = overviewOf([reviewLine("sign", 1)], []);
+	answers.set(runsData.reviewRun, () => ({ review: REVIEWED }));
+	const { container } = await mountOverview(() => answer);
+	answer = overviewOf([], [reviewLine("sign", 1, { review: REVIEWED })]);
+	await click(buttonWith(container, "Looks right"));
+	expect(container.textContent).not.toContain("Needs you");
+	expect(shownLines(container)).toEqual(["sign.png"]);
+	expect(container.querySelector("li")?.textContent).toContain("Looks right");
+});
+
+test("a review that is not saved leaves the line", async () => {
+	answers.set(runsData.reviewRun, () => {
+		throw new Error("down");
+	});
+	const { container } = await mountOverview(() =>
+		overviewOf([reviewLine("sign", 1)], []),
+	);
+	await click(buttonWith(container, "Looks right"));
+	expect(shownLines(container)).toEqual(["sign.png"]);
+	expect(buttonWith(container, "Looks right")).toBeDefined();
+});
+
+test("the page of a picture says who agreed, and takes it back", async () => {
+	let review: typeof REVIEWED | null = null;
+	answerDocumentDetails();
+	answers.set(documentsData.getDocumentResults, () => ({
+		results: [{ ...priceResult, state: "needs_review", review }],
+	}));
+	answers.set(runsData.reviewRun, ({ data }) => {
+		review = data.looksRight ? REVIEWED : null;
+		return { review };
+	});
+	const { container } = await mount(() =>
+		gallery(["a"], null, "", 0, picturePage("a")),
+	);
+	expect(container.textContent).toContain("Needs review");
+	await click(buttonWith(container, "Looks right"));
+	expect(container.textContent).toContain("Looks right, says Ada");
+	expect(container.textContent).not.toContain("Needs review");
+	await click(buttonWith(container, "Take back"));
+	expect(container.textContent).toContain("Needs review");
+	expect(buttonWith(container, "Looks right")).toBeDefined();
 });
 
 test("a workflow that does not start leaves the button", async () => {

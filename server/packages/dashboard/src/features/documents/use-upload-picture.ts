@@ -21,7 +21,12 @@ export function useUploadPicture() {
 
 	return async (file: File, projectId: string) => {
 		const target = await requestUpload({
-			data: { projectId, contentType: file.type, size: file.size },
+			data: {
+				projectId,
+				contentType: file.type,
+				size: file.size,
+				fileName: file.name,
+			},
 		});
 		const response = await fetch(target.uploadUrl, {
 			method: "PUT",

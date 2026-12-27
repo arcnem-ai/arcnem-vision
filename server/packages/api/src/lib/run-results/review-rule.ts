@@ -17,6 +17,10 @@ import { ACTIVE_RUN_STATUSES } from "@/lib/run-status";
 // Only the latest run of a workflow on the same documents can need a person: a
 // newer one replaces its failure or its doubt. Its state stays what it was. And
 // only a run of the last 14 days can: older ones stay in the list of runs.
+//
+// A person who agrees with a run that needs review ends that with "Looks right",
+// a row in agent_graph_run_reviews. The state stays needs_review, and the row
+// belongs to that run alone, so a newer run can need a person again.
 
 export const NEEDS_PERSON_DAYS = 14;
 export const SURE_ENOUGH = 0.8;
@@ -193,7 +197,8 @@ const stoppedNodeKey = sql`
 
 // Any runs, each with its state.
 const withStates = (runs: ReturnType<typeof sql>) => sql`
-	SELECT line.*, stopped.node_key AS stopped_node_key
+	SELECT line.*, stopped.node_key AS stopped_node_key,
+		reviewed.created_at AS reviewed_at, reviewer.name AS reviewed_by
 	FROM (
 		SELECT
 			run.id,
@@ -218,7 +223,10 @@ const withStates = (runs: ReturnType<typeof sql>) => sql`
 		FROM (${runs}) run
 		LEFT JOIN LATERAL (${reviewCause}) review ON true
 	) line
-	LEFT JOIN LATERAL (${stoppedNodeKey}) stopped ON true`;
+	LEFT JOIN LATERAL (${stoppedNodeKey}) stopped ON true
+	LEFT JOIN agent_graph_run_reviews reviewed
+		ON reviewed.run_id = line.id AND line.state = 'needs_review'
+	LEFT JOIN users reviewer ON reviewer.id = reviewed.user_id`;
 
 // The organization's runs that nothing newer replaces, each with its state.
 export const currentRuns = (organizationId: string, since: Since) =>

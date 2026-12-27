@@ -256,7 +256,7 @@ func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts,
 	const times = ", created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now())"
 	const id = " (id uuid PRIMARY KEY DEFAULT uuidv7(), "
 	exec("CREATE TABLE models" + id + "provider text, name text, version text, type text, embedding_dim int, input_schema jsonb, output_schema jsonb, config jsonb" + times)
-	exec("CREATE TABLE documents" + id + "bucket text, object_key text, content_type text, etag text, size_bytes bigint, last_modified_at timestamp, visibility text, organization_id uuid, project_id uuid, api_key_id uuid" + times)
+	exec("CREATE TABLE documents" + id + "bucket text, object_key text, file_name text, content_type text, etag text, size_bytes bigint, last_modified_at timestamp, visibility text, organization_id uuid, project_id uuid, api_key_id uuid" + times)
 	exec("CREATE TABLE document_segmentations" + id + "source_document_id uuid, segmented_document_id uuid, model_id uuid, input jsonb, result jsonb" + times)
 	exec("CREATE TABLE document_ocr_results" + id + "document_id uuid, model_id uuid, input jsonb, text text, avg_confidence int, result jsonb" + times)
 	exec("CREATE TABLE document_embeddings" + id + "document_id uuid, model_id uuid, embedding_dim int, embedding text, UNIQUE (document_id, model_id, embedding_dim)" + times)

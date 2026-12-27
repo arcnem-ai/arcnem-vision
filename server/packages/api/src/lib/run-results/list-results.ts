@@ -10,6 +10,7 @@ import {
 	type ResultState,
 	type ResultsCursor,
 	type ResultsResponse,
+	type RunReview,
 } from "@arcnem-vision/shared";
 import type { S3Client } from "bun";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -51,6 +52,9 @@ export type CurrentRun = {
 	cause_key: string | null;
 	cause_question: string | null;
 	state: ResultState;
+	// Set when a person agreed with a run that needs review.
+	reviewed_at: string | null;
+	reviewed_by: string | null;
 };
 
 export const inUTC = (time: SQL) =>
@@ -65,7 +69,8 @@ const fromUTC = (time: string) => sql`${time}::timestamptz AT TIME ZONE 'UTC'`;
 // sort and compare as the times do.
 export const runAsJSON = sql`to_jsonb(run) || jsonb_build_object(
 	'started_at', ${inUTC(sql`run.started_at`)},
-	'finished_at', ${inUTC(sql`run.finished_at`)}
+	'finished_at', ${inUTC(sql`run.finished_at`)},
+	'reviewed_at', ${inUTC(sql`run.reviewed_at`)}
 )`;
 
 // Compiling these queries takes longer than it saves.
@@ -100,6 +105,12 @@ const failureOf = (run: CurrentRun) =>
 		keySetting: run.failure_key_setting,
 	});
 
+/** Who agreed with a run that needs review, and when. */
+export const reviewOf = (run: CurrentRun): RunReview | null =>
+	run.reviewed_at === null
+		? null
+		: { by: run.reviewed_by, at: new Date(run.reviewed_at).toISOString() };
+
 const reasonOf = (run: CurrentRun) => failureOf(run).reason;
 
 // Everything that needs a person, the latest first. Failures of one workflow
@@ -113,7 +124,7 @@ async function findNeedsPerson(db: PGDB, organizationId: string) {
 				(array_agg(${runAsJSON} ORDER BY run.started_at DESC, run.id DESC))[1] AS run,
 				jsonb_agg(run.id) AS run_ids
 			FROM (${currentRuns(organizationId, daysAgo(NEEDS_PERSON_DAYS))}) run
-			WHERE run.state IN ('failed', 'needs_review')
+			WHERE run.state IN ('failed', 'needs_review') AND run.reviewed_at IS NULL
 			GROUP BY run.workflow_id, run.state, run.error, run.stopped_node_key,
 				run.failure_reason, run.failure_provider, run.failure_key_setting,
 				CASE WHEN run.state = 'needs_review' THEN run.id END`,
@@ -152,8 +163,8 @@ export async function findEqualFailureIds(
 	);
 }
 
-// The latest run of each workflow on each picture, when it is done or still
-// works. A run whose picture is gone, or that never had one, has nothing to show.
+// The latest run of each workflow on each picture, when it is done, still works,
+// or needed a review that a person finished. A run whose picture is gone, or that never had one, has nothing to show.
 async function findReadPage(
 	db: PGDB,
 	{
@@ -179,7 +190,7 @@ async function findReadPage(
 					AND document.id = CASE
 						WHEN pg_input_is_valid(${documentId}, 'uuid') THEN (${documentId})::uuid
 					END
-				WHERE run.state IN ('running', 'done')
+				WHERE run.state IN ('running', 'done') OR run.reviewed_at IS NOT NULL
 			),
 			page AS (
 				SELECT run.* FROM read run
@@ -267,6 +278,7 @@ function findDocuments(db: PGDB, organizationId: string, ids: string[]) {
 		.select({
 			id: documents.id,
 			objectKey: documents.objectKey,
+			fileName: documents.fileName,
 			description: latestDescription.text,
 		})
 		.from(documents)
@@ -394,7 +406,12 @@ export async function withLatestResults<Item extends { id: string }>(
 		return {
 			...item,
 			latestResult: line
-				? { state: line.state, answer: line.answer, question: line.question }
+				? {
+						state: line.state,
+						review: line.review,
+						answer: line.answer,
+						question: line.question,
+					}
 				: null,
 		};
 	});
@@ -435,6 +452,7 @@ async function describeLines(
 			workflowId: run.workflow_id,
 			workflowName: run.workflow_name,
 			state: run.state,
+			review: reviewOf(run),
 			answer: found?.answer ?? null,
 			question: found?.question ?? null,
 			confidence: found?.confidence ?? null,

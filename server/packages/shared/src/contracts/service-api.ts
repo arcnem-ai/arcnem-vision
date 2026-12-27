@@ -56,6 +56,12 @@ export type ServiceDocumentListQuery = z.infer<
 export const serviceUploadPresignRequestSchema = z.object({
 	contentType: z.string().min(1),
 	size: z.number().int().positive(),
+	fileName: z
+		.string()
+		.nullish()
+		.describe(
+			"The name of the file, for people to read. Path parts and control characters are removed, and at most 200 characters are kept.",
+		),
 	visibility: z.enum(["private", "org", "public"]).optional(),
 });
 
@@ -180,6 +186,7 @@ export type ServiceDocumentSearchResponse = z.infer<
 export const serviceDocumentItemSchema = z.object({
 	id: z.string().min(1),
 	objectKey: z.string().min(1),
+	fileName: z.string().nullable(),
 	contentType: z.string().min(1),
 	sizeBytes: z.number().int().nonnegative(),
 	createdAt: z.string().min(1),

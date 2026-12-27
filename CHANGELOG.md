@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0026` before you start the new API and agents.
+- Apply the migrations `0017` to `0027` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -33,6 +33,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Uploads need the declared size and type (breaking for some clients).** The `PUT` to an upload link must send the `Content-Type` and the number of bytes that were declared at presign. An upload that is in progress while the API deploys must start again.
 - **Old unconfirmed uploads are deleted.** After the agents deploy, an hourly job deletes uploads that were not acknowledged within 24 hours, also those from before. The storage key of the agents must be allowed to list and delete objects. Confirmed pictures stay.
 - **Lower limits.** A picture of more than 50 megapixels is refused, and a stored workflow with `max_iterations` above 25 runs with 25. The editor refuses a higher number on the next save.
+- Migration `0027` adds the nullable column `file_name` to `documents` and `presigned_uploads`, and the table `agent_graph_run_reviews`. It changes no rows. Apply it before the new API and MCP service start: on the old schema the new API cannot list pictures or runs, and the new MCP service cannot search or save masks.
 
 ### Added
 
@@ -64,6 +65,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **The latest run on the canvas.** The editor marks each node of a workflow as running, done or failed, and a line below the canvas says where the run is.
 - **The first picture.** An empty project takes a picture and reads it with a workflow, or with a template when there is no workflow yet.
 - **A dark theme.** The dashboard follows the system until you choose **Light** or **Dark** in the account menu.
+- **Pictures keep their file name.** The dashboard sends the name of each file, and the presign endpoints for workflow keys, service keys and the dashboard take an optional `fileName`. The overview, Pictures, the page of a picture and its runs show it, the search finds it, and the service API and MCP tools return it. A client that sends no name still works, and older pictures keep the name they show now.
+- **"Looks right" ends a review.** One button in the overview, on the page of a picture and in the open run takes a run that needs review out of "Needs you" for the whole organization, also on pages that are already open. The run says who did it and when, and it can be taken back. A newer run of the same workflow on the same picture starts again. `PUT` and `DELETE /api/dashboard/runs/:id/review` do the same.
 
 ### Changed
 

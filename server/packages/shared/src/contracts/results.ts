@@ -27,6 +27,21 @@ const resultDocumentSchema = z.object({
 	thumbnailUrl: z.string().min(1),
 });
 
+// "Looks right": a person agreed with a run that needs review.
+export const runReviewSchema = z.object({
+	// The name of the person, or null when the account is gone.
+	by: z.string().nullable(),
+	at: z.string().min(1),
+});
+
+export type RunReview = z.infer<typeof runReviewSchema>;
+
+export const runReviewResponseSchema = z.object({
+	review: runReviewSchema.nullable(),
+});
+
+export type RunReviewResponse = z.infer<typeof runReviewResponseSchema>;
+
 export const resultLineSchema = z.object({
 	// The latest run of the line.
 	runId: z.string().min(1),
@@ -35,6 +50,8 @@ export const resultLineSchema = z.object({
 	workflowId: z.string().min(1),
 	workflowName: z.string().min(1),
 	state: resultStateSchema,
+	// Set only while the state is needs_review, which it does not change.
+	review: runReviewSchema.nullable(),
 	// Such as "Yes", "Billing" or "3"; null while there is none.
 	answer: z.string().nullable(),
 	// What was asked, such as "Prices readable".
@@ -56,7 +73,10 @@ export const resultLineSchema = z.object({
 export type ResultLine = z.infer<typeof resultLineSchema>;
 
 // What a picture shows of the latest run that read it.
-export type LatestResult = Pick<ResultLine, "state" | "answer" | "question">;
+export type LatestResult = Pick<
+	ResultLine,
+	"state" | "review" | "answer" | "question"
+>;
 
 export const resultsResponseSchema = z.object({
 	results: z.array(resultLineSchema),
@@ -68,7 +88,8 @@ export const resultsResponseSchema = z.object({
 export type ResultsResponse = z.infer<typeof resultsResponseSchema>;
 
 // needs_person: what failed or needs review, with equal failures as one line.
-// read: the pictures that were read or are being read.
+// read: the pictures that were read or are being read, also those whose review
+// a person finished.
 export const resultListSchema = z.enum(["needs_person", "read"], {
 	error: "list must be needs_person or read",
 });

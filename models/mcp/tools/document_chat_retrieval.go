@@ -7,6 +7,7 @@ import (
 type documentSearchRow struct {
 	DocumentID      string    `gorm:"column:document_id"`
 	ObjectKey       string    `gorm:"column:object_key"`
+	FileName        *string   `gorm:"column:file_name"`
 	ContentType     string    `gorm:"column:content_type"`
 	SizeBytes       int64     `gorm:"column:size_bytes"`
 	ProjectID       string    `gorm:"column:project_id"`
@@ -22,6 +23,7 @@ type documentSearchRow struct {
 type documentContextRow struct {
 	DocumentID      string     `gorm:"column:document_id"`
 	ObjectKey       string     `gorm:"column:object_key"`
+	FileName        *string    `gorm:"column:file_name"`
 	ProjectID       string     `gorm:"column:project_id"`
 	ProjectName     string     `gorm:"column:project_name"`
 	APIKeyID        *string    `gorm:"column:api_key_id"`

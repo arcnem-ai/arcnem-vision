@@ -518,6 +518,55 @@ func TestTextSearchFollowsEveryChange(t *testing.T) {
 	expect("opening", testDocumentID(2))
 }
 
+func TestTextSearchFindsAPictureByItsFileName(t *testing.T) {
+	t.Parallel()
+	db := newSearchDatabase(t)
+	addDocuments(t, db, 1, 6, testOrgID, testProjectID)
+	addDocuments(t, db, 7, 7, testOtherOrgID, testOtherProj)
+	for n, name := range map[int]string{
+		1: "IMG_12345.jpg", 2: "shelf-door (2).png", 3: "12月納品書.png", 4: "100%.png", 5: "zebracrossing.png", 7: "IMG_12345.jpg",
+	} {
+		mustExec(t, db, fmt.Sprintf("UPDATE documents SET file_name = '%s' WHERE id = '%s'", name, testDocumentID(n)))
+	}
+	mustExec(t, db, fmt.Sprintf("UPDATE document_descriptions SET text = 'a zebra' WHERE document_id = '%s'", testDocumentID(6)))
+
+	for query, want := range map[string][]string{
+		"IMG_12345.jpg": {testDocumentID(1)},
+		"img_12345":     {testDocumentID(1)},
+		"1234":          {testDocumentID(1)},
+		"door":          {testDocumentID(2)},
+		// One word from the file name, one from the description.
+		"shelf crate": {testDocumentID(2)},
+		"納品書":         {testDocumentID(3)},
+		"0%":          {testDocumentID(4)},
+		// A whole word comes before a part of a file name.
+		"zebra": {testDocumentID(6), testDocumentID(5)},
+	} {
+		for _, useIndex := range []bool{false, true} {
+			rows, err := runLexicalQuery(context.Background(), db, ChatDocumentScope{OrganizationID: testOrgID}, query, 50, useIndex)
+			if err != nil {
+				t.Fatalf("%q: %v", query, err)
+			}
+			got := make([]string, len(rows))
+			for i, row := range rows {
+				got[i] = row.DocumentID
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("%q with index %t: expected %v, got %v", query, useIndex, want, got)
+			}
+		}
+	}
+
+	rows, err := runLexicalQuery(context.Background(), db, ChatDocumentScope{OrganizationID: testOrgID}, "door", 50, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := buildDocumentSearchMatches(rows, "door", "")[0]
+	if match.Label != "shelf-door (2).png" || match.FileName == nil || *match.FileName != match.Label {
+		t.Errorf("expected the file name as label, got %q", match.Label)
+	}
+}
+
 func testDescriptionInput(text string) CreateDocumentDescriptionInput {
 	return CreateDocumentDescriptionInput{
 		DocumentID: testDocumentID(1), ModelProvider: "OPENAI", ModelName: "test-chat", Text: text,

@@ -301,6 +301,7 @@ export function registerDashboardDocumentDetailRoutes(
 					COALESCE(ds.input ->> 'text_prompt', ds.input ->> 'prompt') AS prompt,
 					d.id,
 					d.object_key AS "objectKey",
+					d.file_name AS "fileName",
 					d.content_type AS "contentType",
 					d.size_bytes AS "sizeBytes",
 					d.created_at AS "createdAt",

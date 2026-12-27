@@ -18,6 +18,8 @@ export const DASHBOARD_REALTIME_REASON = {
 	runCreated: "run-created",
 	runStepChanged: "run-step-changed",
 	runFinished: "run-finished",
+	runReviewed: "run-reviewed",
+	runReviewUndone: "run-review-undone",
 } as const;
 
 export type DashboardRealtimeReason =
@@ -38,6 +40,8 @@ const DASHBOARD_REALTIME_REASON_SCOPE: Record<
 	[DASHBOARD_REALTIME_REASON.runCreated]: DASHBOARD_REALTIME_SCOPE.runs,
 	[DASHBOARD_REALTIME_REASON.runStepChanged]: DASHBOARD_REALTIME_SCOPE.runs,
 	[DASHBOARD_REALTIME_REASON.runFinished]: DASHBOARD_REALTIME_SCOPE.runs,
+	[DASHBOARD_REALTIME_REASON.runReviewed]: DASHBOARD_REALTIME_SCOPE.runs,
+	[DASHBOARD_REALTIME_REASON.runReviewUndone]: DASHBOARD_REALTIME_SCOPE.runs,
 };
 
 export type DashboardRealtimeEvent = {

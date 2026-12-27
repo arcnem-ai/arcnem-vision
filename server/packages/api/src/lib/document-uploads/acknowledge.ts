@@ -171,6 +171,7 @@ const createDocumentAndVerifyUpload = Effect.fn(
 					.values({
 						bucket: upload.bucket,
 						objectKey: upload.objectKey,
+						fileName: upload.fileName,
 						contentType: verifiedObject.contentType,
 						eTag: verifiedObject.eTag,
 						sizeBytes: verifiedObject.size,
@@ -286,7 +287,7 @@ const enqueueDocumentProcessing = Effect.fn("enqueueDocumentProcessing")(
 
 // The document created by an earlier acknowledgement of this upload.
 export const findAcknowledgedUpload = Effect.fn("findAcknowledgedUpload")(
-	function* (upload: Omit<PendingUpload, "visibility">) {
+	function* (upload: Omit<PendingUpload, "visibility" | "fileName">) {
 		const apiKeyId = upload.apiKeyId;
 		if (!apiKeyId) return undefined;
 

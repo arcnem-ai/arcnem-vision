@@ -70,6 +70,7 @@ export function PictureTile({
 						// At the top of its line, or the line is taller than one with an answer.
 						<RunState
 							state={result.state}
+							review={result.review}
 							className="gap-2 align-top text-base"
 						/>
 					)}

@@ -1,6 +1,7 @@
 export type {
 	LatestResult,
 	RunItem,
+	RunReview,
 	RunStep,
 	RunStepsResponse,
 	RunsResponse,

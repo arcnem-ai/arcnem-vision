@@ -11,6 +11,7 @@ import {
 	findSteps,
 	groupBy,
 	queryRows,
+	reviewOf,
 	runAsJSON,
 } from "./list-results";
 import { documentRuns } from "./review-rule";
@@ -57,6 +58,7 @@ export async function listDocumentResults(
 			workflowId: run.workflow_id,
 			workflowName: run.workflow_name,
 			state: run.state,
+			review: reviewOf(run),
 			answer: found?.answer ?? null,
 			question: found?.question ?? null,
 			confidence: found?.confidence ?? null,

@@ -9,6 +9,7 @@ export const PRESIGN_GET_EXPIRES_IN_SECONDS = 60 * 5;
 export type APIDocumentRow = {
 	id: string;
 	objectKey: string;
+	fileName: string | null;
 	contentType: string;
 	sizeBytes: number | string;
 	createdAt: Date | string;
@@ -37,6 +38,7 @@ export function toAPIDocumentItem(row: APIDocumentRow, s3Client: S3Client) {
 	return {
 		id: row.id,
 		objectKey: row.objectKey,
+		fileName: row.fileName,
 		contentType: row.contentType,
 		sizeBytes: Number(row.sizeBytes),
 		createdAt:
@@ -134,6 +136,7 @@ export async function findSimilarKeyDocuments(
 		SELECT
 			d.id,
 			d.object_key AS "objectKey",
+			d.file_name AS "fileName",
 			d.content_type AS "contentType",
 			d.size_bytes AS "sizeBytes",
 			d.created_at AS "createdAt",

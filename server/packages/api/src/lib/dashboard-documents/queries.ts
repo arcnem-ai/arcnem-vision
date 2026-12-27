@@ -45,6 +45,7 @@ export async function findIssuedDashboardUpload(
 			organizationId: presignedUploads.organizationId,
 			projectId: presignedUploads.projectId,
 			apiKeyId: presignedUploads.apiKeyId,
+			fileName: presignedUploads.fileName,
 			visibility: presignedUploads.visibility,
 		})
 		.from(presignedUploads)
@@ -89,6 +90,7 @@ export async function listDashboardDocumentPage(
 		.select({
 			id: documents.id,
 			objectKey: documents.objectKey,
+			fileName: documents.fileName,
 			contentType: documents.contentType,
 			sizeBytes: documents.sizeBytes,
 			createdAt: documents.createdAt,
