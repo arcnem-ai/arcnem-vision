@@ -1,18 +1,28 @@
+import { TriangleAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Dialog } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { WorkflowCanvasStage } from "@/features/dashboard/components/workflow-canvas/canvas-stage";
-import { WorkflowCanvasInspector } from "@/features/dashboard/components/workflow-canvas/inspector";
-import { WorkflowCanvasSidebar } from "@/features/dashboard/components/workflow-canvas/sidebar";
+import { CanvasToolbar } from "@/features/dashboard/components/workflow-canvas/canvas-toolbar";
+import { RunLine } from "@/features/dashboard/components/workflow-canvas/run-line";
+import type { NodeRunState } from "@/features/dashboard/components/workflow-canvas/run-on-canvas";
+import { SelectedNodePanel } from "@/features/dashboard/components/workflow-canvas/selected-node-panel";
 import { useWorkflowCanvasEditorState } from "@/features/dashboard/components/workflow-canvas/use-editor-state";
+import { useLatestRun } from "@/features/dashboard/components/workflow-canvas/use-latest-run";
+import { WorkflowSettings } from "@/features/dashboard/components/workflow-canvas/workflow-settings";
 import type {
 	DashboardData,
 	StatusMessage,
 	WorkflowDraft,
 	WorkflowTemplateDraft,
 } from "@/features/dashboard/types";
+import { cn } from "@/lib/utils";
+
+const NO_RUN: ReadonlyMap<string, NodeRunState> = new Map();
 
 export function WorkflowCanvasEditor({
+	organizationId,
 	isOpen,
 	mode,
 	draftSeed,
@@ -30,6 +40,7 @@ export function WorkflowCanvasEditor({
 	onUpdateWorkflow,
 	onUpdateTemplate,
 }: {
+	organizationId: string | null;
 	isOpen: boolean;
 	mode: "workflow-create" | "workflow-edit" | "template-edit";
 	draftSeed: WorkflowDraft | null;
@@ -79,8 +90,8 @@ export function WorkflowCanvasEditor({
 		edgeHoverNodeKey,
 		selectedNodeId,
 		selectedNode,
-		localError,
-		nodeValidationMessage,
+		problem: draftProblem,
+		isSaveRefused,
 		templateVisibility,
 		setName,
 		setDescription,
@@ -90,7 +101,10 @@ export function WorkflowCanvasEditor({
 		removeNode,
 		updateSelectedNode,
 		removeEdge,
-		addEdgeToEnd,
+		addEdge,
+		selectNode,
+		revealNode,
+		moveNode,
 		startNodeDrag,
 		startPan,
 		startEdgeDrag,
@@ -98,7 +112,8 @@ export function WorkflowCanvasEditor({
 		onCanvasWheel,
 		zoomIn,
 		zoomOut,
-		resetView,
+		fitView,
+		handleResize,
 		saveGraph,
 	} = useWorkflowCanvasEditorState({
 		isOpen,
@@ -112,6 +127,12 @@ export function WorkflowCanvasEditor({
 		onUpdateTemplate,
 		onClose,
 	});
+
+	const latestRun = useLatestRun(
+		organizationId,
+		isOpen ? (workflow?.id ?? null) : null,
+	);
+	const [isRunShown, setIsRunShown] = useState(true);
 
 	if (!isOpen) return null;
 
@@ -131,6 +152,11 @@ export function WorkflowCanvasEditor({
 			? `Current version is v${template.version}. Saving publishes v${template.version + 1} as the new current version and keeps older versions intact.`
 			: null;
 
+	// Only a failed save stays open to show its message.
+	const saveProblem = saveMessage?.tone === "error" ? saveMessage.text : null;
+	const problem = draftProblem ?? saveProblem;
+	const isRefused = isSaveRefused || (!draftProblem && saveProblem !== null);
+
 	return (
 		<Dialog
 			open
@@ -147,66 +173,106 @@ export function WorkflowCanvasEditor({
 			closeLabel="Close editor"
 			className="h-[calc(100dvh-24px)] max-w-none"
 		>
-			<div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto rounded-b-lg lg:overflow-hidden lg:grid-cols-[220px_1fr_320px]">
-				<WorkflowCanvasSidebar
-					nodesCount={nodes.length}
-					edgesCount={edges.length}
-					entryNode={entryNode}
-					onAddNode={addNode}
-				/>
+			<div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
+				<div className="flex min-w-0 flex-col">
+					<CanvasToolbar
+						scale={viewport.scale}
+						onAddNode={addNode}
+						onZoomIn={zoomIn}
+						onZoomOut={zoomOut}
+						onFit={fitView}
+					/>
+					<WorkflowCanvasStage
+						canvasRef={canvasRef}
+						nodes={nodes}
+						edges={edges}
+						edgeDraft={edgeDraft}
+						edgeHoverNodeKey={edgeHoverNodeKey}
+						viewport={viewport}
+						selectedNodeId={selectedNodeId}
+						runStateByNode={
+							latestRun && isRunShown ? latestRun.nodeStates : NO_RUN
+						}
+						onResize={handleResize}
+						onSelectNode={selectNode}
+						onRevealNode={revealNode}
+						onMoveNode={moveNode}
+						onStartNodeDrag={startNodeDrag}
+						onStartEdgeDrag={startEdgeDrag}
+						onSetEdgeHoverTarget={setEdgeHoverTarget}
+						onStartPan={startPan}
+						onCanvasWheel={onCanvasWheel}
+						onRemoveNode={removeNode}
+					/>
+					{latestRun ? (
+						<RunLine
+							latest={latestRun}
+							isShown={isRunShown}
+							onShownChange={setIsRunShown}
+						/>
+					) : null}
+				</div>
 
-				<WorkflowCanvasStage
-					canvasRef={canvasRef}
-					nodes={nodes}
-					edges={edges}
-					edgeDraft={edgeDraft}
-					edgeHoverNodeKey={edgeHoverNodeKey}
-					viewport={viewport}
-					selectedNodeId={selectedNodeId}
-					onStartNodeDrag={startNodeDrag}
-					onStartEdgeDrag={startEdgeDrag}
-					onSetEdgeHoverTarget={setEdgeHoverTarget}
-					onStartPan={startPan}
-					onCanvasWheel={onCanvasWheel}
-					onZoomIn={zoomIn}
-					onZoomOut={zoomOut}
-					onResetView={resetView}
-					onRemoveNode={removeNode}
-				/>
-
-				<WorkflowCanvasInspector
-					name={name}
-					description={description}
-					entryNode={entryNode}
-					nodes={nodes}
-					edges={edges}
-					templateVisibility={templateVisibility}
-					showTemplateVisibility={mode === "template-edit"}
-					versioningHint={versioningHint}
-					saveMessage={saveMessage}
-					localError={localError}
-					isSaving={isSaving}
-					nodeValidationMessage={nodeValidationMessage}
-					selectedNode={selectedNode}
-					modelCatalog={modelCatalog}
-					toolCatalog={toolCatalog}
-					onAddModel={
-						canAddModels
-							? (model) => setAddedModels((previous) => [...previous, model])
-							: null
-					}
-					onChangeName={setName}
-					onChangeDescription={setDescription}
-					onChangeEntryNode={setEntryNode}
-					onChangeTemplateVisibility={setTemplateVisibility}
-					onChangeSelectedNode={updateSelectedNode}
-					onRemoveEdge={removeEdge}
-					onAddEdgeToEnd={addEdgeToEnd}
-					onSave={saveGraph}
-					onCancel={onClose}
-					saveLabel={saveLabel}
-				/>
+				<div className="border-t p-4 sm:px-6 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+					{selectedNode ? (
+						<SelectedNodePanel
+							selectedNode={selectedNode}
+							nodes={nodes}
+							edges={edges}
+							modelCatalog={modelCatalog}
+							toolCatalog={toolCatalog}
+							onAddModel={
+								canAddModels
+									? (model) =>
+											setAddedModels((previous) => [...previous, model])
+									: null
+							}
+							onChangeSelectedNode={updateSelectedNode}
+							onAddEdge={addEdge}
+							onRemoveEdge={removeEdge}
+							onRemoveNode={removeNode}
+							onClose={() => selectNode(null)}
+						/>
+					) : (
+						<WorkflowSettings
+							name={name}
+							description={description}
+							entryNode={entryNode}
+							nodes={nodes}
+							templateVisibility={templateVisibility}
+							isTemplate={mode === "template-edit"}
+							versioningHint={versioningHint}
+							onChangeName={setName}
+							onChangeDescription={setDescription}
+							onChangeEntryNode={setEntryNode}
+							onChangeTemplateVisibility={setTemplateVisibility}
+						/>
+					)}
+				</div>
 			</div>
+			<DialogFooter>
+				{problem ? (
+					<p
+						role={isRefused ? "alert" : "status"}
+						className={cn(
+							"flex w-full items-start gap-2 text-sm wrap-anywhere sm:w-auto sm:flex-1",
+							!isRefused && "text-muted-foreground",
+						)}
+					>
+						{/* What is still missing is a warning only once a save needs it. */}
+						{isRefused ? (
+							<TriangleAlert aria-hidden="true" className="mt-0.5" />
+						) : null}
+						{problem}
+					</p>
+				) : null}
+				<Button variant="outline" onClick={onClose} disabled={isSaving}>
+					Cancel
+				</Button>
+				<Button onClick={() => void saveGraph()} disabled={isSaving}>
+					{isSaving ? "Saving..." : saveLabel}
+				</Button>
+			</DialogFooter>
 		</Dialog>
 	);
 }

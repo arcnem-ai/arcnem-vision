@@ -3,14 +3,13 @@
 import {
 	createRootRoute,
 	HeadContent,
-	Link,
 	Outlet,
 	Scripts,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
-import { TopBar } from "@/features/dashboard/components/top-bar";
+import { PageNotFound } from "@/features/dashboard/components/route-states";
 import appCss from "../../styles.css?url";
 
 export const Route = createRootRoute({
@@ -33,28 +32,8 @@ export const Route = createRootRoute({
 		],
 	}),
 	component: RootComponent,
-	notFoundComponent: NotFoundComponent,
+	notFoundComponent: PageNotFound,
 });
-
-function NotFoundComponent() {
-	return (
-		<>
-			<TopBar />
-			<main className="mx-auto max-w-sm px-4 pt-12">
-				<h1 className="text-xl font-semibold">Page not found</h1>
-				<p className="mt-2 text-secondary-foreground">
-					The page does not exist or has moved.
-				</p>
-				<Link
-					to="/"
-					className="mt-6 inline-block font-medium underline underline-offset-4"
-				>
-					Go to the overview
-				</Link>
-			</main>
-		</>
-	);
-}
 
 function RootComponent() {
 	return (

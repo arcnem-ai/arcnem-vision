@@ -378,6 +378,7 @@ const wrongIds: WrongId[] = [
 		body: { projectId: BAD, contentType: "image/png", size: 1 },
 	},
 	{ path: `/dashboard/runs?cursor=${BAD}`, name: "cursor" },
+	{ path: `/dashboard/runs?workflowId=${BAD}`, name: "workflowId" },
 	{ path: `/dashboard/runs/${BAD}`, name: "runId" },
 	{ path: `/dashboard/runs/${BAD}/steps`, name: "runId" },
 	{

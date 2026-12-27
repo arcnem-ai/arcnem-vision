@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TopBar } from "@/features/dashboard/components/top-bar";
 import { authClient } from "@/lib/auth-client";
 import { continueOAuthRedirect } from "@/lib/oauth-flow";
@@ -123,7 +124,14 @@ function OAuthConsent() {
 						</div>
 					</>
 				) : !error ? (
-					<p>Loading application…</p>
+					<div aria-busy="true" className="space-y-3">
+						<span className="sr-only" role="status">
+							Loading
+						</span>
+						<Skeleton className="h-5 w-3/4" />
+						<Skeleton className="h-4 w-1/2" />
+						<Skeleton className="h-28 w-full" />
+					</div>
 				) : null}
 				{error ? <Notice tone="error">{error}</Notice> : null}
 			</main>

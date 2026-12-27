@@ -58,6 +58,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **One Sentry message a day.** With `SENTRY_DSN` set, the agents send one message per workflow and reason per UTC day while a workflow fails. It holds IDs, the reason, the provider, the name of the setting and a count, and never a key, a name or the text of an error.
 - **A workflow can choose the embedding model.** The tools that create embeddings and find similar documents or descriptions take an optional `model_provider`, `model_name` and `model_version`. Without them they use CLIP as before. The catalog gains `GOOGLE` / `gemini-embedding-2`, which reads descriptions of up to 8,192 tokens. A document can have an embedding of each model, and a search compares those of one model only. See [Embedding models](server/packages/site/src/content/docs/guides/model-providers.md#embedding-models).
 - **Several prices per image model.** `config.price` can be a list, for a host that bills images and text differently.
+- **The latest run on the canvas.** The editor marks each node of a workflow as running, done or failed, and a line below the canvas says where the run is.
+- **The first picture.** An empty project takes a picture and reads it with a workflow, or with a template when there is no workflow yet.
 
 ### Changed
 
@@ -86,6 +88,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - `GET /api/dashboard/documents` gives each document a `name` and its `latestResult`, and no longer has `distance`, which was always `null`. `GET /api/dashboard/runs` gives each run its `state`, `answer`, `question`, `reason`, `document` and `documentCount`.
 - **A smaller API image.** It has no development dependencies and no seed. To seed a database, run `bun run db:seed` from the source.
 - In Tilt, `db_generate` runs only when you start it. `db_migrate` still runs at startup.
+- **The editor, sign-in and setup have the new look.** The buttons for new nodes are above the canvas, and one panel shows the selected node or the workflow. Pages that do not exist, fail or load say so in one sentence.
+- `GET /api/dashboard/runs?workflowId=<workflowId>` lists every run of the workflow when `reason` is left out.
 
 ### Removed
 
@@ -109,6 +113,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A workflow that cannot be built shows a failed run.** When a provider key is not set on the agents, an upload now appears in the Runs tab as failed, with an error that names the missing setting. Before, only the log of the agents had it.
 - **A panic fails only its own run.** The agents process and its other runs go on. The log has the stack, and the run stores a short error.
 - **A worker with tools can be saved.** The editor offered tools for a worker, but every save refused them. Workflows, templates and drafts now accept them. A worker calls its tools only for the documents of the run, and `max_iterations` (10 when it is not set) now also limits how many calls it makes.
+- **Renaming a node keeps its edges.** Clearing a name, or typing through the name of another node, left edges that nobody could remove.
 
 ## 0.3.0 (2026-12-19)
 

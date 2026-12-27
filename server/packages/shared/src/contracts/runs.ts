@@ -56,6 +56,7 @@ export const getRunsQuerySchema = z.object({
 	organizationId: z.string().optional(),
 	cursor: idInput("cursor").optional(),
 	limit: z.number().int().min(1).max(100).optional(),
+	workflowId: idInput("workflowId").optional(),
 	failures: equalFailuresSchema.optional(),
 	// Only the runs that a failing workflow's notice counts.
 	failingWorkflowId: idInput("failingWorkflow").optional(),

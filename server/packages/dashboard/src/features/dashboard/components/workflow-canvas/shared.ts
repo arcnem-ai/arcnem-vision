@@ -17,7 +17,27 @@ export type EditorNode = WorkflowDraft["nodes"][number] & {
 };
 
 export const CANVAS_NODE_WIDTH = 210;
-export const CANVAS_NODE_HEIGHT = 100;
+export const CANVAS_NODE_HEIGHT = 64;
+
+export const nodeTypes = [
+	{ type: "worker", label: "Worker" },
+	{ type: "supervisor", label: "Supervisor" },
+	{ type: "tool", label: "Tool" },
+	{ type: "condition", label: "Condition" },
+	{ type: "decision", label: "Decision" },
+] as const;
+
+export function nodeTypeLabel(nodeType: string) {
+	return nodeTypes.find(({ type }) => type === nodeType)?.label ?? nodeType;
+}
+
+export function asStringArray(value: unknown) {
+	if (!Array.isArray(value)) return [];
+	return value
+		.filter((item): item is string => typeof item === "string")
+		.map((item) => item.trim())
+		.filter((item) => item.length > 0);
+}
 
 type EditableCanvasGraph =
 	| DashboardData["workflows"][number]

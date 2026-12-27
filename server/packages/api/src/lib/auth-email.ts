@@ -32,25 +32,17 @@ export function requireAuthEmailDelivery(): AuthEmailDelivery {
 	return delivery;
 }
 
+// The colors and sizes of the dashboard (docs/dashboard-look.md). Mail programs
+// read only styles that are on the elements.
 function buildOTPEmailHTML(otp: string) {
 	return `
-		<div style="background:#fff9ef;padding:32px 16px;font-family:Manrope,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#172033;">
-			<div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid rgba(15,23,42,0.08);border-radius:24px;overflow:hidden;box-shadow:0 20px 45px rgba(14,165,233,0.12);">
-				<div style="padding:28px 28px 20px;background:linear-gradient(135deg,rgba(249,168,37,0.18),rgba(14,165,233,0.14));">
-					<p style="margin:0 0 10px;font-size:12px;letter-spacing:0.16em;text-transform:uppercase;color:#475569;">Arcnem Vision</p>
-					<h1 style="margin:0;font-size:28px;line-height:1.15;font-family:'Bricolage Grotesque',Manrope,sans-serif;">Your sign-in code</h1>
-				</div>
-				<div style="padding:28px;">
-					<p style="margin:0 0 16px;font-size:16px;line-height:1.6;color:#334155;">
-						Use this one-time code to finish signing in to the dashboard.
-					</p>
-					<div style="margin:0 0 18px;padding:18px 20px;border-radius:18px;background:#f8fafc;border:1px solid rgba(15,23,42,0.08);text-align:center;">
-						<span style="display:block;font-size:34px;letter-spacing:0.28em;font-weight:700;color:#0f172a;">${otp}</span>
-					</div>
-					<p style="margin:0;font-size:14px;line-height:1.6;color:#64748b;">
-						This code expires in 5 minutes. If you did not request it, you can ignore this email.
-					</p>
-				</div>
+		<div style="background:#ffffff;padding:40px 16px;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#15171a;">
+			<div style="max-width:420px;margin:0 auto;">
+				<p style="margin:0 0 32px;font-size:14px;line-height:20px;font-weight:600;">Arcnem Vision</p>
+				<h1 style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-0.01em;">Your code</h1>
+				<p style="margin:0 0 24px;font-size:14px;line-height:20px;color:#4a505a;">Enter it on the page where you asked for it.</p>
+				<p style="margin:0 0 24px;padding:16px;border:1px solid #e7e9ec;border-radius:8px;text-align:center;font-size:28px;line-height:36px;font-weight:600;letter-spacing:0.2em;">${otp}</p>
+				<p style="margin:0;font-size:13px;line-height:20px;color:#666c78;">It works for 5 minutes. If you did not ask for it, ignore this email.</p>
 			</div>
 		</div>
 	`;

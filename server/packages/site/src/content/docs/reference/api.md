@@ -213,7 +213,7 @@ The two lists of the overview, for the session's organization, the latest first:
 ```
 
 - `state` is `running` (also while queued), `failed`, `needs_review` or `done`. See [When a run needs review](/guides/decision-nodes/#when-a-run-needs-review).
-- `runCount` is more than 1 only for equal failures. The line then shows the latest of them. `GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` lists them all. Each run there has the `state`, `answer`, `question`, `reason`, `document` and `documentCount` of its line.
+- `runCount` is more than 1 only for equal failures. The line then shows the latest of them. `GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` lists them all; without `reason` it lists every run of the workflow. Each run there has the `state`, `answer`, `question`, `reason`, `document` and `documentCount` of its line.
 - `count` is the number of lines in the whole list, not only on the page.
 - `document.name` is the file name. Uploads through a presigned link keep none, so it is then the start of the description, or null.
 - `answer` and `question` come from the first of these that the run has: a decision, a worker's structured output, a condition's output, the member that a supervisor chose, or the text.

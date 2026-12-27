@@ -283,7 +283,7 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 ```
 
 - `state` は `running`(待機中を含む)、`failed`、`needs_review`、`done` のいずれかです。[実行に確認が必要になる条件](/ja/guides/decision-nodes/#実行に確認が必要になる条件) を参照してください。
-- `runCount` が 1 より大きいのは同じ失敗をまとめた行だけで、行の内容は最新の実行です。`GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` で全件を取得できます。各実行には、その行の `state`、`answer`、`question`、`reason`、`document`、`documentCount` が含まれます。
+- `runCount` が 1 より大きいのは同じ失敗をまとめた行だけで、行の内容は最新の実行です。`GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` で全件を取得できます。`reason` を省くと、そのワークフローのすべての実行を返します。各実行には、その行の `state`、`answer`、`question`、`reason`、`document`、`documentCount` が含まれます。
 - `count` はページ内だけでなく一覧全体の行数です。
 - `document.name` はファイル名です。署名付きリンクでのアップロードにはファイル名が残らないため、その場合は説明の先頭、説明もなければ null です。
 - `answer` と `question` には、次のうち実行に最初に見つかったものが入ります: decision の回答、worker の構造化出力、condition の出力、supervisor が選んだメンバー、テキスト。

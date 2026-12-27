@@ -6,10 +6,12 @@ const icons = { success: CircleCheck, error: TriangleAlert, info: Info };
 
 /** What an action did, next to where it was done. */
 export function Notice({
+	id,
 	tone,
 	children,
 	className,
 }: {
+	id?: string;
 	tone: keyof typeof icons;
 	children: ReactNode;
 	className?: string;
@@ -17,6 +19,7 @@ export function Notice({
 	const Icon = icons[tone];
 	return (
 		<div
+			id={id}
 			role={tone === "error" ? "alert" : "status"}
 			className={cn(
 				"flex items-start gap-2 rounded-md border bg-background px-3 py-1.5 text-sm",

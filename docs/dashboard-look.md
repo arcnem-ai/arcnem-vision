@@ -34,6 +34,22 @@ Red never means "wrong". **Failed** and **Needs review** have an icon and a word
 - At rest, only what the answer was decided from has an outline. The chosen finding is alone, and the rest of the picture is dim.
 - A label never covers an outlined area and never leaves the picture. At rest, plain text has no label, because the picture already says it. Without room for all labels, none is shown at rest.
 
+## The workflow editor
+
+- Nodes are white with a thin line, all of one size, and their icon tells the type. Only the selected one has the red bar at its left, because red is "you are here".
+- The canvas opens with the whole workflow, or with its start when the names would be too small to read. It stays as the person left it after that.
+- The panel at the right shows the selected node, or the name and the start of the workflow when none is selected.
+- The latest run is on the nodes: **Running**, **Done** or **Failed**, each with an icon and a word. The line below the canvas says where it is, and hides it.
+- Arrow keys move a node, Delete removes it, and **Goes to** in the panel connects it without a pointer.
+- What is missing is quiet text at the bottom. It gets the warning icon only when somebody tries to save.
+
+## First steps, empty, loading, failed
+
+- Sign-in and setup share one page: the form, and a picture with what was read on it.
+- An empty list says what is missing and has the one button that fills it. Before the first picture, its outline stands where it will be, next to what can read it. A template becomes a workflow the first time it reads.
+- Loading shows the shape of what comes. Failed says what did not load and has **Try again**.
+- A page that does not exist, or broke, says so in one sentence and has one way on.
+
 ## Rules for a screen
 
 1. One dark button. All others have an outline, or nothing until the pointer is on them.
