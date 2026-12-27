@@ -20,6 +20,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - Migration `0021` adds generated text search columns with an index to `document_descriptions` and `document_ocr_results`. Reads and writes of these two tables wait while it runs, so expect a pause on a large database.
 - With `DOCUMENT_SEARCH_MODE=hybrid`, saving a description now makes one OpenAI embedding request. Set `lexical` to make none.
 - To use Gemini models, set `GEMINI_API_KEY` on the agents, and on the API if chat or drafting uses them. The catalog gains four `GOOGLE` chat models and the `GOOGLE` / `gemini-decision-2` decision model.
+- **The dashboard no longer forwards `/api/dashboard/*` (breaking).** Nothing in the dashboard used it. A script that called the dashboard's address for these requests must call the API. Sign-in, chat and live updates work as before.
 
 ### Added
 
@@ -49,6 +50,11 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **One contract per image job.** The MCP tools call segmentation, OCR and embedding models through one interface each, and the model record names the adapter. An unknown adapter or the wrong provider fails before an image is sent. An embedding whose length is not the model's `embedding_dim` is refused. Stored results do not change.
 - **Fast document search.** Semantic search and similar documents use the vector indexes, and text search no longer parses every text for each question. A description is embedded when it is saved; a search catches up on at most 64 and still answers when the embedding fails.
 - **Signed links.** Logs, stored runs and error messages hold storage links without their signature. A run that continues signs the links to its own documents again.
+
+### Removed
+
+- The `/api/dashboard/*` proxy on the dashboard's address.
+- The generated Go query layer in `models/db/gen/queries`. `go run ./cmd/introspect` writes only the models that the Go services use.
 
 ### Fixed
 

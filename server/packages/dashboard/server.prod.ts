@@ -1,12 +1,12 @@
 /**
  * Production server for the dashboard.
  *
- * Serves the built client assets, proxies auth and dashboard API requests to
- * the API, and hands every other route to the TanStack Start handler.
+ * Serves the built client assets, proxies auth requests to the API, and hands
+ * every other route to the TanStack Start handler.
  *
  * Environment:
  *   PORT     Port to listen on (default 3001)
- *   API_URL  API base URL for the auth and dashboard API proxies
+ *   API_URL  API base URL for the auth proxy
  */
 
 import "zod/compile";
@@ -20,7 +20,6 @@ const SERVER_PORT = Number(process.env.PORT ?? 3001);
 const CLIENT_DIRECTORY = path.join(import.meta.dir, "dist", "client");
 const SERVER_ENTRY_POINT = "./dist/server/server.js";
 const AUTH_PROXY_BASE_PATH = "/api/auth";
-const DASHBOARD_API_PROXY_BASE_PATH = "/api/dashboard";
 const API_BASE_URL = process.env.API_URL?.trim();
 
 // Files up to this size are kept in memory with a precomputed ETag and gzip.
@@ -128,10 +127,7 @@ export async function loadStaticRoutes(clientDirectory: string) {
 	return routes;
 }
 
-async function proxyAPIRequest(
-	req: Request,
-	options?: { stripOrigin?: boolean },
-): Promise<Response> {
+async function proxyAPIRequest(req: Request): Promise<Response> {
 	if (!API_BASE_URL) {
 		return new Response("API_URL is not configured on the dashboard.", {
 			status: 500,
@@ -145,9 +141,6 @@ async function proxyAPIRequest(
 	);
 	const headers = new Headers(req.headers);
 	headers.delete("host");
-	if (options?.stripOrigin) {
-		headers.delete("origin");
-	}
 
 	const body =
 		req.method === "GET" || req.method === "HEAD"
@@ -183,8 +176,6 @@ async function initializeServer() {
 		routes: {
 			...staticRoutes,
 			[`${AUTH_PROXY_BASE_PATH}/*`]: (req: Request) => proxyAPIRequest(req),
-			[`${DASHBOARD_API_PROXY_BASE_PATH}/*`]: (req: Request) =>
-				proxyAPIRequest(req, { stripOrigin: true }),
 			"/*": (req: Request) => handler.fetch(req),
 		},
 		error(error) {

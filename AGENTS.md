@@ -12,7 +12,7 @@ The API, configurable agent graphs, and operator dashboard are the core service.
 - `server/packages/shared/src/`: shared contracts, authorization helpers, workflow normalization, and environment access through `createEnvVarGetter`.
 - `models/agents/`: Gin/Inngest handlers, graph loading, LangGraph execution, and run tracking.
 - `models/mcp/`: internal Go MCP tools for OCR, descriptions, embeddings, segmentation, scoped search/browse, and grounded document reads. Image models run behind the contracts in `inference/`, and the model row's config names the adapter.
-- `models/db/`: GORM introspection in `cmd/introspect/`; generated models and queries in `gen/`.
+- `models/db/`: GORM introspection in `cmd/introspect/`; generated models in `gen/models/`, only for the tables in its `tables` list. CI fails when they do not match the migrations.
 - `models/shared/`: shared Go environment, storage, and realtime helpers. `models/go.work` lists the Go modules.
 - `server/packages/site/`: documentation site. `docker-compose.yaml`, `Tiltfile`, and `Makefile` define local orchestration.
 

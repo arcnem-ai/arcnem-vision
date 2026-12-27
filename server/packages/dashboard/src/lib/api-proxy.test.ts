@@ -257,19 +257,19 @@ test("production proxy preserves compressed auth responses, cookies, and redirec
 			reader.releaseLock();
 			clearTimeout(startupTimeout);
 		}
-		for (const prefix of ["/api/auth", "/api/dashboard"]) {
-			const response = await fetch(`${proxyURL}${prefix}/compressed`, {
-				headers: { origin: "https://app.example.com" },
-			});
-			expect(response.status).toBe(200);
-			expect(response.headers.get("content-encoding")).toBe("gzip");
-			expect(response.headers.getSetCookie()).toEqual([
-				"session=synthetic; HttpOnly; Path=/",
-				"flow=synthetic; HttpOnly; Path=/",
-			]);
-			expect(await response.json()).toEqual(payload);
-		}
-		expect(receivedOrigins).toEqual(["https://app.example.com", null]);
+		const response = await fetch(`${proxyURL}/api/auth/compressed`, {
+			headers: { origin: "https://app.example.com" },
+		});
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-encoding")).toBe("gzip");
+		expect(response.headers.getSetCookie()).toEqual([
+			"session=synthetic; HttpOnly; Path=/",
+			"flow=synthetic; HttpOnly; Path=/",
+		]);
+		expect(await response.json()).toEqual(payload);
+		const dashboardAPI = await fetch(`${proxyURL}/api/dashboard/state`);
+		expect(dashboardAPI.status).toBe(404);
+		expect(receivedOrigins).toEqual(["https://app.example.com"]);
 		const redirect = await fetch(`${proxyURL}/api/auth/redirect`, {
 			redirect: "manual",
 		});
