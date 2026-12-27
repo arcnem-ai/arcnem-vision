@@ -73,9 +73,9 @@ Because `server/packages/api/.env.example` enables `API_DEBUG=true`, the dashboa
 ## 4. Walk the core product
 
 1. Open the dashboard at `http://localhost:3001`.
-2. In **Projects & API Keys**, inspect seeded workflow keys, service keys, and their attached workflows.
-3. In **Workflow Library**, browse templates, click **Generate With AI**, or open a graph in the canvas.
-4. In **Docs**, inspect seeded documents or upload a new one from the dashboard.
+2. In **Keys**, inspect seeded workflow keys, service keys, and their attached workflows.
+3. In **Workflows**, browse templates, click **Generate with AI**, or open a graph in the canvas.
+4. In **Pictures**, inspect seeded documents or upload a new one from the dashboard.
 5. In **Runs**, open a run and inspect its initial state, per-step deltas, final state, timing, and errors.
 
 ## 5. Exercise the two ingestion paths
@@ -95,7 +95,7 @@ Then upload to the returned S3 URL and call `/api/uploads/ack`. That acknowledge
 
 ### Dashboard path
 
-In the **Docs** tab:
+In **Pictures**:
 
 1. Click **Add From Dashboard**.
 2. Upload an image into a project.

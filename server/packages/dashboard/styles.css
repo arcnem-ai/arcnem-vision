@@ -1,96 +1,124 @@
-@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
 
-@custom-variant dark (&:is(.dark *));
-
+/* The one source of the look. docs/dashboard-look.md says what each value is
+   for. Dark is complete, but nothing sets data-theme yet: the switch comes with
+   the dark theme check. */
 :root {
-	--background: oklch(0.99 0.01 92);
-	--foreground: oklch(0.2 0.02 256);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.2 0.02 256);
-	--muted: oklch(0.96 0.01 92);
-	--muted-foreground: oklch(0.45 0.02 256);
-	--border: oklch(0.9 0.01 256);
-	--ring: oklch(0.62 0.17 225);
-	--radius: 0.95rem;
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.2 0.02 256);
-	--primary: oklch(0.28 0.07 252);
-	--primary-foreground: oklch(0.99 0 0);
-	--secondary: oklch(0.95 0.02 85);
-	--secondary-foreground: oklch(0.2 0.02 256);
-	--accent: oklch(0.95 0.02 85);
-	--accent-foreground: oklch(0.2 0.02 256);
-	--destructive: oklch(0.62 0.22 25);
-	--input: oklch(0.92 0.01 256);
+	color-scheme: light;
+	--background: #ffffff;
+	--muted: #f4f5f7;
+	--border: #e7e9ec;
+	--foreground: #15171a;
+	--secondary-foreground: #4a505a;
+	--muted-foreground: #666c78;
+	--primary: #15171a;
+	--primary-foreground: #ffffff;
+	--ring: #15171a;
+	--here: #ff1a1a;
+	--overlay: rgb(10 12 16 / 0.42);
+	--float: 0 8px 24px rgb(10 12 16 / 0.12);
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--background: #111214;
+	--muted: #1c1e21;
+	--border: #282b30;
+	--foreground: #ececee;
+	--secondary-foreground: #b3b7be;
+	--muted-foreground: #8d929b;
+	--primary: #ececee;
+	--primary-foreground: #111214;
+	--ring: #ececee;
+	--overlay: rgb(0 0 0 / 0.6);
+	--float: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+
+/* Tailwind's own colors, sizes, corners, shadows and blurs are off, so a class
+   outside this list gives nothing. */
+@theme {
+	--color-*: initial;
+	--text-*: initial;
+	--font-weight-*: initial;
+	--radius-*: initial;
+	--shadow-*: initial;
+	--blur-*: initial;
+
+	--font-sans: "Inter Variable", system-ui, sans-serif;
+
+	--text-xs: 12px;
+	--text-xs--line-height: 16px;
+	--text-sm: 13px;
+	--text-sm--line-height: 20px;
+	--text-base: 14px;
+	--text-base--line-height: 20px;
+	--text-lg: 16px;
+	--text-lg--line-height: 24px;
+	--text-xl: 20px;
+	--text-xl--line-height: 28px;
+	--text-xl--letter-spacing: -0.01em;
+
+	--font-weight-normal: 400;
+	--font-weight-medium: 500;
+	--font-weight-semibold: 600;
+
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 8px;
 }
 
 @theme inline {
 	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-card: var(--card);
-	--color-card-foreground: var(--card-foreground);
 	--color-muted: var(--muted);
-	--color-muted-foreground: var(--muted-foreground);
 	--color-border: var(--border);
-	--color-ring: var(--ring);
-	--color-input: var(--input);
-	--color-popover: var(--popover);
-	--color-popover-foreground: var(--popover-foreground);
+	--color-foreground: var(--foreground);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted-foreground: var(--muted-foreground);
 	--color-primary: var(--primary);
 	--color-primary-foreground: var(--primary-foreground);
-	--color-secondary: var(--secondary);
-	--color-secondary-foreground: var(--secondary-foreground);
-	--color-accent: var(--accent);
-	--color-accent-foreground: var(--accent-foreground);
-	--color-destructive: var(--destructive);
-	--radius-sm: calc(var(--radius) - 4px);
-	--radius-md: calc(var(--radius) - 2px);
-	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) + 4px);
-}
-
-@keyframes fadeUp {
-	from {
-		opacity: 0;
-		transform: translateY(16px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
+	--color-ring: var(--ring);
+	--color-here: var(--here);
+	--color-overlay: var(--overlay);
+	--shadow-float: var(--float);
 }
 
 @layer base {
 	* {
-		@apply border-border outline-ring/50;
+		border-color: var(--border);
 	}
 
-	html,
-	body {
-		width: 100%;
-		margin: 0;
-		padding: 0;
+	:focus-visible {
+		outline: 2px solid var(--ring);
+		outline-offset: 2px;
 	}
 
 	body {
-		@apply bg-background text-foreground;
-		font-family: "Manrope", sans-serif;
-		animation: fadeUp 420ms ease-out;
+		@apply bg-background font-sans text-base text-foreground antialiased;
+	}
+
+	button:not(:disabled),
+	summary {
+		cursor: pointer;
+	}
+
+	/* The one icon set: 16 px with a 1.5 px line. */
+	.lucide {
+		width: 16px;
+		height: 16px;
+		flex: none;
+		stroke-width: 1.5;
 	}
 }
 
-.font-display {
-	font-family: "Bricolage Grotesque", sans-serif;
-}
-
-.scrollbar-none {
-	-ms-overflow-style: none;
-	scrollbar-width: none;
-}
-
-.scrollbar-none::-webkit-scrollbar {
-	display: none;
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		animation-duration: 0.01ms;
+		animation-iteration-count: 1;
+		transition-duration: 0.01ms;
+		scroll-behavior: auto;
+	}
 }

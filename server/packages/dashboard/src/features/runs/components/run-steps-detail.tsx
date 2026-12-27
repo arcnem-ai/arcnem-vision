@@ -1,7 +1,6 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getAgentGraphRunSteps } from "@/features/runs/server/runs-data";
 import type { RunStepsResponse } from "@/features/runs/types";
@@ -15,13 +14,11 @@ function formatDuration(start: string, end: string | null): string {
 	return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function JsonBlock({ data }: { data: unknown }) {
-	if (data === null || data === undefined) {
-		return <span className="text-xs italic text-slate-400">null</span>;
-	}
+function JsonBlock({ title, data }: { title: string; data: unknown }) {
 	return (
-		<div className="max-h-48 overflow-auto rounded-md border border-slate-200 bg-slate-50 p-2">
-			<pre className="text-xs leading-relaxed text-slate-700 whitespace-pre-wrap break-words">
+		<div>
+			<p className="mb-1 text-sm text-muted-foreground">{title}</p>
+			<pre className="max-h-48 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap">
 				{JSON.stringify(data, null, 2)}
 			</pre>
 		</div>
@@ -60,7 +57,7 @@ export function RunStepsDetail({
 
 	if (loading) {
 		return (
-			<div className="space-y-2 px-4 pb-4">
+			<div className="space-y-2 pt-2 pb-6">
 				<Skeleton className="h-4 w-32" />
 				<Skeleton className="h-16 w-full" />
 				<Skeleton className="h-16 w-full" />
@@ -75,93 +72,60 @@ export function RunStepsView({ data }: { data: RunStepsResponse | null }) {
 	// A run that failed before its first step still has an error to show in full.
 	if (!data || (data.steps.length === 0 && !data.error)) {
 		return (
-			<p className="px-4 pb-4 text-sm text-slate-400">
+			<p className="pt-2 pb-6 text-sm text-muted-foreground">
 				No steps recorded for this run.
 			</p>
 		);
 	}
 
 	return (
-		<div className="min-w-0 space-y-3 overflow-hidden px-4 pb-4">
+		<div className="min-w-0 space-y-6 pt-2 pb-8 sm:pl-36">
+			{data.error ? <Notice tone="error">{data.error}</Notice> : null}
+
 			{data.initialState !== null && data.initialState !== undefined ? (
-				<div>
-					<p className="mb-1 text-xs font-medium text-slate-500">
-						Initial State
-					</p>
-					<JsonBlock data={data.initialState} />
-				</div>
+				<JsonBlock title="Initial state" data={data.initialState} />
 			) : null}
 
-			<Separator />
-
-			<div className="space-y-2">
-				{data.steps.length === 0 ? (
-					<p className="text-sm text-slate-400">
-						No steps recorded for this run.
-					</p>
-				) : null}
-				{data.steps.map((step) => {
-					const decisionSummary = extractDecisionSummary(step.stateDelta);
-					const modelAnswers = extractModelAnswers(
-						step.stateDelta,
-						step.nodeKey,
-					);
-					return (
-						<div
-							key={step.id}
-							className="min-w-0 overflow-hidden rounded-lg border border-slate-200/70 bg-white/60 p-3"
-						>
-							<div className="flex items-center gap-2">
-								<Badge
-									variant="outline"
-									className="rounded-full text-[11px] tabular-nums"
-								>
-									#{step.stepOrder}
-								</Badge>
-								<span className="text-sm font-medium text-slate-700">
-									{step.nodeKey}
-								</span>
-								<span className="ml-auto text-xs text-slate-400">
-									{formatDuration(step.startedAt, step.finishedAt)}
-								</span>
-							</div>
-							{step.stateDelta !== null && step.stateDelta !== undefined ? (
-								<div className="mt-2">
-									<p className="mb-1 text-[11px] text-slate-400">State Delta</p>
-									{decisionSummary ? (
-										<DecisionAnswers summary={decisionSummary} />
-									) : null}
-									{modelAnswers ? (
-										<ModelAnswers summary={modelAnswers} />
-									) : null}
-									<JsonBlock data={step.stateDelta} />
+			{data.steps.length === 0 ? (
+				<p className="text-sm text-muted-foreground">
+					No steps recorded for this run.
+				</p>
+			) : (
+				<ol className="space-y-6">
+					{data.steps.map((step) => {
+						const decisionSummary = extractDecisionSummary(step.stateDelta);
+						const modelAnswers = extractModelAnswers(
+							step.stateDelta,
+							step.nodeKey,
+						);
+						return (
+							<li key={step.id} className="min-w-0 space-y-3">
+								<div className="flex items-baseline gap-2 border-b pb-1.5 tabular-nums">
+									<span className="text-sm text-muted-foreground">
+										{step.stepOrder}
+									</span>
+									<span className="min-w-0 font-medium wrap-anywhere">
+										{step.nodeKey}
+									</span>
+									<span className="ml-auto shrink-0 text-sm text-muted-foreground">
+										{formatDuration(step.startedAt, step.finishedAt)}
+									</span>
 								</div>
-							) : null}
-						</div>
-					);
-				})}
-			</div>
+								{decisionSummary ? (
+									<DecisionAnswers summary={decisionSummary} />
+								) : null}
+								{modelAnswers ? <ModelAnswers summary={modelAnswers} /> : null}
+								{step.stateDelta !== null && step.stateDelta !== undefined ? (
+									<JsonBlock title="State delta" data={step.stateDelta} />
+								) : null}
+							</li>
+						);
+					})}
+				</ol>
+			)}
 
 			{data.finalState !== null && data.finalState !== undefined ? (
-				<>
-					<Separator />
-					<div>
-						<p className="mb-1 text-xs font-medium text-slate-500">
-							Final State
-						</p>
-						<JsonBlock data={data.finalState} />
-					</div>
-				</>
-			) : null}
-
-			{data.error ? (
-				<>
-					<Separator />
-					<div>
-						<p className="mb-1 text-xs font-medium text-rose-500">Error</p>
-						<p className="break-words text-sm text-rose-600">{data.error}</p>
-					</div>
-				</>
+				<JsonBlock title="Final state" data={data.finalState} />
 			) : null}
 		</div>
 	);

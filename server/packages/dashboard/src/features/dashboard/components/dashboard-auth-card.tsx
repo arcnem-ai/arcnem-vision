@@ -1,36 +1,21 @@
-import { Mail, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Notice } from "@/components/ui/notice";
 import { authClient, buildDashboardAuthPath, signIn } from "@/lib/auth-client";
-
-function errorMessage(error: unknown, fallback: string) {
-	if (
-		error &&
-		typeof error === "object" &&
-		"message" in error &&
-		typeof error.message === "string" &&
-		error.message.trim().length > 0
-	) {
-		return error.message;
-	}
-
-	return fallback;
-}
+import { errorMessage } from "@/lib/utils";
 
 export function DashboardAuthCard({
+	title = "Sign in",
+	hint,
 	signUpEnabled,
 	organizationCreationEnabled,
 	debugSessionBootstrapEnabled,
 	onSignedIn,
 }: {
+	title?: string;
+	hint?: string;
 	signUpEnabled: boolean;
 	organizationCreationEnabled: boolean;
 	debugSessionBootstrapEnabled: boolean;
@@ -164,127 +149,88 @@ export function DashboardAuthCard({
 		}
 	};
 
-	return (
-		<Card className="border-slate-200/70 bg-white/88 shadow-[0_18px_45px_rgba(15,23,42,0.08)] backdrop-blur-sm">
-			<CardHeader className="gap-4">
-				<div className="flex size-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-700">
-					<ShieldCheck className="size-6" />
-				</div>
-				<div className="space-y-2">
-					<CardTitle className="font-display text-2xl">
-						Sign in with email OTP
-					</CardTitle>
-					<CardDescription className="max-w-2xl text-sm leading-6 text-slate-600">
-						{signUpEnabled
-							? "Enter your email and we'll send a one-time code. New users can sign in too."
-							: "Enter the email for an existing account and we'll send a one-time code."}{" "}
-						{organizationCreationEnabled
-							? "If your account has no organization yet, the dashboard will guide you through creating one before loading the workspace."
-							: "If your account has no organization yet, you will need someone to add you to one before you can use the workspace."}
-					</CardDescription>
-				</div>
-			</CardHeader>
-			<CardContent className="space-y-4">
-				{message ? (
-					<div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-700">
-						{message}
-					</div>
-				) : null}
-				{error ? (
-					<div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-						{error}
-					</div>
-				) : null}
+	const isBusy = isSubmitting || isBootstrappingDebugSession;
 
-				{step === "email" ? (
-					<form className="space-y-4" onSubmit={handleSendCode}>
-						<div className="space-y-2">
-							<label
-								htmlFor="dashboard-email"
-								className="text-sm font-medium text-slate-700"
-							>
-								Email
-							</label>
-							<div className="relative">
-								<Mail className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-								<Input
-									id="dashboard-email"
-									type="email"
-									value={email}
-									onChange={(event) => setEmail(event.target.value)}
-									placeholder="you@example.com"
-									className="h-11 rounded-xl border-slate-200 pl-10"
-									autoComplete="email"
-									disabled={isSubmitting || isBootstrappingDebugSession}
-									required
-								/>
-							</div>
-						</div>
-						<Button
-							type="submit"
-							disabled={isSubmitting || isBootstrappingDebugSession}
-							className="h-11 rounded-xl px-5"
-						>
-							{isBootstrappingDebugSession
-								? "Loading debug session…"
-								: isSubmitting
-									? "Sending code…"
-									: "Send sign-in code"}
+	return (
+		<div className="mx-auto max-w-sm space-y-4 pt-12">
+			<div className="space-y-2">
+				<h1 className="text-xl font-semibold">{title}</h1>
+				{hint ? <p className="text-secondary-foreground">{hint}</p> : null}
+				<p className="text-secondary-foreground">
+					{signUpEnabled
+						? "We send a one-time code to your email. New users can sign in too."
+						: "We send a one-time code to the email of your existing account."}
+					{organizationCreationEnabled
+						? null
+						: " Someone has to add your account to an organization first."}
+				</p>
+			</div>
+			{message ? <Notice tone="info">{message}</Notice> : null}
+			{error ? <Notice tone="error">{error}</Notice> : null}
+
+			{step === "email" ? (
+				<form className="space-y-4" onSubmit={handleSendCode}>
+					<div>
+						<Label htmlFor="dashboard-email">Email</Label>
+						<Input
+							id="dashboard-email"
+							type="email"
+							value={email}
+							onChange={(event) => setEmail(event.target.value)}
+							placeholder="you@example.com"
+							autoComplete="email"
+							disabled={isBusy}
+							required
+						/>
+					</div>
+					<Button type="submit" disabled={isBusy}>
+						{isBootstrappingDebugSession
+							? "Loading debug session…"
+							: isSubmitting
+								? "Sending code…"
+								: "Send sign-in code"}
+					</Button>
+				</form>
+			) : (
+				<form className="space-y-4" onSubmit={handleVerifyCode}>
+					<div>
+						<Label htmlFor="dashboard-otp">One-time code</Label>
+						<Input
+							id="dashboard-otp"
+							value={otp}
+							onChange={(event) =>
+								setOtp(event.target.value.replace(/\s+/g, "").slice(0, 6))
+							}
+							inputMode="numeric"
+							autoComplete="one-time-code"
+							placeholder="123456"
+							className="tabular-nums"
+							disabled={isBusy}
+							required
+						/>
+						<p className="mt-1 text-sm text-muted-foreground">
+							Code sent to {normalizedEmail}.
+						</p>
+					</div>
+					<div className="flex flex-wrap gap-2">
+						<Button type="submit" disabled={isBusy}>
+							{isSubmitting ? "Signing in…" : "Verify and continue"}
 						</Button>
-					</form>
-				) : (
-					<form className="space-y-4" onSubmit={handleVerifyCode}>
-						<div className="space-y-2">
-							<label
-								htmlFor="dashboard-otp"
-								className="text-sm font-medium text-slate-700"
-							>
-								One-time code
-							</label>
-							<Input
-								id="dashboard-otp"
-								value={otp}
-								onChange={(event) =>
-									setOtp(event.target.value.replace(/\s+/g, "").slice(0, 6))
-								}
-								inputMode="numeric"
-								autoComplete="one-time-code"
-								placeholder="123456"
-								className="h-11 rounded-xl border-slate-200 text-center text-lg tracking-[0.35em]"
-								disabled={isSubmitting || isBootstrappingDebugSession}
-								required
-							/>
-							<p className="text-xs text-slate-500">
-								Code sent to{" "}
-								<span className="font-medium">{normalizedEmail}</span>.
-							</p>
-						</div>
-						<div className="flex flex-wrap gap-3">
-							<Button
-								type="submit"
-								disabled={isSubmitting || isBootstrappingDebugSession}
-								className="h-11 rounded-xl px-5"
-							>
-								{isSubmitting ? "Signing in…" : "Verify and continue"}
-							</Button>
-							<Button
-								type="button"
-								variant="outline"
-								className="h-11 rounded-xl px-5"
-								disabled={isSubmitting || isBootstrappingDebugSession}
-								onClick={() => {
-									setOtp("");
-									setError(null);
-									setMessage(null);
-									setStep("email");
-								}}
-							>
-								Change email
-							</Button>
-						</div>
-					</form>
-				)}
-			</CardContent>
-		</Card>
+						<Button
+							variant="outline"
+							disabled={isBusy}
+							onClick={() => {
+								setOtp("");
+								setError(null);
+								setMessage(null);
+								setStep("email");
+							}}
+						>
+							Change email
+						</Button>
+					</div>
+				</form>
+			)}
+		</div>
 	);
 }

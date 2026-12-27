@@ -2,27 +2,25 @@ import {
 	DASHBOARD_REALTIME_REASON,
 	DASHBOARD_REALTIME_SCOPE,
 } from "@arcnem-vision/shared";
+import { useHydrated } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ImageIcon, Loader2, Play, Search, Upload, X } from "lucide-react";
+import { ImageIcon, Loader2, Play, Plus } from "lucide-react";
 import {
 	type ChangeEvent,
-	type FormEvent,
 	useEffect,
 	useEffectEvent,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { PageHead } from "@/components/page-head";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogBody } from "@/components/ui/dialog";
+import { Empty } from "@/components/ui/empty";
+import { Label } from "@/components/ui/label";
+import { Notice } from "@/components/ui/notice";
 import {
 	Select,
 	SelectContent,
@@ -31,6 +29,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ArchivedButton } from "@/features/dashboard/components/archived-button";
 import type { DashboardData, StatusMessage } from "@/features/dashboard/types";
 import { chunkOCRText } from "@/features/documents/ocr-text";
 import {
@@ -123,7 +122,7 @@ function isWorkflowAPIKey(
 
 function getDocumentSourceLabel(apiKey: SourceAPIKey | null | undefined) {
 	if (!apiKey) {
-		return "Dashboard Upload";
+		return "Dashboard upload";
 	}
 
 	if (apiKey.name?.trim()) {
@@ -143,39 +142,27 @@ function getAPIKeyIdFromSourceFilterValue(value: string) {
 		: null;
 }
 
-function StatusNotice({
-	message,
-	className,
-}: {
-	message: StatusMessage;
-	className?: string;
-}) {
+function formatFileType(contentType: string) {
+	return contentType.split("/").pop()?.toUpperCase() ?? "FILE";
+}
+
+function MissingImage() {
 	return (
-		<div
-			role={message.tone === "error" ? "alert" : "status"}
-			className={cn(
-				"rounded-lg border px-3 py-2 text-sm",
-				message.tone === "success"
-					? "border-emerald-200 bg-emerald-50 text-emerald-800"
-					: "border-rose-200 bg-rose-50 text-rose-800",
-				className,
-			)}
-		>
-			{message.text}
+		<div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-muted-foreground">
+			<ImageIcon />
+			Unable to load
 		</div>
 	);
 }
 
 function DocumentCard({
 	doc,
-	isSelected,
 	onImageError,
 	onSelect,
 	projectName,
 	sourceLabel,
 }: {
 	doc: DocumentItem;
-	isSelected: boolean;
 	onImageError: () => void;
 	onSelect: () => void;
 	projectName: string;
@@ -183,98 +170,79 @@ function DocumentCard({
 }) {
 	// The link can end before a lazy image scrolls into view. The gallery then
 	// asks for the current link, and the image is missing only if that fails too.
+	const isHydrated = useHydrated();
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
+	// A tall picture, such as a receipt, is shown whole.
+	const [isTall, setIsTall] = useState(false);
 
 	return (
-		<Card
-			className={cn(
-				"group overflow-hidden border-slate-200/60 bg-white/80 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-lg",
-				isSelected && "ring-2 ring-slate-900/10 shadow-lg",
-			)}
+		<button
+			type="button"
+			className="w-full min-w-0 self-start rounded-lg text-left"
+			onClick={onSelect}
 		>
-			<button type="button" className="w-full text-left" onClick={onSelect}>
-				<div className="relative aspect-4/3 w-full overflow-hidden bg-slate-100">
-					{failedUrl === doc.thumbnailUrl ? (
-						<div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-slate-300">
-							<ImageIcon className="size-8" />
-							<span className="text-xs">Unable to load</span>
-						</div>
-					) : (
-						<img
-							loading="lazy"
-							src={doc.thumbnailUrl}
-							alt={doc.description ?? "Document image"}
-							className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-							onError={() => {
-								setFailedUrl(doc.thumbnailUrl);
-								onImageError();
-							}}
-						/>
-					)}
-					{doc.distance != null ? (
-						<Badge
-							variant="secondary"
-							className="absolute right-2 top-2 rounded-full bg-white/90 text-[11px] font-semibold shadow-sm backdrop-blur-sm"
-						>
-							{formatSemanticMatch(doc.distance)}
-						</Badge>
-					) : null}
-					{isSelected ? (
-						<Badge className="absolute left-2 top-2 rounded-full bg-slate-900 text-[11px] text-white">
-							Selected
-						</Badge>
-					) : null}
-				</div>
-				<CardContent className="space-y-3 pt-4">
-					<div className="flex items-center gap-2">
-						<Badge variant="secondary" className="rounded-full text-[11px]">
-							{doc.contentType.split("/").pop()?.toUpperCase() ?? "FILE"}
-						</Badge>
-						<span className="text-xs text-slate-400">
-							{formatBytes(doc.sizeBytes)}
-						</span>
-						<span className="ml-auto text-xs text-slate-400">
-							{new Date(doc.createdAt).toLocaleDateString(undefined, {
-								month: "short",
-								day: "numeric",
-							})}
-						</span>
-					</div>
-					<div className="space-y-1">
-						<p className="truncate text-xs font-medium uppercase tracking-[0.16em] text-slate-400">
-							{projectName}
-						</p>
-						<p className="truncate text-sm text-slate-500">{sourceLabel}</p>
-					</div>
-					{doc.description ? (
-						<p className="line-clamp-2 text-sm leading-relaxed text-slate-600">
-							{doc.description}
-						</p>
-					) : (
-						<p className="text-sm italic text-slate-400">No description yet</p>
-					)}
-				</CardContent>
-			</button>
-		</Card>
+			<div className="relative aspect-322/190 overflow-hidden rounded-lg bg-muted">
+				{failedUrl === doc.thumbnailUrl ? (
+					<MissingImage />
+				) : (
+					<img
+						loading="lazy"
+						src={doc.thumbnailUrl}
+						alt={doc.description ?? "Document image"}
+						className={cn(
+							"h-full w-full",
+							isTall ? "object-contain py-3" : "object-cover",
+						)}
+						onLoad={(event) => {
+							const { naturalHeight, naturalWidth } = event.currentTarget;
+							setIsTall(naturalHeight > naturalWidth);
+						}}
+						onError={() => {
+							setFailedUrl(doc.thumbnailUrl);
+							onImageError();
+						}}
+					/>
+				)}
+				{doc.distance != null ? (
+					<Badge className="absolute top-2 right-2 bg-background text-foreground">
+						{formatSemanticMatch(doc.distance)}
+					</Badge>
+				) : null}
+			</div>
+			<p
+				className={cn(
+					"mt-2.5 line-clamp-2",
+					!doc.description && "text-muted-foreground",
+				)}
+			>
+				{doc.description ?? "No description yet"}
+			</p>
+			<p className="mt-0.5 truncate text-sm text-muted-foreground">
+				{projectName} · {sourceLabel}
+			</p>
+			<p className="flex justify-between gap-2 text-sm text-muted-foreground tabular-nums">
+				<span>
+					{formatFileType(doc.contentType)} · {formatBytes(doc.sizeBytes)}
+				</span>
+				{/* The server does not know the time zone of the reader. */}
+				<span>{isHydrated ? formatShortDate(doc.createdAt) : null}</span>
+			</p>
+		</button>
 	);
 }
 
+const gridClassName =
+	"grid grid-cols-1 gap-x-6 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
+
 function LoadingSkeleton() {
 	return (
-		<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-			{["a", "b", "c", "d", "e", "f"].map((key) => (
-				<Card
-					key={key}
-					className="overflow-hidden border-slate-200/60 bg-white/80"
-				>
-					<Skeleton className="aspect-4/3 w-full rounded-none" />
-					<CardContent className="space-y-2 pt-4">
-						<Skeleton className="h-4 w-16" />
-						<Skeleton className="h-4 w-24" />
-						<Skeleton className="h-4 w-full" />
-						<Skeleton className="h-4 w-2/3" />
-					</CardContent>
-				</Card>
+		<div className={gridClassName}>
+			{["a", "b", "c", "d", "e", "f", "g", "h"].map((key) => (
+				<div key={key}>
+					<Skeleton className="aspect-322/190 w-full rounded-lg" />
+					<Skeleton className="mt-3 h-4 w-full" />
+					<Skeleton className="mt-2 h-4 w-2/3" />
+				</div>
 			))}
 		</div>
 	);
@@ -284,48 +252,35 @@ function SegmentedResultCard({ result }: { result: SegmentedResultItem }) {
 	const [imgError, setImgError] = useState(false);
 
 	return (
-		<div className="min-w-60 max-w-60 shrink-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-			<div className="relative aspect-4/3 overflow-hidden bg-slate-100">
+		<div className="w-60 shrink-0">
+			<div className="aspect-322/190 overflow-hidden rounded-lg bg-muted">
 				{imgError ? (
-					<div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-slate-300">
-						<ImageIcon className="size-7" />
-						<span className="text-xs">Unable to load</span>
-					</div>
+					<MissingImage />
 				) : (
 					<img
 						src={result.document.thumbnailUrl}
 						alt={result.document.description ?? "Segmented result"}
-						className="h-full w-full object-cover"
+						className="h-full w-full object-contain"
 						onError={() => setImgError(true)}
 					/>
 				)}
 			</div>
-			<div className="space-y-2 p-3">
-				<div className="flex items-center gap-2">
-					<Badge
-						variant="secondary"
-						className="max-w-40 truncate rounded-full text-[11px]"
-						title={result.modelLabel}
-					>
-						{result.modelLabel}
-					</Badge>
-					<span className="ml-auto text-[11px] text-slate-400">
-						{formatShortDate(result.segmentationCreatedAt)}
-					</span>
-				</div>
-				{result.prompt ? (
-					<p
-						className="line-clamp-1 text-xs font-medium uppercase tracking-[0.14em] text-amber-700"
-						title={result.prompt}
-					>
-						{result.prompt}
-					</p>
-				) : null}
-				<p className="line-clamp-2 text-sm leading-relaxed text-slate-600">
-					{result.document.description ??
-						"Segmented output with no description yet."}
-				</p>
+			<div className="mt-2 flex items-center gap-2 text-sm">
+				<span className="min-w-0 truncate" title={result.modelLabel}>
+					{result.modelLabel}
+				</span>
+				<span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
+					{formatShortDate(result.segmentationCreatedAt)}
+				</span>
 			</div>
+			{result.prompt ? (
+				<p className="truncate text-sm" title={result.prompt}>
+					{result.prompt}
+				</p>
+			) : null}
+			<p className="line-clamp-2 text-sm text-muted-foreground">
+				{result.document.description ?? "No description yet"}
+			</p>
 		</div>
 	);
 }
@@ -338,35 +293,26 @@ function OCRResultCard({ result }: { result: OCRResultItem }) {
 	const hasMultipleChunks = chunks.length > 1;
 
 	return (
-		<div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
-			<div className="flex flex-wrap items-center gap-2">
-				<Badge
-					variant="secondary"
-					className="max-w-56 truncate rounded-full text-[11px]"
-					title={result.modelLabel}
-				>
+		<Card className="space-y-3">
+			<div className="flex items-center gap-2 text-sm">
+				<span className="min-w-0 truncate" title={result.modelLabel}>
 					{result.modelLabel}
-				</Badge>
+				</span>
 				{result.avgConfidence != null ? (
-					<Badge variant="outline" className="rounded-full text-[11px]">
-						Confidence {result.avgConfidence}%
-					</Badge>
+					<Badge>Confidence {result.avgConfidence}%</Badge>
 				) : null}
-				<span className="ml-auto text-[11px] text-slate-400">
+				<span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
 					{formatShortDate(result.ocrCreatedAt)}
 				</span>
 			</div>
 
-			<div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-				<p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
-					{currentChunk}
-				</p>
-			</div>
+			<p className="wrap-anywhere whitespace-pre-wrap text-secondary-foreground">
+				{currentChunk}
+			</p>
 
 			{hasMultipleChunks ? (
 				<div className="flex items-center justify-between gap-3">
 					<Button
-						type="button"
 						variant="outline"
 						size="sm"
 						onClick={() => setChunkIndex((index) => Math.max(0, index - 1))}
@@ -374,11 +320,10 @@ function OCRResultCard({ result }: { result: OCRResultItem }) {
 					>
 						Previous
 					</Button>
-					<p className="text-xs text-slate-500">
-						Chunk {chunkIndex + 1} of {chunks.length}
+					<p className="text-sm text-muted-foreground tabular-nums">
+						Part {chunkIndex + 1} of {chunks.length}
 					</p>
 					<Button
-						type="button"
 						variant="outline"
 						size="sm"
 						onClick={() =>
@@ -391,15 +336,15 @@ function OCRResultCard({ result }: { result: OCRResultItem }) {
 				</div>
 			) : null}
 
-			<details className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-				<summary className="cursor-pointer text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+			<details>
+				<summary className="w-fit rounded-sm text-sm text-muted-foreground hover:text-foreground">
 					Raw JSON
 				</summary>
-				<pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-white p-3 text-[11px] text-slate-700">
+				<pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 font-mono text-xs">
 					{JSON.stringify(result.result ?? {}, null, 2)}
 				</pre>
 			</details>
-		</div>
+		</Card>
 	);
 }
 
@@ -409,7 +354,6 @@ function DocumentDetailModal({
 	selectedDocumentSourceLabel,
 	selectedDocumentAPIKey,
 	selectedWorkflowId,
-	selectedWorkflowName,
 	workflows,
 	runningDocumentId,
 	selectedDocumentOCRResults,
@@ -428,7 +372,6 @@ function DocumentDetailModal({
 	selectedDocumentSourceLabel: string;
 	selectedDocumentAPIKey: SourceAPIKey | null;
 	selectedWorkflowId: string;
-	selectedWorkflowName: string | null;
 	workflows: DashboardData["workflows"];
 	runningDocumentId: string | null;
 	selectedDocumentOCRResults: OCRResultItem[];
@@ -442,379 +385,152 @@ function DocumentDetailModal({
 	onRunSelectedWorkflow: () => void;
 	onClose: () => void;
 }) {
-	const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-	const titleId = `selected-document-title-${selectedDocument.id}`;
-	const descriptionId = `selected-document-description-${selectedDocument.id}`;
-
-	useEffect(() => {
-		closeButtonRef.current?.focus();
-	}, []);
-
-	useEffect(() => {
-		const previousOverflow = window.document.body.style.overflow;
-		const previousPaddingRight = window.document.body.style.paddingRight;
-		const scrollbarWidth =
-			window.innerWidth - window.document.documentElement.clientWidth;
-
-		window.document.body.style.overflow = "hidden";
-		if (scrollbarWidth > 0) {
-			window.document.body.style.paddingRight = `${scrollbarWidth}px`;
-		}
-
-		const handleKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") {
-				onClose();
-			}
-		};
-
-		window.addEventListener("keydown", handleKeyDown);
-
-		return () => {
-			window.document.body.style.overflow = previousOverflow;
-			window.document.body.style.paddingRight = previousPaddingRight;
-			window.removeEventListener("keydown", handleKeyDown);
-		};
-	}, [onClose]);
+	const isRunning = runningDocumentId === selectedDocument.id;
+	const facts = [
+		["Project", selectedDocumentProjectName],
+		["Source", selectedDocumentSourceLabel],
+		...(isWorkflowAPIKey(selectedDocumentAPIKey)
+			? [["Bound workflow", selectedDocumentAPIKey.workflowName ?? "None"]]
+			: selectedDocumentAPIKey
+				? [["Source key", "Service key"]]
+				: []),
+		["Created", new Date(selectedDocument.createdAt).toLocaleString()],
+		[
+			"File",
+			`${formatFileType(selectedDocument.contentType)} · ${formatBytes(selectedDocument.sizeBytes)}`,
+		],
+		["ID", selectedDocument.id.slice(0, 8)],
+	];
 
 	return (
-		<div className="fixed inset-0 z-50">
-			<button
-				type="button"
-				aria-label="Close image details"
-				className="absolute inset-0 bg-slate-950/55 backdrop-blur-sm"
-				onClick={onClose}
-			/>
+		<Dialog
+			open
+			onClose={onClose}
+			title="Picture"
+			closeLabel="Close picture"
+			className="max-w-300"
+		>
+			<DialogBody className="grid items-start gap-x-6 gap-y-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+				<div className="min-w-0 space-y-8">
+					<div>
+						<img
+							src={selectedDocument.thumbnailUrl}
+							alt={selectedDocument.description ?? "Selected document"}
+							className="max-h-130 min-h-40 w-full rounded-lg bg-muted object-contain"
+						/>
+						<h3 className="mt-5 text-sm font-semibold">Description</h3>
+						<p className="mt-2 max-w-180 text-secondary-foreground">
+							{selectedDocument.description ?? "No description yet."}
+						</p>
+					</div>
 
-			<div className="relative flex min-h-full items-end justify-center p-3 sm:items-center sm:p-6">
-				<div
-					role="dialog"
-					aria-modal="true"
-					aria-labelledby={titleId}
-					aria-describedby={descriptionId}
-					className="relative flex max-h-[calc(100vh-1.5rem)] w-full max-w-7xl flex-col overflow-hidden rounded-[28px] border border-slate-200/80 bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.98))] shadow-[0_32px_90px_rgba(15,23,42,0.26)] sm:max-h-[calc(100vh-3rem)]"
-				>
-					<div className="border-b border-slate-200/80 bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.12),transparent_32%),radial-gradient(circle_at_top_right,rgba(251,191,36,0.16),transparent_34%),linear-gradient(180deg,rgba(255,255,255,0.96),rgba(255,255,255,0.88))] px-4 py-4 sm:px-6">
-						<div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+					<section className="border-t pt-5">
+						<h3 className="mb-3 text-sm font-semibold">Text read</h3>
+						{isLoadingSelectedDocumentOCRResults ? (
+							<div className="space-y-2">
+								<Skeleton className="h-4 w-32" />
+								<Skeleton className="h-4 w-full" />
+								<Skeleton className="h-4 w-2/3" />
+							</div>
+						) : selectedDocumentOCRResultsError ? (
+							<Notice tone="error">{selectedDocumentOCRResultsError}</Notice>
+						) : selectedDocumentOCRResults.length > 0 ? (
 							<div className="space-y-3">
-								<div className="flex flex-wrap items-center gap-2">
-									<Badge variant="secondary" className="rounded-full">
-										{selectedDocumentProjectName}
-									</Badge>
-									<Badge variant="secondary" className="rounded-full">
-										{selectedDocumentSourceLabel}
-									</Badge>
-									<Badge variant="outline" className="rounded-full">
-										{formatShortDate(selectedDocument.createdAt)}
-									</Badge>
-								</div>
-								<div className="space-y-1">
-									<h2
-										id={titleId}
-										className="text-xl font-semibold tracking-tight text-slate-950"
-									>
-										Image detail workspace
-									</h2>
-									<p
-										id={descriptionId}
-										className="max-w-3xl text-sm leading-relaxed text-slate-600"
-									>
-										Run a workflow against this image, inspect OCR output, and
-										review derived segments without losing your place in the
-										gallery.
-									</p>
-								</div>
+								{selectedDocumentOCRResults.map((result) => (
+									<OCRResultCard key={result.ocrResultId} result={result} />
+								))}
 							</div>
+						) : (
+							<p className="text-sm text-muted-foreground">
+								No text read from this picture yet.
+							</p>
+						)}
+					</section>
 
-							<Button
-								ref={closeButtonRef}
-								type="button"
-								variant="outline"
-								onClick={onClose}
-								className="shrink-0 rounded-full border-slate-300 bg-white/85 text-slate-600 hover:bg-white"
-							>
-								<X className="mr-2 size-4" />
-								Close
-							</Button>
-						</div>
-					</div>
-
-					<div className="overflow-y-auto">
-						<div className="grid gap-6 p-4 sm:p-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-							<div className="space-y-5">
-								<div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-slate-100 shadow-sm">
-									<img
-										src={selectedDocument.thumbnailUrl}
-										alt={selectedDocument.description ?? "Selected document"}
-										className="aspect-4/3 w-full object-cover"
+					<section className="border-t pt-5">
+						<h3 className="mb-3 text-sm font-semibold">Segments</h3>
+						{isLoadingSelectedDocumentSegmentedResults ? (
+							<div className="flex gap-4 overflow-hidden">
+								{["a", "b", "c"].map((key) => (
+									<Skeleton
+										key={key}
+										className="aspect-322/190 w-60 shrink-0 rounded-lg"
 									/>
-								</div>
-
-								<div className="rounded-3xl border border-slate-200/80 bg-white/90 p-4 shadow-sm">
-									<div className="flex flex-wrap items-center gap-2">
-										<Badge variant="outline" className="rounded-full">
-											{selectedDocument.contentType
-												.split("/")
-												.pop()
-												?.toUpperCase() ?? "FILE"}
-										</Badge>
-										<Badge variant="outline" className="rounded-full">
-											{formatBytes(selectedDocument.sizeBytes)}
-										</Badge>
-										<Badge variant="outline" className="rounded-full">
-											ID {selectedDocument.id.slice(0, 8)}
-										</Badge>
-									</div>
-									<div className="mt-4 space-y-1">
-										<p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-400">
-											Description
-										</p>
-										<p className="text-sm leading-relaxed text-slate-600">
-											{selectedDocument.description ??
-												"No description generated yet."}
-										</p>
-									</div>
-								</div>
-
-								<div className="space-y-2">
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-400">
-											Related OCR Results
-										</p>
-										<p className="text-xs text-slate-400">
-											Workflow-generated text extraction appears here.
-										</p>
-									</div>
-
-									{isLoadingSelectedDocumentOCRResults ? (
-										<div className="space-y-3">
-											{["ocr-a", "ocr-b"].map((key) => (
-												<div
-													key={key}
-													className="rounded-2xl border border-slate-200/80 bg-white p-4"
-												>
-													<div className="flex items-center gap-2">
-														<Skeleton className="h-5 w-32" />
-														<Skeleton className="h-5 w-20" />
-													</div>
-													<div className="mt-3 space-y-2">
-														<Skeleton className="h-4 w-full" />
-														<Skeleton className="h-4 w-full" />
-														<Skeleton className="h-4 w-2/3" />
-													</div>
-												</div>
-											))}
-										</div>
-									) : selectedDocumentOCRResultsError ? (
-										<p className="text-sm text-rose-600">
-											{selectedDocumentOCRResultsError}
-										</p>
-									) : selectedDocumentOCRResults.length > 0 ? (
-										<div className="space-y-3">
-											{selectedDocumentOCRResults.map((result) => (
-												<OCRResultCard
-													key={result.ocrResultId}
-													result={result}
-												/>
-											))}
-										</div>
-									) : (
-										<div className="rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/70 px-4 py-3">
-											<p className="text-sm text-slate-500">
-												No OCR results yet for this image.
-											</p>
-											<p className="mt-1 text-xs text-slate-400">
-												Run an OCR workflow to capture extracted text here.
-											</p>
-										</div>
-									)}
-								</div>
-
-								<div className="space-y-2">
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-400">
-											Related Segmented Results
-										</p>
-										<p className="text-xs text-slate-400">
-											Derived outputs stay nested under this source image.
-										</p>
-									</div>
-
-									{isLoadingSelectedDocumentSegmentedResults ? (
-										<div className="flex gap-3 overflow-x-auto pb-2">
-											{["seg-a", "seg-b", "seg-c"].map((key) => (
-												<div
-													key={key}
-													className="min-w-60 shrink-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white"
-												>
-													<Skeleton className="aspect-4/3 w-full rounded-none" />
-													<div className="space-y-2 p-3">
-														<Skeleton className="h-4 w-24" />
-														<Skeleton className="h-4 w-32" />
-														<Skeleton className="h-4 w-full" />
-													</div>
-												</div>
-											))}
-										</div>
-									) : selectedDocumentSegmentedResultsError ? (
-										<p className="text-sm text-rose-600">
-											{selectedDocumentSegmentedResultsError}
-										</p>
-									) : selectedDocumentSegmentedResults.length > 0 ? (
-										<div className="flex gap-3 overflow-x-auto pb-2">
-											{selectedDocumentSegmentedResults.map((result) => (
-												<SegmentedResultCard
-													key={result.segmentationId}
-													result={result}
-												/>
-											))}
-										</div>
-									) : (
-										<div className="rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/70 px-4 py-3">
-											<p className="text-sm text-slate-500">
-												No segmented results yet for this image.
-											</p>
-											<p className="mt-1 text-xs text-slate-400">
-												When a segmentation workflow creates derived images,
-												they&apos;ll appear here instead of the main gallery.
-											</p>
-										</div>
-									)}
-								</div>
+								))}
 							</div>
-
-							<div className="space-y-4 xl:sticky xl:top-0 xl:self-start">
-								<div className="rounded-3xl border border-slate-200/80 bg-slate-50/85 p-4 shadow-sm">
-									<div className="space-y-1">
-										<p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-400">
-											Workflow
-										</p>
-										<p className="text-sm leading-relaxed text-slate-500">
-											Choose which workflow to run against the selected image.
-										</p>
-									</div>
-
-									<div className="mt-4 space-y-4">
-										{statusMessage ? (
-											<StatusNotice message={statusMessage} />
-										) : null}
-
-										<Select
-											value={selectedWorkflowId}
-											onValueChange={onWorkflowChange}
-											disabled={workflows.length === 0}
-										>
-											<SelectTrigger className="border-slate-300 bg-white">
-												<SelectValue placeholder="Choose a workflow" />
-											</SelectTrigger>
-											<SelectContent>
-												{workflows.map((workflow) => (
-													<SelectItem key={workflow.id} value={workflow.id}>
-														{workflow.name}
-													</SelectItem>
-												))}
-											</SelectContent>
-										</Select>
-
-										<div className="space-y-1 text-sm text-slate-500">
-											{selectedDocumentAPIKey?.kind === "workflow" ? (
-												<p>
-													Bound workflow:{" "}
-													<span className="font-medium text-slate-700">
-														{selectedDocumentAPIKey.workflowName ??
-															"Not assigned"}
-													</span>
-												</p>
-											) : selectedDocumentAPIKey ? (
-												<p>
-													Source key type:{" "}
-													<span className="font-medium text-slate-700">
-														Service key
-													</span>
-												</p>
-											) : (
-												<p>
-													Source:{" "}
-													<span className="font-medium text-slate-700">
-														Dashboard upload with no API key binding
-													</span>
-												</p>
-											)}
-											<p>
-												Queued workflow:{" "}
-												<span className="font-medium text-slate-700">
-													{selectedWorkflowName ?? "Choose one above"}
-												</span>
-											</p>
-										</div>
-
-										<Button
-											type="button"
-											onClick={onRunSelectedWorkflow}
-											disabled={
-												workflows.length === 0 ||
-												!selectedWorkflowId ||
-												runningDocumentId === selectedDocument.id
-											}
-											className="w-full"
-										>
-											{runningDocumentId === selectedDocument.id ? (
-												<>
-													<Loader2 className="mr-2 size-4 animate-spin" />
-													Queueing workflow...
-												</>
-											) : (
-												<>
-													<Play className="mr-2 size-4" />
-													Run Workflow
-												</>
-											)}
-										</Button>
-
-										{workflows.length === 0 ? (
-											<p className="text-sm text-slate-500">
-												Create a workflow in the Workflow Library tab first.
-											</p>
-										) : null}
-									</div>
-								</div>
-
-								<div className="rounded-3xl border border-slate-200/80 bg-white/90 p-4 shadow-sm">
-									<p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-400">
-										Context
-									</p>
-									<div className="mt-3 space-y-3 text-sm text-slate-500">
-										<div>
-											<p className="text-xs uppercase tracking-[0.16em] text-slate-400">
-												Project
-											</p>
-											<p className="mt-1 font-medium text-slate-700">
-												{selectedDocumentProjectName}
-											</p>
-										</div>
-										<div>
-											<p className="text-xs uppercase tracking-[0.16em] text-slate-400">
-												Source
-											</p>
-											<p className="mt-1 font-medium text-slate-700">
-												{selectedDocumentSourceLabel}
-											</p>
-										</div>
-										<div>
-											<p className="text-xs uppercase tracking-[0.16em] text-slate-400">
-												Created
-											</p>
-											<p className="mt-1 font-medium text-slate-700">
-												{new Date(selectedDocument.createdAt).toLocaleString()}
-											</p>
-										</div>
-									</div>
-								</div>
+						) : selectedDocumentSegmentedResultsError ? (
+							<Notice tone="error">
+								{selectedDocumentSegmentedResultsError}
+							</Notice>
+						) : selectedDocumentSegmentedResults.length > 0 ? (
+							<div className="flex gap-4 overflow-x-auto pb-2">
+								{selectedDocumentSegmentedResults.map((result) => (
+									<SegmentedResultCard
+										key={result.segmentationId}
+										result={result}
+									/>
+								))}
 							</div>
-						</div>
-					</div>
+						) : (
+							<p className="text-sm text-muted-foreground">
+								No segments of this picture yet.
+							</p>
+						)}
+					</section>
 				</div>
-			</div>
-		</div>
+
+				<div className="min-w-0 space-y-5">
+					<div className="space-y-2">
+						<Label htmlFor="picture-workflow">Workflow</Label>
+						<Select
+							value={selectedWorkflowId}
+							onValueChange={onWorkflowChange}
+							disabled={workflows.length === 0}
+						>
+							<SelectTrigger id="picture-workflow">
+								<SelectValue placeholder="Choose a workflow" />
+							</SelectTrigger>
+							<SelectContent>
+								{workflows.map((workflow) => (
+									<SelectItem key={workflow.id} value={workflow.id}>
+										{workflow.name}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Button
+							onClick={onRunSelectedWorkflow}
+							disabled={
+								workflows.length === 0 || !selectedWorkflowId || isRunning
+							}
+							className="w-full"
+						>
+							{isRunning ? <Loader2 className="animate-spin" /> : <Play />}
+							{isRunning ? "Queueing workflow..." : "Run workflow"}
+						</Button>
+						{workflows.length === 0 ? (
+							<p className="text-sm text-muted-foreground">
+								Create a workflow under Workflows first.
+							</p>
+						) : null}
+						{statusMessage ? (
+							<Notice tone={statusMessage.tone}>{statusMessage.text}</Notice>
+						) : null}
+					</div>
+
+					<dl className="space-y-1.5 border-t pt-5 text-sm">
+						{facts.map(([name, value]) => (
+							<div key={name} className="flex justify-between gap-4">
+								<dt className="shrink-0 text-muted-foreground">{name}</dt>
+								<dd className="min-w-0 text-right wrap-anywhere tabular-nums">
+									{value}
+								</dd>
+							</div>
+						))}
+					</dl>
+				</div>
+			</DialogBody>
+		</Dialog>
 	);
 }
 
@@ -826,6 +542,10 @@ export function DocumentGalleryPanel({
 	workflowApiKeys,
 	serviceApiKeys,
 	workflows,
+	showArchived,
+	searchQuery,
+	searchRun,
+	onClearSearch,
 }: {
 	initialData: DocumentsResponse;
 	organizationId: string;
@@ -834,6 +554,11 @@ export function DocumentGalleryPanel({
 	workflowApiKeys: DashboardData["workflowApiKeys"];
 	serviceApiKeys: DashboardData["serviceApiKeys"];
 	workflows: DashboardData["workflows"];
+	showArchived: boolean;
+	/** What the address searches for, or an empty text. */
+	searchQuery: string;
+	searchRun: number;
+	onClearSearch: () => void;
 }) {
 	const { lastEvent, reconnectCount } = useDashboardRealtime();
 	const fetchDocuments = useServerFn(getDocuments);
@@ -846,6 +571,7 @@ export function DocumentGalleryPanel({
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const ocrRequestIdRef = useRef(0);
 	const segmentationRequestIdRef = useRef(0);
+	const documentsRequestIdRef = useRef(0);
 	const hasAppliedInitialScopeRef = useRef(false);
 	const appliedInitialDataRef = useRef(initialData);
 
@@ -856,10 +582,10 @@ export function DocumentGalleryPanel({
 		initialData.nextCursor,
 	);
 	const [loadingMore, setLoadingMore] = useState(false);
-	const [query, setQuery] = useState("");
+	// The search that the shown documents answer.
 	const [activeQuery, setActiveQuery] = useState("");
 	const [searchError, setSearchError] = useState<string | null>(null);
-	const [searching, setSearching] = useState(false);
+	const [searching, setSearching] = useState(searchQuery.length > 0);
 	const [uploadProjectId, setUploadProjectId] = useState(projects[0]?.id ?? "");
 	const [selectedProjectFilterId, setSelectedProjectFilterId] =
 		useState(ALL_PROJECTS_FILTER);
@@ -894,7 +620,7 @@ export function DocumentGalleryPanel({
 		null,
 	);
 
-	const isSearching = activeQuery.length > 0;
+	const isSearching = searchQuery.length > 0;
 
 	const projectNameById = useMemo(
 		() => new Map(projects.map((project) => [project.id, project.name])),
@@ -1025,50 +751,38 @@ export function DocumentGalleryPanel({
 		};
 	};
 
-	const loadDocumentsForScope = useEffectEvent(
-		async ({
-			projectFilterId = selectedProjectFilterId,
-			query: nextQuery = activeQuery,
-			sourceFilterValue = selectedSourceFilterValue,
-		}: {
-			projectFilterId?: string;
-			query?: string;
-			sourceFilterValue?: string;
-		} = {}) => {
-			setSearching(true);
-			setSearchError(null);
-			try {
-				const result = await fetchDocuments({
-					data: buildDocumentsRequestData({
-						projectFilterId,
-						query: nextQuery,
-						sourceFilterValue,
-						limit: nextQuery?.trim() ? 36 : undefined,
-					}),
-				});
-				setDocuments(result.documents);
-				setNextCursor(result.nextCursor);
-				if (
-					selectedDocumentId &&
-					!result.documents.some(
-						(document) => document.id === selectedDocumentId,
-					)
-				) {
-					closeSelectedDocument();
-				}
-				return result;
-			} catch {
-				setSearchError(
-					nextQuery?.trim()
-						? "Search failed. Please try again."
-						: "Unable to refresh documents.",
-				);
-				return null;
-			} finally {
-				setSearching(false);
+	// Loads the first page for the current search and filters.
+	const loadFirstPage = useEffectEvent(async () => {
+		const nextQuery = searchQuery;
+		const requestId = ++documentsRequestIdRef.current;
+		setSearching(true);
+		setSearchError(null);
+		try {
+			const result = await fetchDocuments({
+				data: buildDocumentsRequestData({
+					query: nextQuery,
+					limit: nextQuery ? 36 : undefined,
+				}),
+			});
+			if (documentsRequestIdRef.current !== requestId) return;
+			setDocuments(result.documents);
+			setNextCursor(result.nextCursor);
+			setActiveQuery(nextQuery);
+			if (
+				selectedDocumentId &&
+				!result.documents.some((document) => document.id === selectedDocumentId)
+			) {
+				closeSelectedDocument();
 			}
-		},
-	);
+		} catch {
+			if (documentsRequestIdRef.current !== requestId) return;
+			setSearchError(
+				nextQuery ? "Search failed." : "Unable to refresh pictures.",
+			);
+		} finally {
+			if (documentsRequestIdRef.current === requestId) setSearching(false);
+		}
+	});
 
 	const refreshDocumentById = useEffectEvent(async (documentId: string) => {
 		try {
@@ -1194,9 +908,6 @@ export function DocumentGalleryPanel({
 	const selectedDocumentSourceLabel = getDocumentSourceLabel(
 		selectedDocumentAPIKey,
 	);
-	const selectedWorkflowName = selectedWorkflowId
-		? (workflowNameById.get(selectedWorkflowId) ?? null)
-		: null;
 	const selectedDocumentSegmentedResults =
 		selectedDocument && segmentedResultsDocumentId === selectedDocument.id
 			? segmentedResults
@@ -1225,7 +936,9 @@ export function DocumentGalleryPanel({
 	// Changing the tab does not run the loader, so the data can be older than the
 	// events that came while another tab was open.
 	const catchUpAfterOpening = useEffectEvent(() => {
-		if (lastEvent || reconnectCount > 0) void refreshRecentDocuments();
+		if (!isSearching && (lastEvent || reconnectCount > 0)) {
+			void refreshRecentDocuments();
+		}
 	});
 
 	useEffect(() => {
@@ -1286,37 +999,6 @@ export function DocumentGalleryPanel({
 		})();
 	});
 
-	const resetToRecentDocuments = async () => {
-		const result = await loadDocumentsForScope({ query: "" });
-		if (result) {
-			setActiveQuery("");
-		}
-	};
-
-	const runSearch = async (nextQuery: string) => {
-		const normalized = nextQuery.trim();
-		if (normalized.length === 0) {
-			await resetToRecentDocuments();
-			return;
-		}
-
-		const result = await loadDocumentsForScope({ query: normalized });
-		if (result) {
-			setActiveQuery(normalized);
-		}
-	};
-
-	const onSubmitSearch = async (event: FormEvent<HTMLFormElement>) => {
-		event.preventDefault();
-		await runSearch(query);
-	};
-
-	const clearSearch = async () => {
-		setQuery("");
-		if (!isSearching) return;
-		await resetToRecentDocuments();
-	};
-
 	const loadMore = async () => {
 		if (!nextCursor || loadingMore || isSearching) return;
 		setLoadingMore(true);
@@ -1345,7 +1027,7 @@ export function DocumentGalleryPanel({
 		if (!uploadProjectId) {
 			setUploadStatusMessage({
 				tone: "error",
-				text: "Choose a project before uploading.",
+				text: "Choose a project first.",
 			});
 			return;
 		}
@@ -1402,13 +1084,12 @@ export function DocumentGalleryPanel({
 			setSelectedSourceFilterValue(DASHBOARD_UPLOADS_FILTER);
 			setDocuments(refreshedDocuments);
 			setNextCursor(refreshedCursor);
-			setActiveQuery("");
-			setQuery("");
 			setSearchError(null);
+			if (isSearching) onClearSearch();
 			selectDocument(acknowledgedUpload.document);
 			setWorkflowStatusMessage({
 				tone: "success",
-				text: "Image uploaded. Select a workflow below to run it against this document.",
+				text: "Picture added. Choose a workflow to run on it.",
 			});
 		} catch (error) {
 			setUploadStatusMessage({
@@ -1447,7 +1128,7 @@ export function DocumentGalleryPanel({
 			});
 			setWorkflowStatusMessage({
 				tone: "success",
-				text: `${result.workflowName} queued. Check the Runs tab for progress.`,
+				text: `${result.workflowName} queued. See Runs for its progress.`,
 			});
 		} catch (error) {
 			setWorkflowStatusMessage({
@@ -1479,271 +1160,157 @@ export function DocumentGalleryPanel({
 		}
 	}, [documents, selectedDocumentId]);
 
+	// The first page comes with the loader, unless the address has a search.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a changed filter and a repeated search load again
 	useEffect(() => {
-		if (!hasAppliedInitialScopeRef.current) {
-			hasAppliedInitialScopeRef.current = true;
-			return;
-		}
-		void loadDocumentsForScope({
-			projectFilterId: selectedProjectFilterId,
-			sourceFilterValue: selectedSourceFilterValue,
-		});
-	}, [selectedProjectFilterId, selectedSourceFilterValue]);
+		const isFirst = !hasAppliedInitialScopeRef.current;
+		hasAppliedInitialScopeRef.current = true;
+		if (isFirst && !searchQuery) return;
+		void loadFirstPage();
+	}, [
+		searchQuery,
+		searchRun,
+		selectedProjectFilterId,
+		selectedSourceFilterValue,
+	]);
 
 	return (
-		<div className="space-y-4">
-			<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-				<Card className="self-start border-slate-200/60 bg-white/88 py-5 shadow-sm">
-					<CardHeader className="px-5 pb-2.5">
-						<CardTitle className="text-base sm:text-lg">Find Images</CardTitle>
-						<CardDescription>
-							Search the document library by meaning and then click an image to
-							open its workflow controls.
-						</CardDescription>
-					</CardHeader>
-					<CardContent className="space-y-3 px-5 pt-0">
-						<form
-							className="flex flex-col gap-2 sm:flex-row sm:items-center"
-							onSubmit={onSubmitSearch}
-						>
-							<div className="relative flex-1">
-								<Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-								<Input
-									value={query}
-									onChange={(event) => setQuery(event.target.value)}
-									placeholder="Search by meaning — e.g. red bike by a window"
-									className="border-slate-300 bg-white pl-9 pr-9"
-								/>
-								{query.length > 0 ? (
-									<button
-										type="button"
-										onClick={clearSearch}
-										className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
-									>
-										<X className="size-3.5" />
-									</button>
-								) : null}
-							</div>
-							<Button
-								type="submit"
-								size="sm"
-								disabled={searching}
-								className="shrink-0 sm:min-w-24"
-							>
-								{searching ? "Searching..." : "Search"}
-							</Button>
-						</form>
+		<>
+			<PageHead title="Pictures">
+				<ArchivedButton showArchived={showArchived} />
+				<input
+					ref={fileInputRef}
+					type="file"
+					accept="image/jpeg,image/png,image/webp"
+					className="hidden"
+					onChange={onFileSelected}
+				/>
+				<Button
+					title="JPG, PNG or WebP, up to 10 MB"
+					onClick={onUploadRequested}
+					disabled={!uploadProjectId || uploading}
+				>
+					{uploading ? <Loader2 className="animate-spin" /> : <Plus />}
+					{uploading ? "Uploading..." : "Add picture"}
+				</Button>
+			</PageHead>
 
-						<div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-							<p className="text-xs text-slate-500">
-								Search stays focused on discovery. Upload is handled separately
-								in the intake panel.
-							</p>
-							{isSearching ? (
-								<p className="text-xs text-slate-500">
-									Showing semantic matches for{" "}
-									<span className="font-medium text-slate-700">
-										"{activeQuery}"
-									</span>
-								</p>
-							) : (
-								<p className="text-xs text-slate-500">
-									Browse recent images or search by description.
-								</p>
-							)}
-						</div>
-
-						<div className="grid gap-3 md:grid-cols-2">
-							<div className="space-y-1.5">
-								<p className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
-									Project Filter
-								</p>
-								<Select
-									value={selectedProjectFilterId}
-									onValueChange={onProjectFilterChange}
+			<div className="mb-6 flex flex-wrap items-end gap-x-4 gap-y-3">
+				<div className="w-full sm:w-48">
+					<Label htmlFor="pictures-project">Project</Label>
+					<Select
+						value={selectedProjectFilterId}
+						onValueChange={onProjectFilterChange}
+					>
+						<SelectTrigger id="pictures-project">
+							<SelectValue placeholder="All projects" />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={ALL_PROJECTS_FILTER}>All projects</SelectItem>
+							{projects.map((project) => (
+								<SelectItem key={project.id} value={project.id}>
+									{project.name}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+				<div className="w-full sm:w-64">
+					<Label htmlFor="pictures-source">Source</Label>
+					<Select
+						value={selectedSourceFilterValue}
+						onValueChange={setSelectedSourceFilterValue}
+					>
+						<SelectTrigger id="pictures-source">
+							<SelectValue placeholder="All sources" />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value={ALL_SOURCES_FILTER}>All sources</SelectItem>
+							<SelectItem value={DASHBOARD_UPLOADS_FILTER}>
+								Dashboard uploads
+							</SelectItem>
+							{filteredApiKeys.map((apiKey) => (
+								<SelectItem
+									key={apiKey.id}
+									value={getAPIKeySourceFilterValue(apiKey.id)}
 								>
-									<SelectTrigger className="border-slate-300 bg-white">
-										<SelectValue placeholder="All projects" />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value={ALL_PROJECTS_FILTER}>
-											All projects
-										</SelectItem>
-										{projects.map((project) => (
-											<SelectItem key={project.id} value={project.id}>
-												{project.name}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</div>
-
-							<div className="space-y-1.5">
-								<p className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-500">
-									Source Filter
-								</p>
-								<Select
-									value={selectedSourceFilterValue}
-									onValueChange={setSelectedSourceFilterValue}
-								>
-									<SelectTrigger className="border-slate-300 bg-white">
-										<SelectValue placeholder="All sources" />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectItem value={ALL_SOURCES_FILTER}>
-											All sources
-										</SelectItem>
-										<SelectItem value={DASHBOARD_UPLOADS_FILTER}>
-											Dashboard uploads
-										</SelectItem>
-										{filteredApiKeys.map((apiKey) => (
-											<SelectItem
-												key={apiKey.id}
-												value={getAPIKeySourceFilterValue(apiKey.id)}
-											>
-												{selectedProjectFilterId === ALL_PROJECTS_FILTER
-													? `${getDocumentSourceLabel(apiKey)} · ${projectNameById.get(apiKey.projectId) ?? "Unknown project"}`
-													: getDocumentSourceLabel(apiKey)}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</div>
-						</div>
-
-						{searchError ? (
-							<p className="text-xs text-rose-600">{searchError}</p>
-						) : null}
-					</CardContent>
-				</Card>
-
-				<Card className="relative self-start gap-3 overflow-hidden border-amber-300/70 bg-[linear-gradient(145deg,rgba(255,251,235,0.98),rgba(255,245,225,0.96))] py-4 shadow-sm">
-					<div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-[radial-gradient(circle_at_top_left,rgba(245,158,11,0.18),transparent_55%),radial-gradient(circle_at_top_right,rgba(249,115,22,0.14),transparent_48%)]" />
-					<CardHeader className="relative gap-2 px-5 pb-0">
-						<div className="flex items-center gap-3">
-							<div className="rounded-xl border border-amber-300/60 bg-white/70 p-1.5 shadow-sm">
-								<Upload className="size-4 text-amber-700" />
-							</div>
-							<div>
-								<CardTitle className="text-base text-slate-900 sm:text-lg">
-									Add From Dashboard
-								</CardTitle>
-								<CardDescription className="text-slate-600">
-									Upload a one-off image directly into a project without binding
-									it to an API key.
-								</CardDescription>
-							</div>
-						</div>
-					</CardHeader>
-					<CardContent className="relative space-y-2.5 px-5 pt-0">
-						<input
-							ref={fileInputRef}
-							type="file"
-							accept="image/jpeg,image/png,image/webp"
-							className="hidden"
-							onChange={onFileSelected}
-						/>
-						<div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-							<p className="text-[11px] font-medium uppercase tracking-[0.16em] text-amber-700/80 sm:whitespace-nowrap">
-								Project Destination
-							</p>
-							<Select
-								value={uploadProjectId}
-								onValueChange={setUploadProjectId}
-								disabled={projects.length === 0}
-							>
-								<SelectTrigger
-									size="sm"
-									className="w-full border-amber-200 bg-white/85 sm:min-w-52"
-								>
-									<SelectValue placeholder="Choose a project" />
-								</SelectTrigger>
-								<SelectContent>
-									{projects.map((project) => (
-										<SelectItem key={project.id} value={project.id}>
-											{project.name}
-										</SelectItem>
-									))}
-								</SelectContent>
-							</Select>
-						</div>
-
-						<div className="rounded-xl border border-dashed border-amber-300/80 bg-white/65 p-3">
-							<div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-								<div className="space-y-1">
-									<p className="text-sm font-medium text-slate-800">
-										Drop in a reference image, sample photo, or manual capture.
-									</p>
-									<p className="text-xs text-slate-600">
-										Supported formats: JPG, PNG, and WebP up to 10MB.
-									</p>
-								</div>
-								<Button
-									type="button"
-									onClick={onUploadRequested}
-									disabled={!uploadProjectId || uploading}
-									size="sm"
-									className="min-w-36 bg-slate-900 text-white hover:bg-slate-800"
-								>
-									{uploading ? (
-										<>
-											<Loader2 className="mr-2 size-4 animate-spin" />
-											Uploading...
-										</>
-									) : (
-										<>
-											<Upload className="mr-2 size-4" />
-											Choose Image
-										</>
-									)}
-								</Button>
-							</div>
-						</div>
-
-						<p className="text-[11px] leading-relaxed text-slate-500">
-							New dashboard uploads appear in the gallery as independent project
-							assets. Click the image afterward to run any workflow you want.
-						</p>
-
-						{uploadStatusMessage ? (
-							<StatusNotice message={uploadStatusMessage} />
-						) : null}
-					</CardContent>
-				</Card>
+									{selectedProjectFilterId === ALL_PROJECTS_FILTER
+										? `${getDocumentSourceLabel(apiKey)} · ${projectNameById.get(apiKey.projectId) ?? "Unknown project"}`
+										: getDocumentSourceLabel(apiKey)}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+				<div className="w-full sm:ml-auto sm:w-48">
+					<Label htmlFor="pictures-destination">Add pictures to</Label>
+					<Select
+						value={uploadProjectId}
+						onValueChange={setUploadProjectId}
+						disabled={projects.length === 0}
+					>
+						<SelectTrigger id="pictures-destination">
+							<SelectValue placeholder="Choose a project" />
+						</SelectTrigger>
+						<SelectContent>
+							{projects.map((project) => (
+								<SelectItem key={project.id} value={project.id}>
+									{project.name}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
 			</div>
 
-			{documents.length === 0 ? (
-				<Card className="border-slate-200/60 bg-white/80 py-16 text-center shadow-sm">
-					<CardContent>
-						<div className="flex flex-col items-center gap-3">
-							<div className="rounded-2xl bg-slate-100 p-4">
-								<ImageIcon className="size-8 text-slate-300" />
-							</div>
-							<div>
-								<p className="text-lg font-medium text-slate-500">
-									{isSearching
-										? "No semantic matches found"
-										: "No documents uploaded yet"}
-								</p>
-								<p className="mt-1 text-sm text-slate-400">
-									{isSearching
-										? "Try a different phrase or clear the search."
-										: "Upload an image here or wait for API-key uploads to appear."}
-								</p>
-							</div>
-						</div>
-					</CardContent>
-				</Card>
-			) : searching ? (
+			{uploadStatusMessage ? (
+				<Notice tone={uploadStatusMessage.tone} className="mb-6">
+					{uploadStatusMessage.text}
+				</Notice>
+			) : null}
+			{searchError ? (
+				<Notice tone="error" className="mb-6">
+					{searchError}{" "}
+					<button
+						type="button"
+						className="rounded-sm font-medium underline underline-offset-4"
+						onClick={() => void loadFirstPage()}
+					>
+						Try again
+					</button>
+				</Notice>
+			) : null}
+			{activeQuery && !searching ? (
+				<div className="mb-4 flex min-h-8 flex-wrap items-center gap-2 text-sm">
+					<p className="min-w-0 wrap-anywhere text-secondary-foreground">
+						Closest matches for{" "}
+						<span className="font-medium text-foreground">"{activeQuery}"</span>
+					</p>
+					<Button variant="outline" size="sm" onClick={onClearSearch}>
+						Clear search
+					</Button>
+				</div>
+			) : null}
+
+			{searching ? (
 				<LoadingSkeleton />
+			) : documents.length === 0 ? (
+				activeQuery ? (
+					<Empty title="No matches">Try other words or clear the search.</Empty>
+				) : (
+					<Empty title="No pictures yet">
+						{projects.length === 0
+							? "Create a project under Keys first."
+							: "Add one here (JPG, PNG or WebP, up to 10 MB), or send one with a workflow key."}
+					</Empty>
+				)
 			) : (
 				<>
-					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					<div className={gridClassName}>
 						{documents.map((doc) => (
 							<DocumentCard
 								key={doc.id}
 								doc={doc}
-								isSelected={doc.id === selectedDocumentId}
 								onImageError={() => void refreshImageLink(doc.id)}
 								onSelect={() => selectDocument(doc)}
 								projectName={
@@ -1757,13 +1324,11 @@ export function DocumentGalleryPanel({
 					</div>
 
 					{nextCursor && !isSearching ? (
-						<div className="flex justify-center pt-2">
+						<div className="mt-8 flex justify-center">
 							<Button
-								type="button"
 								variant="outline"
 								onClick={loadMore}
 								disabled={loadingMore}
-								className="rounded-full border-slate-300 text-slate-600"
 							>
 								{loadingMore ? "Loading..." : "Load more"}
 							</Button>
@@ -1779,7 +1344,6 @@ export function DocumentGalleryPanel({
 					selectedDocumentSourceLabel={selectedDocumentSourceLabel}
 					selectedDocumentAPIKey={selectedDocumentAPIKey}
 					selectedWorkflowId={selectedWorkflowId}
-					selectedWorkflowName={selectedWorkflowName}
 					workflows={workflows}
 					runningDocumentId={runningDocumentId}
 					selectedDocumentOCRResults={selectedDocumentOCRResults}
@@ -1809,6 +1373,6 @@ export function DocumentGalleryPanel({
 				organizationName={organizationName}
 				isLauncherHidden={Boolean(selectedDocument)}
 			/>
-		</div>
+		</>
 	);
 }

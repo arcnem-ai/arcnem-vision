@@ -76,8 +76,8 @@ Cloudflare R2の場合、エンドポイントは `https://<account-id>.r2.cloud
 
 ## 試してみる
 
-- ダッシュボードの **Docs** で画像をアップロードし、**Describe and index images** を実行します。
-- または **Projects & API Keys** でワークフローキーを作成し、APIからアップロードします。ワークフローキーでのアップロードは、そのキーのワークフローを自動で実行します。[APIリファレンス](/ja/reference/api/)を参照してください。
+- ダッシュボードの **Pictures** で画像をアップロードし、**Describe and index images** を実行します。
+- または **Keys** でワークフローキーを作成し、APIからアップロードします。ワークフローキーでのアップロードは、そのキーのワークフローを自動で実行します。[APIリファレンス](/ja/reference/api/)を参照してください。
 
 各実行のステップは **Runs** で確認できます。
 

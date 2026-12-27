@@ -5,10 +5,10 @@ import { getDashboardData } from "@/features/dashboard/server-fns";
 import { getDocuments } from "@/features/documents/server/documents-data";
 import { getAgentGraphRuns } from "@/features/runs/server/runs-data";
 
-export const Route = createFileRoute("/")({
+export const Route = createFileRoute("/_dashboard")({
 	validateSearch: parseDashboardSearch,
 	loaderDeps: ({ search }) => ({
-		showArchived: search.showArchived,
+		showArchived: search.showArchived === true,
 	}),
 	component: DashboardRoute,
 	loader: async ({ deps }) => {
@@ -44,15 +44,14 @@ export const Route = createFileRoute("/")({
 });
 
 function DashboardRoute() {
-	const search = Route.useSearch();
+	const { showArchived = false } = Route.useSearch();
 	const { dashboard, documents, runs } = Route.useLoaderData();
 	return (
 		<DashboardPage
 			dashboard={dashboard}
 			documents={documents}
 			runs={runs}
-			showArchived={search.showArchived}
-			activeTab={search.tab}
+			showArchived={showArchived}
 		/>
 	);
 }

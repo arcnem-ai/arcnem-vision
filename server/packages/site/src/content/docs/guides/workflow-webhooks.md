@@ -21,7 +21,7 @@ Choose whichever surface fits. All three manage the same endpoints.
   {"url": "https://example.com/webhooks/vision"}
   ```
 
-- **Dashboard:** open **Projects & API Keys**, find the service key, expand **Webhooks**, and add the URL.
+- **Dashboard:** open **Keys**, find the service key, expand **Webhooks**, and add the URL.
 - **MCP:** with both `webhooks:read` and `webhooks:manage`, call `list_service_keys` to find the key, then `create_webhook_endpoint`.
 
 The response includes a `signingSecret` that starts with `whsec_`. **It is shown only once.** Store it with your receiver. A key can have up to five enabled endpoints.

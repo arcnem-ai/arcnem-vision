@@ -7,7 +7,7 @@ This is the canonical guidance for coding agents. `CLAUDE.md` points here. Human
 The API, configurable agent graphs, and operator dashboard are the core service.
 
 - `server/packages/api/src/`: Hono routes and middleware for authentication, uploads, documents, service execution, dashboard operations, and realtime events.
-- `server/packages/dashboard/`: React/TanStack Start dashboard. Keep domain logic in the API; the dashboard proxies auth, chat, and realtime and renders API-owned state.
+- `server/packages/dashboard/`: React/TanStack Start dashboard. Keep domain logic in the API; the dashboard proxies auth, chat, and realtime and renders API-owned state. Read `docs/dashboard-look.md` before you change a screen.
 - `server/packages/db/src/schema/`: canonical Drizzle schema (`authSchema.ts`, `projectSchema.ts`, `agentGraphSchemas.ts`, and `relationships.ts`). Migrations live in `server/packages/db/src/migrations/`.
 - `server/packages/shared/src/`: shared contracts, authorization helpers, workflow normalization, and environment access through `createEnvVarGetter`.
 - `models/agents/`: Gin/Inngest handlers, graph loading, LangGraph execution, and run tracking.

@@ -4,6 +4,7 @@ import {
 	type DashboardData,
 	type DashboardRealtimeEventInput,
 } from "@arcnem-vision/shared";
+import type { AnyRouter } from "@tanstack/react-router";
 import { Window } from "happy-dom";
 import type { ReactNode } from "react";
 import type { DocumentItem } from "@/features/documents/types";
@@ -31,6 +32,7 @@ const pageGlobals: Record<string, unknown> = {
 	document: page.document,
 	navigator: page.navigator,
 	Node: page.Node,
+	NodeFilter: page.NodeFilter,
 	Element: page.Element,
 	HTMLElement: page.HTMLElement,
 	HTMLIFrameElement: page.HTMLIFrameElement,
@@ -41,7 +43,9 @@ const pageGlobals: Record<string, unknown> = {
 	MutationObserver: page.MutationObserver,
 	ResizeObserver: page.ResizeObserver,
 	getComputedStyle: page.getComputedStyle.bind(page),
+	CustomEvent: page.CustomEvent,
 	EventSource: FakeEventSource,
+	scrollTo: () => {},
 	IS_REACT_ACT_ENVIRONMENT: true,
 };
 const previousGlobals = new Map(
@@ -85,9 +89,14 @@ mock.module("@tanstack/react-start", () => ({
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { createRootRoute, createRouter, RouterContextProvider } = await import(
-	"@tanstack/react-router"
-);
+const {
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+	Matches,
+	RouterContextProvider,
+} = await import("@tanstack/react-router");
 const { DashboardRealtimeProvider } = await import(
 	"@/features/realtime/dashboard-realtime-provider"
 );
@@ -102,7 +111,11 @@ const documentsData = await import(
 	"@/features/documents/server/documents-data"
 );
 const runsData = await import("@/features/runs/server/runs-data");
-const { updateServiceAPIKey } = await import("./server-fns");
+const { createServiceAPIKey, updateServiceAPIKey } = await import(
+	"./server-fns"
+);
+const { Dialog } = await import("@/components/ui/dialog");
+const { PictureSearch } = await import("./components/picture-search");
 
 const ORGANIZATION_ID = "org-1";
 const CREATED_AT = "2026-12-01T00:00:00.000Z";
@@ -112,14 +125,14 @@ const loaderRuns = spyOn(router, "invalidate").mockResolvedValue(undefined);
 
 let unmount: (() => Promise<void>) | null = null;
 
-async function mount(panel: () => ReactNode) {
+async function mount(panel: () => ReactNode, pageRouter: AnyRouter = router) {
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
 	const render = () =>
 		act(async () => {
 			root.render(
-				<RouterContextProvider router={router}>
+				<RouterContextProvider router={pageRouter}>
 					<DashboardRealtimeProvider organizationId={ORGANIZATION_ID}>
 						{panel()}
 					</DashboardRealtimeProvider>
@@ -189,6 +202,17 @@ async function type(input: HTMLInputElement, value: string) {
 	});
 }
 
+async function pressEnter(input: HTMLInputElement) {
+	await act(async () => {
+		input.form?.dispatchEvent(
+			new page.Event("submit", {
+				bubbles: true,
+				cancelable: true,
+			}) as unknown as Event,
+		);
+	});
+}
+
 function countCalls(fn: unknown) {
 	return calls.filter((call) => call.fn === fn).length;
 }
@@ -253,7 +277,12 @@ function documentItem(id: string): DocumentItem {
 	};
 }
 
-function gallery(documents: string[], nextCursor: string | null = null) {
+function gallery(
+	documents: string[],
+	nextCursor: string | null = null,
+	searchQuery = "",
+	searchRun = 0,
+) {
 	return (
 		<DocumentGalleryPanel
 			initialData={{ documents: documents.map(documentItem), nextCursor }}
@@ -263,6 +292,10 @@ function gallery(documents: string[], nextCursor: string | null = null) {
 			workflowApiKeys={[]}
 			serviceApiKeys={[]}
 			workflows={[]}
+			showArchived={false}
+			searchQuery={searchQuery}
+			searchRun={searchRun}
+			onClearSearch={() => {}}
 		/>
 	);
 }
@@ -283,7 +316,11 @@ function answerDocumentDetails() {
 
 test("a used API key changes its counter and does not run the loader", async () => {
 	const { container } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboardData()} showArchived={false} />
+		<ProjectAPIKeysPanel
+			title="Keys"
+			dashboard={dashboardData()}
+			showArchived={false}
+		/>
 	));
 	expect(container.textContent).toContain("4 requests");
 
@@ -302,7 +339,11 @@ test("a used API key changes its counter and does not run the loader", async () 
 test("newer loader data wins over an older counter event", async () => {
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
+		<ProjectAPIKeysPanel
+			title="Keys"
+			dashboard={dashboard}
+			showArchived={false}
+		/>
 	));
 	await send({
 		reason: "api-key-used",
@@ -323,7 +364,11 @@ test("newer loader data wins over an older counter event", async () => {
 test("an unsaved key name survives a loader run", async () => {
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
+		<ProjectAPIKeysPanel
+			title="Keys"
+			dashboard={dashboard}
+			showArchived={false}
+		/>
 	));
 	await type(inputWith(container, "Camera"), "Camera at the door");
 
@@ -343,7 +388,11 @@ test("a saved key name follows the server again", async () => {
 	answers.set(updateServiceAPIKey, () => ({}));
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
+		<ProjectAPIKeysPanel
+			title="Keys"
+			dashboard={dashboard}
+			showArchived={false}
+		/>
 	));
 	await type(inputWith(container, "Camera"), "Door");
 	await click(
@@ -359,15 +408,142 @@ test("a saved key name follows the server again", async () => {
 	expect(inputWith(container, "Renamed elsewhere")).toBeDefined();
 });
 
+test("a new key loads the list at once and keeps its secret", async () => {
+	const secret = "arcnem_not-a-real-key";
+	answers.set(createServiceAPIKey, () => ({
+		id: "key-2",
+		name: "Door",
+		start: "arcnem",
+		prefix: null,
+		value: secret,
+	}));
+	let dashboard = dashboardData();
+	const { container, render } = await mount(() => (
+		<ProjectAPIKeysPanel
+			title="Overview"
+			dashboard={dashboard}
+			showArchived={false}
+		/>
+	));
+	const name = container.querySelector<HTMLInputElement>(
+		'input[aria-label="Name of the new service key"]',
+	);
+	if (!name) throw new Error("no field for the name of a new key");
+	await type(name, "Door");
+	await pressEnter(name);
+	expect(loaderRuns).toHaveBeenCalledTimes(1);
+
+	await click(buttonWith(document.body, "Done"));
+	// The loader has not answered yet.
+	expect(container.textContent).toContain(secret);
+
+	dashboard = dashboardData();
+	const [camera] = dashboard.serviceApiKeys;
+	if (!camera) throw new Error("no key to copy");
+	dashboard.serviceApiKeys.unshift({ ...camera, id: "key-2", name: "Door" });
+	await render();
+	expect(container.textContent).toContain(secret);
+	expect(inputWith(container, "Door")).toBeDefined();
+
+	// The key was deleted elsewhere.
+	dashboard = dashboardData();
+	await render();
+	expect(container.textContent).not.toContain(secret);
+});
+
+test("a closed dialog gives the focus back", async () => {
+	let open = false;
+	let working = false;
+	const { container, render } = await mount(() => (
+		<>
+			<button type="button" disabled={working}>
+				Open
+			</button>
+			<Dialog open={open} onClose={() => {}} title="Name">
+				<input autoFocus />
+			</Dialog>
+		</>
+	));
+	const opener = buttonWith(container, "Open");
+	opener?.focus();
+
+	// A button that is disabled during its work loses the focus.
+	working = true;
+	await render();
+	opener?.blur();
+	working = false;
+	open = true;
+	await render();
+	expect(document.activeElement?.tagName).toBe("INPUT");
+
+	open = false;
+	await render();
+	// Radix gives the focus back in a timer.
+	await act(() => Bun.sleep(10));
+	expect(document.activeElement).toBe(opener ?? null);
+});
+
+async function mountPictureSearch(address: string) {
+	const onSearchAgain = mock(() => {});
+	const root = createRootRoute({
+		component: () => <PictureSearch onSearchAgain={onSearchAgain} />,
+	});
+	const searchRouter = createRouter({
+		routeTree: root.addChildren([
+			createRoute({ getParentRoute: () => root, path: "/pictures" }),
+			createRoute({ getParentRoute: () => root, path: "/keys" }),
+		]),
+		history: createMemoryHistory({ initialEntries: [address] }),
+	});
+	await searchRouter.load();
+	const { container } = await mount(() => <Matches />, searchRouter);
+	const input = container.querySelector("input");
+	if (!input) throw new Error("no search field");
+	return { input, onSearchAgain, searchRouter };
+}
+
+test("the search takes a number of the address as text and drops a list", async () => {
+	const number = await mountPictureSearch("/keys?q=42");
+	expect(number.input.value).toBe("42");
+	await pressEnter(number.input);
+	expect(number.searchRouter.state.location.pathname).toBe("/pictures");
+	expect(number.searchRouter.state.location.search).toEqual({ q: "42" });
+	expect(number.onSearchAgain).not.toHaveBeenCalled();
+
+	await unmount?.();
+	const list = await mountPictureSearch("/pictures?q=%5B1%5D");
+	expect(list.input.value).toBe("");
+});
+
+test("the same search again asks for the pictures again", async () => {
+	const { input, onSearchAgain } = await mountPictureSearch(
+		"/pictures?q=red%20bike",
+	);
+	await pressEnter(input);
+	expect(onSearchAgain).toHaveBeenCalledTimes(1);
+
+	await unmount?.();
+	answers.set(documentsData.getDocuments, () => ({
+		documents: [documentItem("match")],
+		nextCursor: null,
+	}));
+	let run = 0;
+	const { render } = await mount(() => gallery([], null, "red bike", run));
+	expect(countCalls(documentsData.getDocuments)).toBe(1);
+	run = 1;
+	await render();
+	expect(countCalls(documentsData.getDocuments)).toBe(2);
+});
+
 test("search results survive a loader run", async () => {
 	answers.set(documentsData.getDocuments, () => ({
 		documents: [documentItem("match")],
 		nextCursor: null,
 	}));
 	let recent = ["recent-1"];
-	const { container, render } = await mount(() => gallery(recent));
-	await type(inputWith(container, ""), "red bike");
-	await click(buttonWith(container, "Search"));
+	const { container, render } = await mount(() =>
+		gallery(recent, null, "red bike"),
+	);
 	expect(shownDocuments(container)).toEqual(["about match"]);
 
 	recent = ["recent-2", "recent-1"];
@@ -375,6 +551,32 @@ test("search results survive a loader run", async () => {
 
 	expect(container.textContent).toContain('"red bike"');
 	expect(shownDocuments(container)).toEqual(["about match"]);
+});
+
+test("the search of the address loads, tries again and ends", async () => {
+	let isDown = true;
+	answers.set(documentsData.getDocuments, ({ data }) => {
+		if (isDown) throw new Error("search is down");
+		return {
+			documents: [documentItem(data.query ? "match" : "recent")],
+			nextCursor: null,
+		};
+	});
+	let query = "red bike";
+	const { container, render } = await mount(() =>
+		gallery(["recent"], null, query),
+	);
+	expect(calls.at(-1)?.data).toMatchObject({ query: "red bike" });
+	expect(container.textContent).toContain("Search failed");
+
+	isDown = false;
+	await click(buttonWith(container, "Try again"));
+	expect(shownDocuments(container)).toEqual(["about match"]);
+	expect(container.textContent).not.toContain("Search failed");
+
+	query = "";
+	await render();
+	expect(shownDocuments(container)).toEqual(["about recent"]);
 });
 
 test("loaded pages survive a loader run, which still adds new documents", async () => {
@@ -408,7 +610,7 @@ test("opening and closing a document does not handle the last event again", asyn
 	expect(countCalls(documentsData.getDocument)).toBe(1);
 
 	await click(container.querySelector('img[alt="about b"]')?.closest("button"));
-	await click(buttonWith(container, "Close"));
+	await click(document.querySelector('button[aria-label="Close picture"]'));
 
 	expect(countCalls(documentsData.getDocument)).toBe(1);
 	expect(countCalls(documentsData.getDocumentOCRResults)).toBe(1);

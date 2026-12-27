@@ -63,6 +63,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Image size.** Every image is fitted to 2048 pixels per side before a model sees it, WebP too. An image over 16384 by 12288 pixels is refused with a clear error.
 - **One MCP session per run.** The tool calls of a run share one session instead of opening one each.
 - **Image models are repeated.** A request to Replicate is tried up to three times when Replicate is busy, limits the rate or cannot be reached. A job that Replicate may have accepted is never submitted again.
+- **A new, quiet base for the dashboard.** One set of colors, sizes, corners and icons replaces the old look, with Inter bundled. Overview, Pictures, Workflows, Runs and Keys each have their own address, and the picture search is in the top bar. Old `/?tab=` links still open. [docs/dashboard-look.md](docs/dashboard-look.md) describes the look.
 
 ### Removed
 

@@ -3,9 +3,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Notice } from "@/components/ui/notice";
 import { addOpenRouterModel } from "@/features/dashboard/server-fns";
 import type { StatusMessage } from "@/features/dashboard/types";
-import { cn } from "@/lib/utils";
 
 /** Adds one OpenRouter model to the catalog, with what OpenRouter says it can do. */
 export function AddOpenRouterModel({
@@ -64,7 +65,7 @@ export function AddOpenRouterModel({
 		return (
 			<button
 				type="button"
-				className="mt-1 text-[11px] font-medium text-sky-700 underline-offset-2 hover:underline"
+				className="mt-2 rounded-sm text-sm font-medium underline underline-offset-4"
 				onClick={() => setIsOpen(true)}
 			>
 				Add a model from OpenRouter
@@ -74,18 +75,13 @@ export function AddOpenRouterModel({
 
 	return (
 		<form
-			className="mt-2 space-y-1 rounded-md border border-slate-200 bg-white p-2"
+			className="mt-2 space-y-2 rounded-md border p-3"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void add();
 			}}
 		>
-			<label
-				htmlFor="canvas-openrouter-model"
-				className="block text-xs font-medium text-slate-700"
-			>
-				Model ID on OpenRouter
-			</label>
+			<Label htmlFor="canvas-openrouter-model">Model ID on OpenRouter</Label>
 			<div className="flex gap-2">
 				<Input
 					id="canvas-openrouter-model"
@@ -93,24 +89,18 @@ export function AddOpenRouterModel({
 					onChange={(event) => setModelId(event.target.value)}
 					placeholder="mistralai/mistral-5-flash"
 				/>
-				<Button type="submit" disabled={isAdding || !modelId.trim()}>
+				<Button
+					type="submit"
+					variant="outline"
+					disabled={isAdding || !modelId.trim()}
+				>
 					{isAdding ? "Adding..." : "Add"}
 				</Button>
 			</div>
-			<p className="text-[11px] text-slate-500">
+			<p className="text-sm text-muted-foreground">
 				Adding a model again updates what it can do.
 			</p>
-			{message ? (
-				<p
-					role="status"
-					className={cn(
-						"text-[11px]",
-						message.tone === "success" ? "text-emerald-700" : "text-rose-700",
-					)}
-				>
-					{message.text}
-				</p>
-			) : null}
+			{message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 		</form>
 	);
 }
@@ -130,13 +120,13 @@ export function OpenRouterHosts({ model }: { model: WorkflowModelOption }) {
 	const others = names(false);
 	const keeping = names(true);
 	return (
-		<div className="mt-1 space-y-1 text-[11px] leading-relaxed text-slate-600">
+		<div className="mt-2 space-y-1 text-sm text-secondary-foreground">
 			<p>
 				OpenRouter sees this node's input and passes it to one of the model's
 				hosts{others ? `: ${others}` : ""}.
 			</p>
 			{keeping ? (
-				<p className="text-amber-800">
+				<p>
 					These hosts may keep a request for a time to check for abuse:{" "}
 					{keeping}.
 				</p>

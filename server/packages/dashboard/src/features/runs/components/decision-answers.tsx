@@ -1,3 +1,5 @@
+import { Table, TableCell, TableHead } from "@/components/ui/table";
+
 const DECISION_PROVENANCE_PREFIX = "__decision:";
 
 type DecisionAnswerRow = {
@@ -153,32 +155,30 @@ export function extractDecisionSummary(
 
 export function DecisionAnswers({ summary }: { summary: DecisionSummary }) {
 	return (
-		<div className="mb-2 space-y-1">
-			<div className="overflow-x-auto rounded-md border border-slate-200">
-				<table className="w-full text-left text-xs text-slate-700">
-					<thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
-						<tr>
-							<th className="px-2 py-1 font-medium">Question</th>
-							<th className="px-2 py-1 font-medium">Type</th>
-							<th className="px-2 py-1 font-medium">Answer</th>
-							<th className="px-2 py-1 font-medium">Confidence</th>
-							<th className="px-2 py-1 font-medium">Probabilities</th>
+		<div className="space-y-1.5">
+			<Table>
+				<thead>
+					<tr>
+						<TableHead>Question</TableHead>
+						<TableHead>Type</TableHead>
+						<TableHead>Answer</TableHead>
+						<TableHead>Confidence</TableHead>
+						<TableHead>Probabilities</TableHead>
+					</tr>
+				</thead>
+				<tbody>
+					{summary.rows.map((row) => (
+						<tr key={row.name}>
+							<TableCell>{row.name}</TableCell>
+							<TableCell>{row.type}</TableCell>
+							<TableCell>{row.answer}</TableCell>
+							<TableCell>{row.confidence}</TableCell>
+							<TableCell>{row.probabilities}</TableCell>
 						</tr>
-					</thead>
-					<tbody>
-						{summary.rows.map((row) => (
-							<tr key={row.name} className="border-t border-slate-100">
-								<td className="px-2 py-1 font-mono">{row.name}</td>
-								<td className="px-2 py-1">{row.type}</td>
-								<td className="px-2 py-1 tabular-nums">{row.answer}</td>
-								<td className="px-2 py-1 tabular-nums">{row.confidence}</td>
-								<td className="px-2 py-1 tabular-nums">{row.probabilities}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
-			<p className="text-[11px] text-slate-400">
+					))}
+				</tbody>
+			</Table>
+			<p className="text-sm text-muted-foreground tabular-nums">
 				{summary.answeredBy ? `${summary.answeredBy} · ` : null}
 				{summary.inputTokens ?? "—"} input tokens ·{" "}
 				{summary.latencyMs === null ? "—" : `${summary.latencyMs}ms`}

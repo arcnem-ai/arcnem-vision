@@ -1,38 +1,53 @@
 import { describe, expect, test } from "bun:test";
 import {
-	DEFAULT_DASHBOARD_TAB,
 	parseDashboardSearch,
+	parsePicturesSearch,
+	sectionOfOldLink,
 } from "./dashboard-navigation";
 
 describe("parseDashboardSearch", () => {
-	test("defaults missing values for dashboard navigation", () => {
-		expect(parseDashboardSearch({})).toEqual({
-			showArchived: false,
-			tab: DEFAULT_DASHBOARD_TAB,
-		});
+	test("keeps the address short while archived items are hidden", () => {
+		expect(parseDashboardSearch({})).toEqual({});
+		expect(parseDashboardSearch({ showArchived: false })).toEqual({});
+		expect(parseDashboardSearch({ showArchived: "no" })).toEqual({});
 	});
 
-	test("accepts supported tab values and archived flag strings", () => {
-		expect(
-			parseDashboardSearch({
-				showArchived: "true",
-				tab: "documents-view",
-			}),
-		).toEqual({
+	test("shows archived items for true as a value and as text", () => {
+		expect(parseDashboardSearch({ showArchived: true })).toEqual({
 			showArchived: true,
-			tab: "documents-view",
+		});
+		expect(parseDashboardSearch({ showArchived: "true" })).toEqual({
+			showArchived: true,
 		});
 	});
+});
 
-	test("falls back to the default tab for invalid values", () => {
-		expect(
-			parseDashboardSearch({
-				showArchived: true,
-				tab: "settings-view",
-			}),
-		).toEqual({
-			showArchived: true,
-			tab: DEFAULT_DASHBOARD_TAB,
-		});
+describe("parsePicturesSearch", () => {
+	test("reads a search, also one that looks like a number or a boolean", () => {
+		expect(parsePicturesSearch({ q: " red bike " })).toEqual({ q: "red bike" });
+		expect(parsePicturesSearch({ q: 42 })).toEqual({ q: "42" });
+		expect(parsePicturesSearch({ q: true })).toEqual({ q: "true" });
+	});
+
+	test("drops an empty search and other values", () => {
+		expect(parsePicturesSearch({ q: "  " })).toEqual({});
+		expect(parsePicturesSearch({ q: ["a"] })).toEqual({});
+		expect(parsePicturesSearch({})).toEqual({});
+	});
+});
+
+describe("sectionOfOldLink", () => {
+	test("finds the section of each old tab", () => {
+		expect(sectionOfOldLink({ tab: "project-view" })).toBe("/keys");
+		expect(sectionOfOldLink({ tab: "workflow-view" })).toBe("/workflows");
+		expect(sectionOfOldLink({ tab: "documents-view" })).toBe("/pictures");
+		expect(sectionOfOldLink({ tab: "runs-view" })).toBe("/runs");
+	});
+
+	test("leaves every other address alone", () => {
+		expect(sectionOfOldLink({})).toBeNull();
+		expect(sectionOfOldLink({ tab: "settings-view" })).toBeNull();
+		expect(sectionOfOldLink({ tab: "toString" })).toBeNull();
+		expect(sectionOfOldLink(undefined)).toBeNull();
 	});
 });

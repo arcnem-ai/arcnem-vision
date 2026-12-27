@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
 	Select,
 	SelectContent,
@@ -16,9 +17,6 @@ type DecisionQuestionDraft = {
 	choices?: DecisionOptionDraft[];
 	levels?: DecisionOptionDraft[];
 };
-
-const labelClassName =
-	"mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600";
 
 function readString(value: unknown) {
 	return typeof value === "string" ? value : "";
@@ -106,7 +104,7 @@ function OptionsEditor({
 
 	return (
 		<div className="space-y-1">
-			<p className={labelClassName}>{label}</p>
+			<p className="text-sm font-medium text-secondary-foreground">{label}</p>
 			{options.map((option, index) => (
 				<div
 					// Options have no stable ID; values are edited in place.
@@ -173,24 +171,19 @@ export function DecisionQuestionsEditor({
 
 	return (
 		<div className="space-y-2">
-			<p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-				Questions
-			</p>
+			<h4 className="text-sm font-semibold">Questions</h4>
 			{questions.length === 0 ? (
-				<p className="text-xs text-slate-500">Add at least one question.</p>
+				<p className="text-sm text-muted-foreground">
+					Add at least one question.
+				</p>
 			) : null}
 			{questions.map((question, index) => {
 				const idPrefix = `canvas-decision-question-${index}`;
 				return (
-					<div
-						key={idPrefix}
-						className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2"
-					>
+					<div key={idPrefix} className="space-y-3 rounded-md border p-3">
 						<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 							<div>
-								<label htmlFor={`${idPrefix}-name`} className={labelClassName}>
-									Name
-								</label>
+								<Label htmlFor={`${idPrefix}-name`}>Name</Label>
 								<Input
 									id={`${idPrefix}-name`}
 									value={question.name}
@@ -204,14 +197,14 @@ export function DecisionQuestionsEditor({
 								/>
 							</div>
 							<div>
-								<p className={labelClassName}>Type</p>
+								<Label htmlFor={`${idPrefix}-type`}>Type</Label>
 								<Select
 									value={question.type}
 									onValueChange={(value) =>
 										updateQuestion(index, withType(question, value))
 									}
 								>
-									<SelectTrigger className="w-full min-w-0">
+									<SelectTrigger id={`${idPrefix}-type`}>
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
@@ -223,13 +216,8 @@ export function DecisionQuestionsEditor({
 							</div>
 						</div>
 						<div>
-							<label
-								htmlFor={`${idPrefix}-instructions`}
-								className={labelClassName}
-							>
-								Instructions
-							</label>
-							<textarea
+							<Label htmlFor={`${idPrefix}-instructions`}>Instructions</Label>
+							<Textarea
 								id={`${idPrefix}-instructions`}
 								rows={2}
 								value={question.instructions}
@@ -239,7 +227,6 @@ export function DecisionQuestionsEditor({
 										instructions: event.target.value,
 									})
 								}
-								className="w-full rounded-md border border-slate-900/15 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-900/40 focus:ring-2 focus:ring-sky-200"
 							/>
 						</div>
 						{question.type === "choice" ? (
@@ -292,7 +279,7 @@ export function DecisionQuestionsEditor({
 			>
 				Add question
 			</Button>
-			<p className="text-[11px] text-slate-500">
+			<p className="text-sm text-muted-foreground">
 				Score levels go from lowest to highest. Names start with a letter and
 				use letters, digits and underscores.
 			</p>

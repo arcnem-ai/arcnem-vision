@@ -1,15 +1,21 @@
 # Arcnem Vision Dashboard
 
-React dashboard for managing projects, workflow keys, service keys, workflows, uploaded documents, grounded Docs-tab chat, and live run inspection.
+React dashboard for managing projects, workflow keys, service keys, workflows, uploaded documents, grounded picture chat, and live run inspection.
 
 ## What this package does
 
-- **Projects & API Keys tab**: create projects, issue workflow keys bound to default workflows, and manage service keys for broader orchestration.
-- **Workflow Library tab**: create/edit graph workflows with a visual canvas, browse reusable templates, generate draft graphs from a natural-language brief, and start a new workflow from any template.
-- **Docs tab**: browse uploads, run semantic search, ask grounded questions across the current collection, upload directly from the dashboard, inspect related OCR and segmented outputs, and queue workflows against any document.
-- **Runs tab**: inspect execution history and per-step state changes with realtime refresh.
+Each section has its own address in the top bar. `/` is the overview, which opens projects and keys for now. Old `/?tab=` links still open their section.
+
+- **Keys** (`/keys`): create projects, issue workflow keys bound to default workflows, and manage service keys for broader orchestration.
+- **Workflows** (`/workflows`): create/edit graph workflows with a visual canvas, browse reusable templates, generate draft graphs from a natural-language brief, and start a new workflow from any template.
+- **Pictures** (`/pictures`): browse uploads, run semantic search from the top bar (`?q=`), ask grounded questions across the current collection, upload directly from the dashboard, inspect related OCR and segmented outputs, and queue workflows against any document.
+- **Runs** (`/runs`): inspect execution history and per-step state changes with realtime refresh.
 
 The dashboard runs as a TanStack Start app and talks to the API server for data and mutations.
+
+## The look
+
+[docs/dashboard-look.md](../../../docs/dashboard-look.md) describes it. `styles.css` has every color, size and corner, and `src/components/ui` has the one button, input, dialog and so on. `src/look.test.ts` fails when a screen uses anything else.
 
 ## Local development
 
@@ -36,8 +42,8 @@ Dashboard chat, realtime, auth, and AI workflow draft generation all proxy throu
 
 ## Workflow editor notes
 
-- Operators can click **Generate With AI** to describe a workflow and open an unsaved draft seeded from the live model and tool catalog.
-- The Workflow Library exposes a searchable template picker. Operators can search by workflow name, node role, or tool, then clone a template into a new workflow canvas.
+- Operators can click **Generate with AI** to describe a workflow and open an unsaved draft seeded from the live model and tool catalog.
+- **Workflows** has a searchable template picker. Operators can search by workflow name, node role, or tool, then clone a template into a new workflow canvas.
 - Started workflows keep their source template provenance on `agent_graph_template_id` and `agent_graph_template_version_id`.
 - Node types: `worker`, `supervisor`, `decision`, `condition`, `tool`
 - Worker/supervisor nodes require an OpenAI, Anthropic, Google or OpenRouter chat model. **Add a model from OpenRouter** in the node inspector adds one by its ID, and the model select only lists OpenRouter models that can do what the node needs (images, tools, a forced tool call, structured output, reasoning). Run details show which model and host answered, with tokens and cost

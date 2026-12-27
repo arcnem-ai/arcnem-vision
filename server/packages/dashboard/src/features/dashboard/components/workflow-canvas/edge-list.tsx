@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+
 export function WorkflowEdgeList({
 	edges,
 	onRemoveEdge,
@@ -11,28 +13,26 @@ export function WorkflowEdgeList({
 	}));
 
 	return (
-		<div className="space-y-2">
-			<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-				Edges
-			</p>
+		<div>
+			<h3 className="mb-1 text-sm font-semibold">Edges</h3>
 			{edgeList.length === 0 ? (
-				<p className="text-sm text-slate-500">No edges yet.</p>
+				<p className="text-sm text-muted-foreground">No edges yet.</p>
 			) : (
 				edgeList.map((edge) => (
 					<div
 						key={edge.key}
-						className="flex items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2 py-1 text-sm"
+						className="flex items-center justify-between gap-2 text-sm"
 					>
-						<span className="truncate">
+						<span className="min-w-0 truncate">
 							{edge.fromNode} → {edge.toNode}
 						</span>
-						<button
-							type="button"
-							className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+						<Button
+							variant="ghost"
+							size="sm"
 							onClick={() => onRemoveEdge(edge.key)}
 						>
 							Remove
-						</button>
+						</Button>
 					</div>
 				))
 			)}

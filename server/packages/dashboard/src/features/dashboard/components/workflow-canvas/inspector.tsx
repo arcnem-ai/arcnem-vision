@@ -1,6 +1,7 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Notice } from "@/components/ui/notice";
 import {
 	Select,
 	SelectContent,
@@ -14,7 +15,6 @@ import type {
 	WorkflowTemplateVisibility,
 	WorkflowToolOption,
 } from "@/features/dashboard/types";
-import { cn } from "@/lib/utils";
 import { WorkflowEdgeList } from "./edge-list";
 import { SelectedNodePanel } from "./selected-node-panel";
 import type { EditorNode } from "./shared";
@@ -76,34 +76,17 @@ export function WorkflowCanvasInspector({
 	saveLabel: string;
 }) {
 	return (
-		<div className="overflow-y-auto border-l border-slate-900/10 bg-white/80 p-4">
-			<div className="space-y-3">
-				<h3 className="font-display text-lg text-slate-900">Inspector</h3>
-				{localError ? (
-					<div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
-						{localError}
-					</div>
-				) : null}
+		<div className="border-t p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+			<div className="space-y-4">
+				{localError ? <Notice tone="error">{localError}</Notice> : null}
 				{saveMessage ? (
-					<div
-						className={cn(
-							"rounded-lg px-3 py-2 text-sm",
-							saveMessage.tone === "success"
-								? "border border-emerald-200 bg-emerald-50 text-emerald-800"
-								: "border border-rose-200 bg-rose-50 text-rose-800",
-						)}
-					>
-						{saveMessage.text}
-					</div>
+					<Notice tone={saveMessage.tone}>{saveMessage.text}</Notice>
 				) : null}
 
 				<div>
-					<label
-						htmlFor="canvas-workflow-name"
-						className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-					>
+					<Label htmlFor="canvas-workflow-name">
 						{showTemplateVisibility ? "Template name" : "Workflow name"}
-					</label>
+					</Label>
 					<Input
 						id="canvas-workflow-name"
 						value={name}
@@ -115,27 +98,19 @@ export function WorkflowCanvasInspector({
 				</div>
 
 				<div>
-					<label
-						htmlFor="canvas-workflow-description"
-						className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-					>
-						Description
-					</label>
-					<textarea
+					<Label htmlFor="canvas-workflow-description">Description</Label>
+					<Textarea
 						id="canvas-workflow-description"
 						value={description}
 						onChange={(event) => onChangeDescription(event.target.value)}
 						rows={3}
-						className="w-full rounded-md border border-slate-900/15 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-900/40 focus:ring-2 focus:ring-sky-200"
 					/>
 				</div>
 
 				<div>
-					<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-						Entry node
-					</p>
+					<Label htmlFor="canvas-workflow-entry">Entry node</Label>
 					<Select value={entryNode} onValueChange={onChangeEntryNode}>
-						<SelectTrigger>
+						<SelectTrigger id="canvas-workflow-entry">
 							<SelectValue placeholder="Select entry node" />
 						</SelectTrigger>
 						<SelectContent>
@@ -150,16 +125,16 @@ export function WorkflowCanvasInspector({
 
 				{showTemplateVisibility ? (
 					<div className="space-y-2">
-						<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
+						<Label htmlFor="canvas-template-visibility">
 							Template visibility
-						</p>
+						</Label>
 						<Select
 							value={templateVisibility}
 							onValueChange={(value) =>
 								onChangeTemplateVisibility(value as WorkflowTemplateVisibility)
 							}
 						>
-							<SelectTrigger>
+							<SelectTrigger id="canvas-template-visibility">
 								<SelectValue placeholder="Select visibility" />
 							</SelectTrigger>
 							<SelectContent>
@@ -170,14 +145,12 @@ export function WorkflowCanvasInspector({
 							</SelectContent>
 						</Select>
 						{versioningHint ? (
-							<p className="text-xs leading-5 text-slate-500">
-								{versioningHint}
-							</p>
+							<p className="text-sm text-muted-foreground">{versioningHint}</p>
 						) : null}
 					</div>
 				) : null}
 
-				<hr className="border-slate-200" />
+				<hr />
 
 				{selectedNode ? (
 					<SelectedNodePanel
@@ -190,12 +163,12 @@ export function WorkflowCanvasInspector({
 						onAddEdgeToEnd={onAddEdgeToEnd}
 					/>
 				) : (
-					<p className="text-sm text-slate-500">
+					<p className="text-sm text-muted-foreground">
 						Select a node on the canvas to edit its properties.
 					</p>
 				)}
 
-				<hr className="border-slate-200" />
+				<hr />
 
 				<WorkflowEdgeList edges={edges} onRemoveEdge={onRemoveEdge} />
 
@@ -208,11 +181,10 @@ export function WorkflowCanvasInspector({
 					</Button>
 				</div>
 				{nodeValidationMessage ? (
-					<p className="text-xs text-slate-500">{nodeValidationMessage}</p>
+					<p className="text-sm text-muted-foreground">
+						{nodeValidationMessage}
+					</p>
 				) : null}
-				<Badge variant="outline" className="mt-2">
-					Live editor
-				</Badge>
 			</div>
 		</div>
 	);
