@@ -372,7 +372,7 @@ export const agentGraphRunsRelations = relations(
 			fields: [agentGraphRuns.projectId],
 			references: [projects.id],
 		}),
-		agentGraphRunReviews: one(agentGraphRunReviews),
+		agentGraphRunReviews: many(agentGraphRunReviews),
 		agentGraphRunSteps: many(agentGraphRunSteps),
 		modelInferenceCalls: many(modelInferenceCalls),
 	}),

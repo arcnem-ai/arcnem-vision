@@ -272,9 +272,10 @@ export const agentGraphRuns = pgTable(
 	],
 );
 
-// A person looked at a run that needs review and agrees with it. The state of the
-// run stays what it was. Only the API uses this table, so the agents cannot
-// overwrite a review.
+// What a person said about the result of a run: right, or wrong and what would be
+// right. The state of the run stays what it was. A review that was taken back
+// keeps its row with undone_at, so a run has at most one review that stands. Only
+// the API uses this table, so the agents cannot overwrite a review.
 export const agentGraphRunReviews = pgTable(
 	"agent_graph_run_reviews",
 	{
@@ -286,9 +287,31 @@ export const agentGraphRunReviews = pgTable(
 		userId: uuid("user_id").references(() => users.id, {
 			onDelete: "set null",
 		}),
+		// right or wrong. Every review from before this column said right.
+		verdict: text().notNull().default("right"),
+		note: text(),
+		correctAnswer: text("correct_answer"),
+		// What the person judged, as it was shown: the answer, its question, and the
+		// step and the model that gave it. A later edit of the workflow changes how
+		// an old run reads. Null when the run had none, and in older reviews.
+		answer: text(),
+		question: text(),
+		nodeKey: text("node_key"),
+		modelProvider: text("model_provider"),
+		modelName: text("model_name"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
+		undoneAt: timestamp("undone_at"),
+		undoneByUserId: uuid("undone_by_user_id").references(() => users.id, {
+			onDelete: "set null",
+		}),
 	},
-	(t) => [uniqueIndex("agent_graph_run_reviews_run_id_uidx").on(t.runId)],
+	(t) => [
+		uniqueIndex("agent_graph_run_reviews_standing_run_id_uidx")
+			.on(t.runId)
+			.where(sql`${t.undoneAt} is null`),
+		// The rows that go with a deleted run, also those that were taken back.
+		index("agent_graph_run_reviews_run_id_idx").on(t.runId),
+	],
 );
 
 export const agentGraphRunSteps = pgTable(
