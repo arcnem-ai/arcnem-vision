@@ -29,6 +29,10 @@ func (e *DecisionAPIError) Error() string {
 	return fmt.Sprintf("decision request failed (status=%d code=%s)", e.HTTPStatusCode, e.Code)
 }
 
+func (e *DecisionAPIError) httpStatus() int   { return e.HTTPStatusCode }
+func (e *DecisionAPIError) errorCode() string { return e.Code }
+func (e *DecisionAPIError) hint() string      { return "" }
+
 // DecisionResponseError is a 2xx response the adapter could not map. Reason
 // is a fixed short text and never includes body content.
 type DecisionResponseError struct {
@@ -50,21 +54,20 @@ func (e *DecisionInputError) Error() string {
 }
 
 // postDecision sends one JSON request and returns the body of a 2xx response.
-// Any other status becomes a DecisionAPIError with the code errorCode finds.
+// Any other status becomes the error that failure returns. The headers hold the
+// provider's authorization.
 func postDecision(
 	ctx context.Context,
 	client *http.Client,
 	url string,
-	apiKey string,
 	headers map[string]string,
 	body []byte,
-	errorCode func(body []byte) string,
+	failure func(status int, body []byte) error,
 ) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("decision request could not be created")
 	}
-	request.Header.Set("Authorization", "Bearer "+apiKey)
 	request.Header.Set("Content-Type", "application/json")
 	for name, value := range headers {
 		request.Header.Set(name, value)
@@ -80,9 +83,13 @@ func postDecision(
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, &DecisionAPIError{HTTPStatusCode: response.StatusCode, Code: errorCode(responseBody)}
+		return nil, failure(response.StatusCode, responseBody)
 	}
 	return responseBody, nil
+}
+
+func bearerHeader(apiKey string) map[string]string {
+	return map[string]string{"Authorization": "Bearer " + apiKey}
 }
 
 func sanitizeDecisionErrorCode(code string) string {

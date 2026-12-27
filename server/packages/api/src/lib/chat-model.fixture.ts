@@ -8,7 +8,15 @@ type Reply =
 	| { tool: string; input: Record<string, unknown> }
 	| { refusal: true }
 	| { truncated: string }
-	| { status: number; message: string; metadata?: Record<string, unknown> }
+	| {
+			status: number;
+			message: string;
+			metadata?: Record<string, unknown>;
+			/** Google's name of the error. */
+			code?: string;
+	  }
+	/** Sent as it is. */
+	| { status: number; body: unknown }
 	/** Sent as it is, with status 200. */
 	| { raw: Record<string, unknown> };
 
@@ -98,6 +106,43 @@ function claudeReply(reply: AnswerReply, id: number) {
 	};
 }
 
+function geminiReply(reply: AnswerReply, id: number) {
+	const said = (text: string) => ({
+		type: "model_output",
+		content: [{ type: "text", text }],
+	});
+	const [status, step] =
+		"text" in reply
+			? ["completed", said(reply.text)]
+			: "truncated" in reply
+				? ["incomplete", said(reply.truncated)]
+				: "refusal" in reply
+					? ["failed", null]
+					: [
+							"requires_action",
+							{
+								type: "function_call",
+								id: `call_${id}`,
+								name: reply.tool,
+								arguments: reply.input,
+							},
+						];
+	return {
+		id: `v1_${id}`,
+		object: "interaction",
+		model: "fake",
+		status,
+		steps: step ? [{ type: "thought", signature: `sig_${id}` }, step] : [],
+		...(step ? {} : { errors: [{ code: "safety", message: "private" }] }),
+		usage: {
+			total_input_tokens: 10,
+			total_output_tokens: 3,
+			total_thought_tokens: 2,
+			total_tokens: 15,
+		},
+	};
+}
+
 const REJECTED_SCHEMA_KEYS = [
 	"minimum",
 	"maximum",
@@ -154,18 +199,45 @@ function openRouterRejection(body: any) {
 	return key ? `text.format.schema: ${key} is not supported` : null;
 }
 
+// The request rules of Google's Interactions API that differ from the others'.
+// biome-ignore lint/suspicious/noExplicitAny: provider request bodies are asserted field by field
+function geminiRejection(body: any, request: Request) {
+	if (request.headers.has("authorization")) return "a key is not a token";
+	if (body.store !== false) return "Google would keep the request";
+	if (body.generation_config?.top_k !== undefined)
+		return "top_k is not supported";
+	if (body.input.at(-1)?.type === "model_output")
+		return "the input must end with a user's step";
+	const calls = body.input.filter(
+		(step: { type: string }) => step.type === "function_call",
+	);
+	for (const call of calls) {
+		if (body.input[body.input.indexOf(call) - 1]?.type !== "thought")
+			return "a tool call lost its thought";
+	}
+	const format = body.response_format;
+	if (
+		format &&
+		!(format.type === "text" && format.mime_type === "application/json")
+	)
+		return "response_format is not in the documented form";
+	return null;
+}
+
 export function startFakeProvider(
 	provider: ChatModelProvider,
 	replies: Reply[],
 ) {
 	const requests: RecordedRequest[] = [];
-	const failure = (status: number, message: string, extra = {}) =>
+	const failure = (status: number, message: string, extra = {}, code = "") =>
 		Response.json(
-			provider === "OPENAI"
-				? { error: { message, type: "fake_error", code: null } }
-				: provider === "OPENROUTER"
-					? { error: { code: status, message, metadata: extra } }
-					: { type: "error", error: { type: "fake_error", message } },
+			provider === "GOOGLE"
+				? { error: { code, message } }
+				: provider === "OPENAI"
+					? { error: { message, type: "fake_error", code: null } }
+					: provider === "OPENROUTER"
+						? { error: { code: status, message, metadata: extra } }
+						: { type: "error", error: { type: "fake_error", message } },
 			{ status, headers: { "retry-after": "0" } },
 		);
 	const server = Bun.serve({
@@ -178,16 +250,24 @@ export function startFakeProvider(
 				body,
 				authorized:
 					request.headers.get("authorization") === `Bearer ${FAKE_KEY}` ||
-					request.headers.get("x-api-key") === FAKE_KEY,
+					request.headers.get("x-api-key") === FAKE_KEY ||
+					request.headers.get("x-goog-api-key") === FAKE_KEY,
 			});
 			const reply = replies[id - 1];
 			if (!reply) return failure(400, "unexpected extra request");
+			if ("body" in reply)
+				return Response.json(reply.body, { status: reply.status });
 			if ("status" in reply)
-				return failure(reply.status, reply.message, reply.metadata);
+				return failure(reply.status, reply.message, reply.metadata, reply.code);
 			if ("raw" in reply) return Response.json(reply.raw);
 			if (provider === "OPENROUTER") {
 				const rejection = openRouterRejection(body);
 				if (rejection) return failure(400, rejection);
+			}
+			if (provider === "GOOGLE") {
+				const rejection = geminiRejection(body, request);
+				if (rejection) return failure(400, rejection);
+				return Response.json(geminiReply(reply, id));
 			}
 			if (provider !== "ANTHROPIC")
 				return Response.json(openAIReply(reply, id));
@@ -198,7 +278,7 @@ export function startFakeProvider(
 	});
 	return {
 		requests,
-		baseURL: `http://127.0.0.1:${server.port}${provider === "ANTHROPIC" ? "" : "/v1"}`,
+		baseURL: `http://127.0.0.1:${server.port}${["ANTHROPIC", "GOOGLE"].includes(provider) ? "" : "/v1"}`,
 		stop: () => server.stop(true),
 	};
 }

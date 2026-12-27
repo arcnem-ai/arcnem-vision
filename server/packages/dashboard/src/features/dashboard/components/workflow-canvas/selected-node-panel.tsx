@@ -1,8 +1,7 @@
 import {
-	describeUnfitModel,
+	describeUnfitNodeModel,
 	getCompatibleDecisionModels,
 	getFittingWorkerModels,
-	getModelNeeds,
 	isJevDecisionModel,
 } from "@arcnem-vision/shared";
 import { useEffect, useMemo, useState } from "react";
@@ -101,7 +100,7 @@ export function SelectedNodePanel({
 		(model) => model.id === selectedNode.modelId,
 	);
 	const describeUnfit = (model: WorkflowModelOption) =>
-		describeUnfitModel(model, getModelNeeds(selectedNode, nodes));
+		describeUnfitNodeModel(model, selectedNode, nodes);
 	// A selected model that stopped fitting the node stays in the list.
 	const unfitReason =
 		selectedModel && !isDecisionNode ? describeUnfit(selectedModel) : null;

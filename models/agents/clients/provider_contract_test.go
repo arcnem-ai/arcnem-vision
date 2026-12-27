@@ -27,12 +27,15 @@ type providerFixture struct {
 	unavailableHint string
 	provider        string
 	keySetting      string
-	path            string
-	imageJSON       string // how the test image appears in a request
-	toolCall        string // a reply that calls lookup
-	toolResult      string // how the tool's answer appears in the next request
-	text            string // a reply that says "The total is 42."
-	refusal         string
+	// keyHeader has the key without "Bearer"; empty means Authorization.
+	keyHeader  string
+	path       string
+	effortJSON string // how reasoning_effort "low" appears; empty means "effort":"low"
+	imageJSON  string // how the test image appears in a request
+	toolCall   string // a reply that calls lookup
+	toolResult string // how the tool's answer appears in the next request
+	text       string // a reply that says "The total is 42."
+	refusal    string
 }
 
 var providerFixtures = []providerFixture{
@@ -67,6 +70,29 @@ var providerFixtures = []providerFixture{
 		text:            `{"id":"r2","status":"completed","output":[{"type":"message","id":"m1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The total is 42."}]}],"usage":{"input_tokens":11,"output_tokens":7}}`,
 		refusal:         `{"id":"r3","status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[{"type":"message","content":[{"type":"refusal","refusal":"private reason"}]}]}`,
 	},
+	{
+		provider:   enums.ModelProviderGoogle,
+		keySetting: "GEMINI_API_KEY",
+		keyHeader:  "x-goog-api-key",
+		path:       "/v1/interactions",
+		effortJSON: `"thinking_level":"low"`,
+		imageJSON:  `"mime_type":"image/png"`,
+		toolCall:   geminiReply("requires_action", `{"type":"thought","signature":"opaque-signature"},{"type":"function_call","id":"call1","name":"lookup","arguments":{"input":"total"}}`),
+		toolResult: `{"type":"function_result","call_id":"call1","name":"lookup","result":[{"text":"42","type":"text"}]}`,
+		text:       geminiReply("completed", `{"type":"model_output","content":[{"type":"text","text":"The total is 42."}]}`),
+		refusal:    `{"id":"v1_3","status":"failed","steps":[],"errors":[{"code":"safety","message":"private reason"}]}`,
+	},
+}
+
+func geminiReply(status string, steps string) string {
+	return `{"id":"v1_1","object":"interaction","model":"m","status":"` + status + `","steps":[` + steps + `],"usage":{"total_input_tokens":11,"total_cached_tokens":3,"total_output_tokens":5,"total_thought_tokens":2,"total_tokens":18}}`
+}
+
+func (f providerFixture) authorized(header http.Header) bool {
+	if f.keyHeader != "" {
+		return header.Get(f.keyHeader) == contractKey && header.Get("Authorization") == ""
+	}
+	return header.Get("Authorization") == "Bearer "+contractKey
 }
 
 func anthropicReply(stopReason string, blocks string) string {
@@ -85,7 +111,7 @@ func contractModel(t *testing.T, fixture providerFixture, status int, replies ..
 	t.Setenv(fixture.keySetting, contractKey)
 	requests := &[]string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != fixture.path || r.Header.Get("Authorization") != "Bearer "+contractKey {
+		if r.URL.Path != fixture.path || !fixture.authorized(r.Header) {
 			t.Errorf("wrong endpoint or auth: %s", r.URL.Path)
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -134,7 +160,11 @@ func TestProviderContractImageAndToolLoop(t *testing.T) {
 		}
 		first, second := (*requests)[0], (*requests)[1]
 		_, encoded, _ := strings.Cut(dataURL, ",")
-		for _, want := range []string{fixture.imageJSON, encoded, `"name":"lookup"`, "Read receipts.", `"effort":"low"`} {
+		effort := fixture.effortJSON
+		if effort == "" {
+			effort = `"effort":"low"`
+		}
+		for _, want := range []string{fixture.imageJSON, encoded, `"name":"lookup"`, "Read receipts.", effort} {
 			if !strings.Contains(first, want) {
 				t.Errorf("first request misses %q: %s", want, first)
 			}

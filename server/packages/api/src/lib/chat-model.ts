@@ -1,6 +1,8 @@
 import { ChatAnthropic } from "@langchain/anthropic";
+import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
 import { API_ENV_VAR } from "@/env/apiEnvVar";
+import { createGoogleApiClient, GOOGLE_BASE_URL } from "./google";
 import {
 	createOpenRouterFetch,
 	getOpenRouterDataPolicy,
@@ -13,7 +15,11 @@ import {
 	type RetryOptions,
 } from "./retrying-fetch";
 
-export type ChatModelProvider = "OPENAI" | "ANTHROPIC" | "OPENROUTER";
+export type ChatModelProvider =
+	| "OPENAI"
+	| "ANTHROPIC"
+	| "GOOGLE"
+	| "OPENROUTER";
 
 /** The settings that choose a model, one for each feature. */
 export type ChatModelSetting =
@@ -27,7 +33,7 @@ type ModelOptions = ConnectionOptions & { apiKey: string; model: string };
 type ProviderDefinition = {
 	label: string;
 	keySetting: string;
-	create: (options: ModelOptions) => ChatOpenAI | ChatAnthropic;
+	create: (options: ModelOptions) => ChatOpenAI | ChatAnthropic | ChatGoogle;
 };
 
 // Thinking counts toward this limit. It stays below the size at which the
@@ -62,6 +68,26 @@ const PROVIDERS: Record<ChatModelProvider, ProviderDefinition> = {
 				// Always explicit, so that no other environment variable can
 				// send the key to a different address.
 				anthropicApiUrl: baseURL ?? "https://api.anthropic.com",
+			}),
+	},
+	GOOGLE: {
+		label: "Google",
+		keySetting: API_ENV_VAR.GEMINI_API_KEY,
+		create: ({ apiKey, model, baseURL, ...retry }) =>
+			new ChatGoogle({
+				apiHandler: "interactions",
+				// Google keeps interactions unless this is false, so the history
+				// goes with each call.
+				store: false,
+				// Always explicit, so that no other environment variable can
+				// choose Google Cloud instead.
+				platformType: "gai",
+				apiVersion: "v1",
+				endpoint: baseURL ?? GOOGLE_BASE_URL,
+				apiKey,
+				model,
+				maxRetries: 0,
+				apiClient: createGoogleApiClient(apiKey, retry),
 			}),
 	},
 	OPENROUTER: {
@@ -113,7 +139,7 @@ function parseChatModelSetting(setting: ChatModelSetting) {
 	const model = value.slice(separator + 1);
 	if (!Object.hasOwn(PROVIDERS, provider) || !model) {
 		throw new ChatModelConfigurationError(
-			`${setting} must be PROVIDER/model, such as OPENAI/gpt-4.1-mini, ANTHROPIC/claude-opus-5-6 or OPENROUTER/mistralai/mistral-5-flash. Providers: ${Object.keys(PROVIDERS).join(", ")}.`,
+			`${setting} must be PROVIDER/model, such as OPENAI/gpt-4.1-mini, ANTHROPIC/claude-opus-5-6, GOOGLE/gemini-helium or OPENROUTER/mistralai/mistral-5-flash. Providers: ${Object.keys(PROVIDERS).join(", ")}.`,
 		);
 	}
 	return { provider: provider as ChatModelProvider, model };
@@ -161,15 +187,15 @@ export function describeChatModelError(
 			`${label} refused the key in ${keySetting}.`,
 		);
 	}
-	// createOpenRouterFetch writes the messages of OpenRouter's errors.
-	if (provider === "OPENROUTER") {
+	// Our own fetch for these providers writes the messages of their errors.
+	if (provider === "OPENROUTER" || provider === "GOOGLE") {
 		const cause = findCause(
 			error,
 			(cause) => "status" in cause && "error" in cause && !!cause.error,
 		) as { status: number; error: { message: string } } | undefined;
 		if (cause) {
 			const { status, error } = cause;
-			if ([402, 403, 404].includes(status))
+			if ([401, 402, 403, 404].includes(status))
 				return new ChatModelConfigurationError(error.message);
 			return status === 429 || status >= 500
 				? new ChatModelUnavailableError(error.message)

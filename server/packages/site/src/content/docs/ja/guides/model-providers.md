@@ -1,18 +1,18 @@
 ---
 title: モデルプロバイダー
-description: OpenAI、Anthropic、OpenRouter、TypeSafe、Replicateがそれぞれ担当する機能、モデルを選ぶ設定、画像の送り先、Anthropicだけで動かす方法。
+description: OpenAI、Anthropic、Google、OpenRouter、TypeSafe、Replicateがそれぞれ担当する機能、モデルを選ぶ設定、画像の送り先、1つのキーだけで動かす方法。
 ---
 
-worker ノード、supervisor ノード、ドキュメントチャット、ワークフローの下書き生成は、OpenAI、Anthropic API経由のClaude、またはOpenRouterから選んだモデルで動きます。decision ノードは、OpenAI、またはTypeSafe AIのJevで動きます。そのほかのモデル機能は、それぞれ1つのプロバイダーに依存します。
+worker ノード、supervisor ノード、ドキュメントチャット、ワークフローの下書き生成は、OpenAI、Anthropic API経由のClaude、Google API経由のGemini、またはOpenRouterから選んだモデルで動きます。decision ノードは、OpenAI、GoogleのGemini Decision、またはTypeSafe AIのJevで動きます。そのほかのモデル機能は、それぞれ1つのプロバイダーに依存します。
 
-| 機能 | OpenAI | Anthropic | OpenRouter | TypeSafe（Jev） | Replicate |
-|---|---|---|---|---|---|
-| worker と supervisor ノード | 可 | 可 | 可 | 不可 | 不可 |
-| ドキュメントチャットと下書き生成 | 可 | 可 | 可 | 不可 | 不可 |
-| decision ノード | 可 | 不可 | 不可 | 可（[画像は実験的](/ja/guides/decision-nodes/#画像の判定は実験的)） | 不可 |
-| ドキュメントの意味検索（テキスト埋め込み） | 可 | 不可 | 不可 | 不可 | 不可 |
-| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 不可 | 不可 | 可 |
-| OCRとセグメンテーション | 不可 | 不可 | 不可 | 不可 | 可 |
+| 機能 | OpenAI | Anthropic | Google | OpenRouter | TypeSafe（Jev） | Replicate |
+|---|---|---|---|---|---|---|
+| worker と supervisor ノード | 可 | 可 | 可 | 可 | 不可 | 不可 |
+| ドキュメントチャットと下書き生成 | 可 | 可 | 可 | 可 | 不可 | 不可 |
+| decision ノード | 可 | 不可 | 可（[Gemini Decision](/ja/guides/decision-nodes/#gemini-decision)） | 不可 | 可（[画像は実験的](/ja/guides/decision-nodes/#画像の判定は実験的)） | 不可 |
+| ドキュメントの意味検索（テキスト埋め込み） | 可 | 不可 | 不可 | 不可 | 不可 | 不可 |
+| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 不可 | 不可 | 不可 | 可 |
+| OCRとセグメンテーション | 不可 | 不可 | 不可 | 不可 | 不可 | 可 |
 
 プロバイダー間のフォールバックはありません。必要なキーがない機能は、足りない設定名を示すエラーで停止します。
 
@@ -22,15 +22,17 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 
 | サービス | 設定 |
 |---|---|
-| エージェント（`models/agents/.env`） | ワークフローで使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`OPENROUTER_API_KEY`、`TYPESAFE_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
-| API（`server/packages/api/.env`） | チャットと下書き生成で使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`OPENROUTER_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
+| エージェント（`models/agents/.env`） | ワークフローで使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`OPENROUTER_API_KEY`、`TYPESAFE_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
+| API（`server/packages/api/.env`） | チャットと下書き生成で使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`OPENROUTER_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
 | MCPツール（`models/mcp/.env`） | 意味検索に `OPENAI_API_KEY`、埋め込み・OCR・セグメンテーションに `REPLICATE_API_TOKEN` |
+
+`GEMINI_API_KEY` は[Google AI Studio](https://aistudio.google.com/apikey)のGemini APIキーです。Google Cloudの認証情報と `GOOGLE_API_KEY` は読みません。
 
 どのサービスもプロバイダーのキーなしで起動します。キーがない、または拒否された場合は、その機能を使うときに報告されます。メッセージに出るのは設定名だけで、キーは出ません。エージェントにワークフローのモデルのキーがない場合、アップロードやダッシュボードからの実行は **Runs** タブに表示される前に停止します。メッセージはエージェントのログで確認してください。
 
 ## ワークフロー
 
-ワークフローエディターで、worker や supervisor ノードごとにモデルを選びます。カタログには次のClaudeモデルがあり、すべて画像入力に対応しています。
+ワークフローエディターで、worker や supervisor ノードごとにモデルを選びます。カタログには次のClaudeモデルとGeminiモデルがあり、すべて画像入力に対応しています。
 
 | プロバイダー | モデル |
 |---|---|
@@ -38,6 +40,10 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 | `ANTHROPIC` | `claude-opus-5-6` |
 | `ANTHROPIC` | `claude-sonnet-5-6` |
 | `ANTHROPIC` | `claude-haiku-5-5` |
+| `GOOGLE` | `gemini-4-carbon` |
+| `GOOGLE` | `gemini-4-neon` |
+| `GOOGLE` | `gemini-helium` |
+| `GOOGLE` | `gemini-4-hydrogen` |
 
 1つのワークフローで複数のプロバイダーを組み合わせられます。Claudeでは次の点が異なります。
 
@@ -46,6 +52,23 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 - `provider_strict_output` を使う場合、`maximum` や `maxItems` のようにClaudeの構造化出力が強制できない制限は、説明文として送られます。workerは最終的なJSONを `output_schema` 全体に対して検証します。
 - Claudeのサイズ上限を超える画像は、縮小または再エンコードしてから送られます。
 - Claude Fable 5.2とClaude Opus 5.6には、Anthropic側での30日間のデータ保持が必要です。ゼロデータ保持の組織では使えません。
+
+Geminiでは次の点が異なります。
+
+- `reasoning_effort` に使える値はモデルごとに違います。`none` と `max` はどのモデルにもありません。
+
+  | モデル | `reasoning_effort` |
+  |---|---|
+  | `gemini-4-carbon` | `low`、`medium`、`high` |
+  | `gemini-4-neon`、`gemini-4-hydrogen` | `low`、`medium`、`high`、`xhigh` |
+  | `gemini-helium` | `minimal`、`low`、`medium`、`high`、`xhigh` |
+
+  それ以外の値は、ワークフローの保存時と実行の開始時に拒否されます。値はモデルレコードの `config` の `reasoning_efforts` で決まり、この仕組みはどのプロバイダーでも使えます。
+- `max_output_tokens` にはモデルの思考も含まれます。設定しなければ、Google側の上限が使われます。
+- エージェントのログの `output_tokens` には、ほかのプロバイダーと同じように思考も含まれます。
+- 画像はJPEG、PNG、WebP、HEIC、HEIFに対応しています。GIFは最初のフレームをJPEGにして送り、7.5 MBを超える画像は縮小または再エンコードします。
+- 1回の呼び出しに対するGoogleの上限に達した回答（`requires_continuation`）では、ノードがエラーで終わります。続きは取得しません。
+- Googleのフィルターが止めた回答は拒否として扱い、再試行しません。
 
 `create_document_description` のように、どのモデルが書いたかを記録するツールノードでは、workerのモデルを変えるときに `model_provider` と `model_name` の定数も合わせて変更してください。
 
@@ -79,7 +102,11 @@ OpenRouterのキー1つで、多くの会社のモデルを使えます。カタ
 
 ## 画像の送り先
 
-OpenAIやAnthropicでは、画像とテキストを見るのは1社です。OpenRouterでは少なくとも2社になります。OpenRouterと、リクエストごとにOpenRouterが選ぶホストです。ホストの規則はそれぞれ異なり、リクエストを保存するホストや、学習に使うホストもあります。
+OpenAI、Anthropic、Googleでは、画像とテキストを見るのは1社です。OpenRouterでは少なくとも2社になります。OpenRouterと、リクエストごとにOpenRouterが選ぶホストです。ホストの規則はそれぞれ異なり、リクエストを保存するホストや、学習に使うホストもあります。
+
+**Googleに非公開の画像を送る場合は、有料のアカウントを使ってください。** 無料枠では、送った内容と回答がGoogleの製品改善に使われます。有料枠では使われませんが、不正利用を調べるためにプロンプトと回答が一定期間保存されます。またGoogleのInteractions APIは既定でリクエストを保存しますが、Arcnem Visionは常に無効にします（`store: false`）。
+
+Googleはプロンプトの先頭部分もキャッシュします。画像が含まれることもあり、`store: false` では無効になりません。Gemini 4のモデルでは、有料枠でも、このキャッシュの一部がGoogleのディスクに最長12時間残ることがあります。Gemini 3以前のモデルでは、メモリーにだけ置かれます。Gemini 4のキャッシュをディスクに残さないのは、ゼロデータ保持の例外をGoogleが承認したプロジェクトだけです。Googleの[ゼロデータ保持のページ](https://ai.google.dev/gemini-api/docs/zdr)を参照してください。
 
 `OPENROUTER_DATA_POLICY` で、OpenRouterが選べるホストを制限します。エージェントとAPIに同じ値を設定してください。
 
@@ -106,21 +133,23 @@ DOCUMENT_CHAT_MODEL=ANTHROPIC/claude-opus-5-6
 WORKFLOW_DRAFT_MODEL=OPENAI/gpt-4.1-mini
 ```
 
-OpenRouterでは、モデルの部分がモデルIDになります（例: `OPENROUTER/mistralai/mistral-5-flash`）。チャットにはツール呼び出しと構造化出力、下書き生成には構造化出力ができるモデルが必要です。この2つの設定で使うモデルは、カタログになくてもかまいません。
+Geminiモデルは `GOOGLE/` とモデル名です（例: `GOOGLE/gemini-helium`）。OpenRouterでは、モデルの部分がモデルIDになります（例: `OPENROUTER/mistralai/mistral-5-flash`）。チャットにはツール呼び出しと構造化出力、下書き生成には構造化出力ができるモデルが必要です。この2つの設定で使うモデルは、カタログになくてもかまいません。
 
 プロバイダーがリクエストを制限しているときや応答しないとき、チャットと下書き生成はモデルの呼び出しごとに最大4回試し、最初の試行から20秒を過ぎると新しい試行を始めません。その後、何が起きたかを表示します。
 
 生成される下書きは、説明文で別の指定がないかぎり、下書き生成モデルと同じプロバイダーのモデルを使います。
 
-## Anthropicだけで動かす
+## 1つのキーだけで動かす
 
-1. エージェントとAPIに `ANTHROPIC_API_KEY` を設定します。
-2. `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` をClaudeモデルにします。
-3. MCPサービスに `DOCUMENT_SEARCH_MODE=lexical` を設定します。既定の `hybrid` はOpenAIのテキスト埋め込みを使いますが、Anthropicには埋め込みモデルがありません。
-4. 使うワークフローでClaudeモデルを選び、別のプロバイダーが必要なノード（埋め込み、OCR、セグメンテーションのツールと decision ノード）を外します。
+AnthropicまたはGoogleのキー1つだけで動かせます。
 
-スターターワークフロー **Describe and index images** は `gpt-4.1-mini` とReplicateの埋め込みを使います。Claudeで動かすには、`describe` のモデルを変更し、`save_description` の `model_provider` と `model_name` の定数を合わせ、`embed_document` と `embed_description` を削除します。類似ドキュメントの結果にはこれらの埋め込みが必要なので、空のままになります。
+1. エージェントとAPIに `ANTHROPIC_API_KEY` または `GEMINI_API_KEY` を設定します。
+2. `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` をClaudeまたはGeminiのモデルにします。
+3. MCPサービスに `DOCUMENT_SEARCH_MODE=lexical` を設定します。既定の `hybrid` はOpenAIのテキスト埋め込みを使いますが、Anthropicには埋め込みモデルがなく、Arcnem VisionはGoogleの埋め込みモデルを使いません。
+4. 使うワークフローでClaudeまたはGeminiのモデルを選び、別のプロバイダーが必要なノード（埋め込み、OCR、セグメンテーションのツール）を外します。decision ノードは、Googleのキーがあれば `gemini-decision-2` で動きます。Anthropicだけの場合は外してください。
+
+スターターワークフロー **Describe and index images** は `gpt-4.1-mini` とReplicateの埋め込みを使います。ClaudeやGeminiで動かすには、`describe` のモデルを変更し、`save_description` の `model_provider` と `model_name` の定数を合わせ、`embed_document` と `embed_description` を削除します。類似ドキュメントの結果にはこれらの埋め込みが必要なので、空のままになります。
 
 ## ClaudeとOpenRouterが decision ノードにない理由
 
-decision ノードは、プロバイダーが測定した確率を返します。Anthropic APIは確率を返さないため、Claudeモデルは対象外です。OpenRouterには別の decision 用エンドポイントがありますが、Arcnem Visionはまだ使っておらず、チャットモデルはこうした確率を返しません。[decision ノード](/ja/guides/decision-nodes/#モデルレコードとアダプター)を参照してください。
+decision ノードは、プロバイダーが測定した確率を返します。Anthropic APIは確率を返さないため、Claudeモデルは対象外です。Googleが確率を返すのはGemini Decisionのモデルだけなので、ほかのGeminiモデルも対象外です。OpenRouterには別の decision 用エンドポイントがありますが、Arcnem Visionはまだ使っておらず、チャットモデルはこうした確率を返しません。[decision ノード](/ja/guides/decision-nodes/#モデルレコードとアダプター)を参照してください。

@@ -85,12 +85,14 @@ func TestExampleWorkflowRunsOnEachProvider(t *testing.T) {
 	}{
 		{"OPENAI", "OPENAI_API_KEY", openAIExampleReply},
 		{"ANTHROPIC", "ANTHROPIC_API_KEY", claudeExampleReply},
+		{"GOOGLE", "GEMINI_API_KEY", geminiExampleReply},
 		{"OPENROUTER", "OPENROUTER_API_KEY", openRouterExampleReply},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			// Only this provider has a key.
 			t.Setenv("OPENAI_API_KEY", "")
 			t.Setenv("ANTHROPIC_API_KEY", "")
+			t.Setenv("GEMINI_API_KEY", "")
 			t.Setenv("OPENROUTER_API_KEY", "")
 			t.Setenv(tc.keySetting, "test-key")
 			calls := 0
@@ -198,18 +200,65 @@ func claudeExampleReply(t *testing.T, body map[string]any, raw string) string {
 	return `{"id":"msg_1","type":"message","role":"assistant","model":"test-model","content":[{"type":"thinking","thinking":"","signature":"s"},{"type":"text","text":` + reply + `}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
 }
 
+func geminiExampleReply(t *testing.T, body map[string]any, raw string) string {
+	if body["store"] != false {
+		t.Error("Google keeps a request unless store is false")
+	}
+	steps := body["input"].([]any)
+	if steps[len(steps)-1].(map[string]any)["type"] == "model_output" {
+		t.Error("a Gemini request must not end with the model's turn")
+	}
+	for _, keyword := range []string{`"top_k"`, `"strict"`} {
+		if strings.Contains(raw, keyword) {
+			t.Errorf("the Interactions API refuses %s", keyword)
+		}
+	}
+	status, step := "completed", `{"type":"model_output","content":[{"type":"text","text":"A red door, closed."}]}`
+	config, _ := body["generation_config"].(map[string]any)
+	switch {
+	case config["tool_choice"] != nil:
+		allowed := config["tool_choice"].(map[string]any)["allowed_tools"].(map[string]any)
+		if allowed["mode"] != "any" || fmt.Sprint(allowed["tools"]) != "[route]" {
+			t.Errorf("the route tool is not forced: %v", allowed)
+		}
+		status, step = "requires_action", `{"type":"function_call","id":"c","name":"route","arguments":`+strings.ReplaceAll(nextRoute(raw), `\`, "")+`}`
+	case body["response_format"] != nil:
+		encoded, _ := json.Marshal(exampleDescription)
+		step = `{"type":"model_output","content":[{"type":"text","text":` + string(encoded) + `}]}`
+	}
+	return `{"id":"v1_1","model":"test-model","status":"` + status + `","steps":[{"type":"thought","signature":"s"},` + step + `],"usage":{"total_input_tokens":1,"total_output_tokens":1}}`
+}
+
 func TestUnsupportedEffortFailsBeforeTheRun(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "test-key")
-	for _, nodeKey := range []string{"describe", "review", "writer"} {
-		snapshot := exampleWorkflowSnapshot("ANTHROPIC", "test-model")
-		for _, node := range snapshot.Nodes {
-			if node.Node.NodeKey == nodeKey {
-				node.Node.Config = strings.Replace(node.Node.Config, `"reasoning_effort":"low"`, `"reasoning_effort":"minimal"`, 1)
+	t.Setenv("GEMINI_API_KEY", "test-key")
+	for _, tc := range []struct{ provider, config, effort, want string }{
+		{"ANTHROPIC", "", "minimal", `reasoning_effort "minimal"`},
+		{"GOOGLE", "", "none", `reasoning_effort "none"`},
+		// The record of a model can say more than its provider.
+		{"GOOGLE", `{"reasoning_efforts":["low","high"]}`, "medium", `reasoning_effort "medium" is not available for GOOGLE/test-model; use low, high`},
+		{"GOOGLE", `{"reasoning_efforts":["low","medium"]}`, "medium", ""},
+	} {
+		for _, nodeKey := range []string{"describe", "review", "writer"} {
+			snapshot := exampleWorkflowSnapshot(tc.provider, "test-model")
+			for _, node := range snapshot.Nodes {
+				if tc.config != "" {
+					node.Model.Config = tc.config
+				}
+				if node.Node.NodeKey == nodeKey {
+					node.Node.Config = strings.Replace(node.Node.Config, `"reasoning_effort":"low"`, `"reasoning_effort":"`+tc.effort+`"`, 1)
+				}
 			}
-		}
-		_, err := BuildGraph(snapshot, nil)
-		if err == nil || !strings.Contains(err.Error(), nodeKey) || !strings.Contains(err.Error(), `reasoning_effort "minimal"`) {
-			t.Errorf("%s: unexpected error %v", nodeKey, err)
+			_, err := BuildGraph(snapshot, nil)
+			if tc.want == "" {
+				if err != nil {
+					t.Errorf("%s %s: %v", tc.provider, nodeKey, err)
+				}
+				continue
+			}
+			if err == nil || !strings.Contains(err.Error(), nodeKey) || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s %s: unexpected error %v", tc.provider, nodeKey, err)
+			}
 		}
 	}
 }

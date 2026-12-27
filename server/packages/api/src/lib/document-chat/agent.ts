@@ -160,7 +160,7 @@ const collectionSearcherSubagent = {
 // schema by default, and Claude's structured output rejects some JSON Schema
 // limits. So Claude gets native structured output with those limits described.
 // OpenRouter can serve Claude and other models with either limit, so it gets the
-// same.
+// same, and so does Google, whose advice for large schemas is the same.
 function searcherResponseFormat(
 	provider: ChatModelProvider,
 ): SubAgent["responseFormat"] {

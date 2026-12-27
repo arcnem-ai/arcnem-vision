@@ -142,18 +142,21 @@ Both the answers and the provenance are stored in the step's `state_delta` in `a
 
 A decision node needs a model whose `config.decision_adapter` names an adapter that is known for the model's provider. There is no default and no fallback: a missing or unknown adapter fails validation. Worker and supervisor nodes, by contrast, need chat models, so a decision model does not appear in their model list.
 
-The catalog ships two decision models. Pick the provider on each node through its model:
+The catalog ships three decision models. Pick the provider on each node through its model:
 
 | Provider | Name | Type | `config` |
 |---|---|---|---|
 | `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
+| `GOOGLE` | `gemini-decision-2` | `decision` | `{ "decision_adapter": "google_decisions" }` |
 | `TYPESAFE` | `jev-1.16.0` | `decision` | `{ "decision_adapter": "typesafe_systemone" }` |
 
-The `openai_decisions` adapter calls OpenAI's `POST /v1/decisions` and reads `OPENAI_API_KEY` from the agents service environment. The `typesafe_systemone` adapter calls TypeSafe's `POST /v1/systemone` and reads `TYPESAFE_API_KEY` from the same place. See [Jev from TypeSafe AI](#jev-from-typesafe-ai).
+The `openai_decisions` adapter calls OpenAI's `POST /v1/decisions` and reads `OPENAI_API_KEY` from the agents service environment. The `google_decisions` adapter calls Google's `POST /v1beta/decisions` and reads `GEMINI_API_KEY`; see [Gemini Decision](#gemini-decision). The `typesafe_systemone` adapter calls TypeSafe's `POST /v1/systemone` and reads `TYPESAFE_API_KEY` from the same place. See [Jev from TypeSafe AI](#jev-from-typesafe-ai).
 
-Both follow the same rules: a 60 second limit per request, up to three attempts when the service is away or answers with a 5xx or 529, and no retry for a rate limit (429) or a refused key (401). An error names the status or the missing setting, never the input. When the provider gives an error code, such as `max_tokens_exceeded`, the agents log has it as `code` on the `provider request` line.
+All follow the same rules: a 60 second limit per request, up to three attempts when the service is away or answers with a 5xx or 529, and no retry for a rate limit (429) or a refused key (401). An error names the status or the missing setting, never the input. When the provider gives an error code, such as `max_tokens_exceeded`, the agents log has it as `code` on the `provider request` line.
 
 Claude models are not available in decision nodes. A decision answer carries probabilities that the provider measured, and the Anthropic API returns none: its Messages API has no log probabilities and no decision endpoint. A number that Claude writes about its own confidence is generated text, so Arcnem Vision does not present it as a probability. Use a Claude worker with an `output_schema` and a condition node when you need a choice without probabilities.
+
+The other Gemini models, such as `gemini-helium`, are not available either. Google measures probabilities only in its Decisions API, which runs only the Gemini Decision models; the API that runs the other models returns none.
 
 Models that a person adds from OpenRouter are not available in decision nodes either. OpenRouter has its own decisions endpoint, and Arcnem Vision has no adapter for it yet.
 
@@ -174,6 +177,18 @@ type Decider interface {
 3. In `server/packages/shared/src/dashboard/workflow-model-compatibility.ts`, add the same name and provider to `DECISION_ADAPTERS`, so the dashboard and API offer the model for decision nodes.
 4. Add a model record with `config.decision_adapter` set to the new name, for example in `CATALOG_MODELS` in `server/packages/db/src/catalog.ts`.
 5. Add focused tests for the adapter's request and response mapping.
+
+## Gemini Decision
+
+`gemini-decision-2` is Google's decision model. It writes no text, so it is only offered for decision nodes. Google calls its probabilities calibrated; still measure your own thresholds, as described in [Calibration](#calibration).
+
+- **The order of choices has no effect.** Google sorts the values of a `choice` by name before the model reads them.
+- **A choice value has at most 128 characters**, without control characters such as line breaks, and with no spaces other than the plain one. Another value fails the node with an error that names the question. Use a short value with a description.
+- **A `predicate` has a probability and no confidence**, as with the other providers. Google also sends a confidence for it, which is left out.
+- **A blocked input fails the node.** When Google's filters stop a request, the error has the status `refused`.
+- **Images** can be JPEG, PNG, WebP, HEIC or HEIF. A GIF is sent as a JPEG of its first frame.
+
+Google does not say which version answered and reports no cached tokens, so `model_version` is left out and those counts stay 0. The Decisions API is in `v1beta`, so Google can still change it.
 
 ## Jev from TypeSafe AI
 
@@ -202,6 +217,8 @@ Never let its answer alone approve something that cannot be undone. Put a person
 ## Cost
 
 OpenAI prices `gpt-6-luna` decisions at $0.10 per million uncached input tokens, with no charge for output. `input_tokens` in the provenance already includes `cached_input_tokens` and `cache_write_tokens`. All questions in one node share one request and one copy of the input, so asking another question in the same node usually costs less than adding a second node that sends the same image again. Check the token counts on real runs before estimating volume.
+
+Google prices `gemini-decision-2` at $0.10 per million input tokens on its paid tier, with no charge for output. Each question adds the tokens of its own text.
 
 TypeSafe prices `jev-1.16.0` at $0.042 per million input tokens from January 1, 2027 (half that until then), with no charge for output. Images count as input tokens.
 

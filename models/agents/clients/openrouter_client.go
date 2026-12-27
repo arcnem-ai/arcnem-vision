@@ -121,6 +121,9 @@ func (e *OpenRouterError) Error() string {
 	return fmt.Sprintf("OpenRouter request failed (status=%d type=%s)", e.HTTPStatusCode, e.Type)
 }
 
+func (e *OpenRouterError) httpStatus() int   { return e.HTTPStatusCode }
+func (e *OpenRouterError) errorCode() string { return e.Type }
+
 func (e *OpenRouterError) hint() string {
 	key := apiKeySettings[enums.ModelProviderOpenRouter]
 	switch {

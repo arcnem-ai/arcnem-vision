@@ -44,7 +44,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 - **workerノード**: モデル、プロンプト、入力モード、利用ツールを選べる
 - **toolノード**: 1つのMCPツールを入出力マッピング付きで呼び出せる
 - **supervisorノード**: 担当ワーカー、反復回数の上限、終了先を設定できる
-- **decisionノード**: 1つの状態値について型付きの質問（predicate / choice / score）を投げ、確率付きの回答を構造化された状態として受け取れる。OpenAIまたはTypeSafe AIのJevで動く（Jevでの画像の判定は実験的）。詳しくは[decisionノードガイド](server/packages/site/src/content/docs/ja/guides/decision-nodes.md)を参照
+- **decisionノード**: 1つの状態値について型付きの質問（predicate / choice / score）を投げ、確率付きの回答を構造化された状態として受け取れる。OpenAI、GoogleのGemini Decision、またはTypeSafe AIのJevで動く（Jevでの画像の判定は実験的）。詳しくは[decisionノードガイド](server/packages/site/src/content/docs/ja/guides/decision-nodes.md)を参照
 - **conditionノード**: `contains` / `equals` で状態を判定するか、`gt` / `gte` / `lt` / `lte` で数値を比較して分岐先を明示できる。`source_path` を使うと `sharp.probability` のように構造化された値の中のフィールドを読める
 - **state reducer**: キーごとに追記するか上書きするかを制御できる
 - **テンプレートライブラリ**: 再利用可能な版付きワークフローを保存し、ダッシュボードから編集可能なコピーを起動できる
@@ -150,12 +150,13 @@ cp models/mcp/.env.example          models/mcp/.env
 - **[OpenAI APIキー](https://platform.openai.com/api-keys)** → `models/agents/.env` の `OPENAI_API_KEY`
 - **同じOpenAIキーを使う場合（推奨）** → ダッシュボードのコレクションチャットとAIワークフロー下書き生成用に `server/packages/api/.env` の `OPENAI_API_KEY`
 - **[Anthropic APIキー](https://platform.claude.com/docs/en/manage-claude/api-keys)（任意）** → ワークフローでClaudeを使うなら `models/agents/.env`、チャットや下書き生成をClaudeで動かすなら `server/packages/api/.env` の `ANTHROPIC_API_KEY`
+- **[Gemini APIキー](https://aistudio.google.com/apikey)（任意）** → ワークフロー、decisionノード、チャット、下書き生成でGeminiを使うなら、同じ2つのファイルの `GEMINI_API_KEY`。無料枠では、送った内容がGoogleの製品改善に使われます
 - **[OpenRouter APIキー](https://openrouter.ai/settings/keys)（任意）** → 同じ2つのファイルの `OPENROUTER_API_KEY`。1つのキーで多くの会社のモデルを使えます。OpenRouterと、OpenRouterが選ぶホストが画像を見ることになるので、先に[画像の送り先](server/packages/site/src/content/docs/ja/guides/model-providers.md#画像の送り先)を読んでください
 - **[TypeSafe APIキー](https://console.typesafe.ai)（任意）** → decisionノードでJevを使うなら `models/agents/.env` の `TYPESAFE_API_KEY`
 - **同じOpenAIキー** → 意味検索（MCP、サービスAPI、コレクションチャット）用に `models/mcp/.env` の `OPENAI_API_KEY`
 - **[Replicate APIトークン](https://replicate.com/account/api-tokens)** → `models/mcp/.env` の `REPLICATE_API_TOKEN`
 
-チャットと下書き生成のモデルは、`server/packages/api/.env` の `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` で選びます（例: `ANTHROPIC/claude-opus-5-6`、`OPENROUTER/mistralai/mistral-5-flash`）。各プロバイダーでできることと、Anthropicだけで動かす方法は[モデルプロバイダー](server/packages/site/src/content/docs/ja/guides/model-providers.md)を参照してください。
+チャットと下書き生成のモデルは、`server/packages/api/.env` の `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` で選びます（例: `ANTHROPIC/claude-opus-5-6`、`GOOGLE/gemini-helium`、`OPENROUTER/mistralai/mistral-5-flash`）。各プロバイダーでできることと、AnthropicまたはGoogleのキーだけで動かす方法は[モデルプロバイダー](server/packages/site/src/content/docs/ja/guides/model-providers.md)を参照してください。
 
 `models/agents/.env` では `AGENTS_ORG_CONCURRENCY_LIMIT`（サンプルの値は `4`）も設定します。1つの組織が同時に実行できるグラフ実行の数です。上限を超えた実行はキューで待ち、空きができると開始します。破棄されることはありません。この設定がないとエージェントは起動しません。
 
@@ -218,7 +219,7 @@ curl -X POST http://localhost:3000/api/uploads/ack \
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/arcnem-vision)
 
-Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、プロバイダーのキー（スターターワークフロー用にOpenAIとReplicate、Claudeを使うならAnthropic、OpenRouter経由のモデルを使うならOpenRouter）を用意してください。最初のデプロイで `BOOTSTRAP_OWNER_EMAIL` と `BOOTSTRAP_ORGANIZATION_NAME` からオーナーのアカウント、組織、スターターワークフローが作成されます。以降のデプロイではこの手順はスキップされ、これらの設定は不要です。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
+Railwayのテンプレートは、API、ダッシュボード、エージェントとツール、pgvector入りのPostgres、Redis、セルフホストのInngestサーバーをひとつのプロジェクトで動かします。Cloudflare R2などのS3互換バケットと、プロバイダーのキー（スターターワークフロー用にOpenAIとReplicate、Claudeを使うならAnthropic、Geminiを使うならGoogle、OpenRouter経由のモデルを使うならOpenRouter）を用意してください。最初のデプロイで `BOOTSTRAP_OWNER_EMAIL` と `BOOTSTRAP_ORGANIZATION_NAME` からオーナーのアカウント、組織、スターターワークフローが作成されます。以降のデプロイではこの手順はスキップされ、これらの設定は不要です。バケットの設定と最初のサインインは[Railwayへのデプロイガイド](server/packages/site/src/content/docs/ja/guides/deploy-railway.md)を参照してください。
 
 ## 必要条件
 

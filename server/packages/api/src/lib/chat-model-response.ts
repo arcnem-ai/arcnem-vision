@@ -1,4 +1,5 @@
 import { type ChatModelProvider, chatModelProviderLabel } from "./chat-model";
+import { GOOGLE_BLOCKED_STATUS } from "./google";
 
 // The model refused the request, as opposed to failing to answer it.
 export class ModelRefusalError extends Error {
@@ -33,6 +34,11 @@ const OUTCOMES: Record<ChatModelProvider, (metadata: Metadata) => Outcome> = {
 		return details?.reason === "content_filter"
 			? "refused"
 			: readResponsesOutcome(metadata);
+	},
+	GOOGLE: (metadata) => {
+		const interaction = metadata?.interaction as { status?: string } | null;
+		if (interaction?.status === GOOGLE_BLOCKED_STATUS) return "refused";
+		return interaction?.status === "completed" ? "complete" : "incomplete";
 	},
 	ANTHROPIC: (metadata) => {
 		switch (metadata?.stop_reason) {

@@ -74,12 +74,18 @@ func TestExampleDecisionThroughEachProvider(t *testing.T) {
 			"scene":{"type":"choice","choice":"landscape","confidence":0.8,"probabilities":{"landscape":0.9,"document":0.1}},
 			"light":{"type":"score","score":1.7,"confidence":0.6,"legend":{"0":"dark","1":"dim","2":"bright"},"probabilities":{"0":0.1,"1":0.1,"2":0.8}}
 		},"usage":{"input_tokens":300,"output_tokens":9}}`},
+		{"GOOGLE", "GEMINI_API_KEY", "gemini-decision-2", "", "google_decisions", "/v1beta/decisions", `{"answers":{
+			"sharp":{"type":"noul","noul":0.93,"confidence":0.93},
+			"scene":{"type":"choice","choice":"landscape","confidence":0.8,"probabilities":{"document":0.1,"landscape":0.9}},
+			"light":{"type":"score","score":1.7,"confidence":0.6,"legend":{"0":"dark","1":"dim","2":"bright"},"probabilities":{"0":0.1,"1":0.1,"2":0.8}}
+		},"usage":{"total_input_tokens":300,"total_output_tokens":0}}`},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			t.Setenv(tc.keySetting, "test-key")
 			var request string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != tc.path || r.Header.Get("Authorization") != "Bearer test-key" {
+				key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + r.Header.Get("x-goog-api-key")
+				if r.URL.Path != tc.path || key != "test-key" {
 					t.Errorf("wrong endpoint or auth: %s", r.URL.Path)
 				}
 				body, _ := io.ReadAll(r.Body)
@@ -92,7 +98,9 @@ func TestExampleDecisionThroughEachProvider(t *testing.T) {
 			if !reflect.DeepEqual(answers, want) {
 				t.Fatalf("got %v\nwant %v", answers, want)
 			}
-			if record["provider"] != tc.provider || record["model"] != tc.model || record["model_version"] != tc.version || record["adapter"] != tc.adapter {
+			// Google does not say which version answered.
+			version, _ := record["model_version"].(string)
+			if record["provider"] != tc.provider || record["model"] != tc.model || version != tc.version || record["adapter"] != tc.adapter {
 				t.Fatalf("the record does not say who answered: %v", record)
 			}
 			if !strings.Contains(request, "Uploaded by a customer.") || !strings.Contains(request, "/9j/") {

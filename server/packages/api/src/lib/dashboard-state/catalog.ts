@@ -11,6 +11,14 @@ function readDecisionAdapter(config: unknown): string | null {
 	return typeof adapter === "string" ? adapter : null;
 }
 
+const reasoningEffortsConfigSchema = z.object({
+	reasoning_efforts: z.array(z.string()).min(1),
+});
+
+function readReasoningEfforts(config: unknown) {
+	return reasoningEffortsConfigSchema.safeParse(config).data?.reasoning_efforts;
+}
+
 const openRouterConfigSchema = z.object({
 	openrouter: openRouterModelRecordSchema,
 });
@@ -44,6 +52,7 @@ export async function loadDashboardCatalog(db: PGDB) {
 
 	const modelCatalog = modelRows.map((model) => {
 		const openRouter = readOpenRouterRecord(model.config);
+		const reasoningEfforts = readReasoningEfforts(model.config);
 		return {
 			id: model.id,
 			provider: model.provider,
@@ -51,6 +60,7 @@ export async function loadDashboardCatalog(db: PGDB) {
 			type: model.type,
 			label: `${model.provider} / ${model.name}`,
 			decisionAdapter: readDecisionAdapter(model.config),
+			...(reasoningEfforts ? { reasoningEfforts } : {}),
 			...(openRouter ? { openRouter } : {}),
 		};
 	});

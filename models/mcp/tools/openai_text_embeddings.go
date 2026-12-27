@@ -23,7 +23,7 @@ const openAIEmbeddingBatchSize = 64
 const openAIEmbeddingMaxChars = 12000
 const openAIEmbeddingResponsePreviewLimit = 600
 
-var errOpenAIKeyMissing = errors.New("OPENAI_API_KEY is not set on the MCP service; semantic document search uses OpenAI text embeddings, and Anthropic has no embedding model to replace them. Set the key, or set DOCUMENT_SEARCH_MODE=lexical to search without embeddings")
+var errOpenAIKeyMissing = errors.New("OPENAI_API_KEY is not set on the MCP service; semantic document search uses OpenAI text embeddings, and no other provider can replace them. Set the key, or set DOCUMENT_SEARCH_MODE=lexical to search without embeddings")
 
 type openAIStatusError struct {
 	StatusCode int

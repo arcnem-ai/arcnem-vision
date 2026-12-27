@@ -138,7 +138,9 @@ func (d *OpenAIDecider) Decide(ctx context.Context, request DecisionRequest) (*D
 	if err != nil {
 		return nil, fmt.Errorf("decision request could not be encoded")
 	}
-	responseBody, err := postDecision(ctx, d.httpClient, d.baseURL+"/decisions", d.apiKey, nil, body, openAIErrorCode)
+	responseBody, err := postDecision(ctx, d.httpClient, d.baseURL+"/decisions", bearerHeader(d.apiKey), body, func(status int, body []byte) error {
+		return &DecisionAPIError{HTTPStatusCode: status, Code: openAIErrorCode(body)}
+	})
 	if err != nil {
 		return nil, err
 	}

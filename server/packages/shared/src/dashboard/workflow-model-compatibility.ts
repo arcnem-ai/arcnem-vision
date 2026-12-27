@@ -4,10 +4,16 @@ import type { WorkflowModelOption } from "../contracts/dashboard";
 export const DECISION_ADAPTERS: Readonly<Record<string, string>> = {
 	openai_decisions: "OPENAI",
 	typesafe_systemone: "TYPESAFE",
+	google_decisions: "GOOGLE",
 };
 
 /** Providers whose chat models the Go runtime can run in worker and supervisor nodes. */
-const WORKER_MODEL_PROVIDERS = new Set(["OPENAI", "ANTHROPIC", "OPENROUTER"]);
+const WORKER_MODEL_PROVIDERS = new Set([
+	"OPENAI",
+	"ANTHROPIC",
+	"GOOGLE",
+	"OPENROUTER",
+]);
 
 const WORKER_MODEL_TYPE = new Set(["chat", ""]);
 
