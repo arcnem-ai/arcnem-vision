@@ -2,13 +2,23 @@
 
 Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, minor releases may include breaking changes, which are called out here.
 
-## Unreleased
+## 0.4.0 (2026-12-27)
 
-Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider, and so do Gemini models through the Google API and the models you choose from OpenRouter. Decision nodes can also run on Gemini Decision and on Jev from TypeSafe AI.
+The dashboard is new: it opens with what needs a person, each picture has a page of its own with its answer and the places on the picture, and a person can say whether an answer is right. Workflows, document chat and drafting run on Claude, Gemini and OpenRouter models beside OpenAI models, and decision nodes also on Gemini Decision and on Jev from TypeSafe AI. Runs end, continue after a restart and say why they failed.
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0029` before you start the new API and agents.
+The order for a hosted installation:
+
+1. Set `MCP_INTERNAL_TOKEN` on the API, the agents and the MCP service, and `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` on the API.
+2. Back up the database. Run `server/packages/db/queries/workflows-refused-by-save.sql` and repair the workflows that it lists.
+3. Apply the migrations `0017` to `0029` by hand with `bun run db:migrate`. The old services keep running, but they cannot read text from pictures (OCR) after migration `0028`, so go on at once. List the models without an adapter with the query below.
+4. Deploy the API, the agents and the MCP service together.
+5. Deploy the dashboard last.
+6. Replace the addresses of published pictures, and close the bucket to the public.
+
+The details, and what each part of the update needs:
+
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.

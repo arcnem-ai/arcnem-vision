@@ -2,7 +2,7 @@
 	"name": "arcnem-vision",
 	"packageManager": "bun@1.5.0",
 	"private": true,
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"workspaces": [
 		"packages/*"
 	],
