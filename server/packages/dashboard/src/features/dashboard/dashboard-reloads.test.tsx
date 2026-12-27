@@ -252,6 +252,8 @@ beforeEach(async () => {
 
 afterAll(async () => {
 	await unmount?.();
+	// A closing dialog gives the focus back in a timer, which needs the page.
+	await new Promise((done) => setTimeout(done, 0));
 	// A dialog gives the focus back a moment after it is gone.
 	await Bun.sleep(0);
 	for (const [name, descriptor] of previousGlobals) {
