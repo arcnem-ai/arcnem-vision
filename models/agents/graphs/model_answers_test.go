@@ -14,7 +14,6 @@ import (
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
-	"github.com/smallnest/langgraphgo/graph"
 	"github.com/tmc/langchaingo/llms"
 	"gorm.io/gorm"
 	gormtests "gorm.io/gorm/utils/tests"
@@ -47,10 +46,9 @@ func failedStepDelta(t *testing.T, snapshot *Snapshot, baseURL string, state map
 	if err != nil {
 		t.Fatal(err)
 	}
-	tracer := graph.NewTracer()
-	tracer.AddHook(&RunTracker{db: db, run: &dbmodels.AgentGraphRun{ID: "run-1"}, organizationID: "org-1", steps: map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep{}})
-	runnable.SetTracer(tracer)
-	if _, err := runnable.Invoke(context.Background(), state); err == nil {
+	tracker := &RunTracker{db: db, run: &dbmodels.AgentGraphRun{ID: "run-1"}, organizationID: "org-1"}
+	ctx := context.WithValue(context.Background(), runTrackerKey{}, tracker)
+	if _, err := runnable.Invoke(ctx, state); err == nil {
 		t.Fatal("the graph must fail")
 	}
 	var delta map[string]any
