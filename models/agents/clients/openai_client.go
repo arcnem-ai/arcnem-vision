@@ -51,17 +51,49 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	if !ok {
 		s = &generationSession{}
 	}
-	if err := s.config.Validate(); err != nil {
+	req, input, err := responsesRequest(s, m.model, messages, options)
+	if err != nil {
 		return nil, err
 	}
-	if len(messages) < len(s.messages) || (len(s.messages) > 0 && !reflect.DeepEqual(messages[:len(s.messages)], s.messages)) {
-		return nil, fmt.Errorf("Responses conversation history changed during invocation")
+	response, err := m.client.CreateResponse(ctx, req)
+	if err != nil {
+		return nil, err
 	}
-	input := append([]any{}, s.openAIInput...)
+	if response.Error != nil {
+		return nil, fmt.Errorf("Responses failed (%s)", response.Error.Code)
+	}
+	if response.Status != openai.ResponseStatusCompleted {
+		reason := ""
+		if response.IncompleteDetails != nil {
+			reason = response.IncompleteDetails.Reason
+		}
+		return nil, fmt.Errorf("Responses status %s (%s)", response.Status, reason)
+	}
+	choice, err := responsesChoice(response.Output)
+	if err != nil {
+		return nil, err
+	}
+	choice.GenerationInfo = map[string]any{"response_id": response.ID, "usage": response.Usage}
+	log.Printf("openai responses id=%s model=%s reasoning_effort=%s status=%s", response.ID, req.Model, s.config.ReasoningEffort, response.Status)
+	s.rememberResponses(messages, append(input, response.Output...), choice)
+	return &llms.ContentResponse{Choices: []*llms.ContentChoice{choice}}, nil
+}
+
+// responsesRequest maps one model call to the Responses API, for every provider
+// that speaks it. It also returns the input items, to continue from.
+func responsesRequest(s *generationSession, modelName string, messages []llms.MessageContent, options []llms.CallOption) (openai.CreateResponseRequest, []any, error) {
+	none := openai.CreateResponseRequest{}
+	if err := s.config.Validate(); err != nil {
+		return none, nil, err
+	}
+	if len(messages) < len(s.messages) || (len(s.messages) > 0 && !reflect.DeepEqual(messages[:len(s.messages)], s.messages)) {
+		return none, nil, fmt.Errorf("Responses conversation history changed during invocation")
+	}
+	input := append([]any{}, s.responsesInput...)
 	for _, message := range messages[len(s.messages):] {
 		items, err := responsesInput(message)
 		if err != nil {
-			return nil, err
+			return none, nil, err
 		}
 		input = append(input, items...)
 	}
@@ -70,11 +102,11 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 		option(&opts)
 	}
 	if opts.StreamingFunc != nil || opts.StreamingReasoningFunc != nil || len(opts.Functions) != 0 || opts.N > 1 || opts.CandidateCount > 1 || len(opts.StopWords) > 0 {
-		return nil, fmt.Errorf("unsupported Responses call options")
+		return none, nil, fmt.Errorf("unsupported Responses call options")
 	}
 	store := false
 	req := openai.CreateResponseRequest{
-		Model: m.model, Input: input, Store: &store,
+		Model: modelName, Input: input, Store: &store,
 		Include:         []openai.ResponseInclude{openai.ResponseIncludeReasoningEncryptedContent},
 		MaxOutputTokens: s.config.MaxOutputTokens,
 	}
@@ -107,7 +139,7 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	}
 	for _, tool := range opts.Tools {
 		if tool.Type != "function" || tool.Function == nil {
-			return nil, fmt.Errorf("unsupported Responses tool type %q", tool.Type)
+			return none, nil, fmt.Errorf("unsupported Responses tool type %q", tool.Type)
 		}
 		fn := tool.Function
 		t := openai.NewResponseFunctionTool(openai.FunctionDefinition{Name: fn.Name, Description: fn.Description, Parameters: fn.Parameters, Strict: fn.Strict})
@@ -121,28 +153,19 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 		req.ToolChoice = choice
 	case llms.ToolChoice:
 		if choice.Type != "function" || choice.Function == nil {
-			return nil, fmt.Errorf("invalid Responses tool choice")
+			return none, nil, fmt.Errorf("invalid Responses tool choice")
 		}
 		req.ToolChoice = map[string]any{"type": "function", "name": choice.Function.Name}
 	default:
-		return nil, fmt.Errorf("unsupported Responses tool choice %T", choice)
+		return none, nil, fmt.Errorf("unsupported Responses tool choice %T", choice)
 	}
-	response, err := m.client.CreateResponse(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	if response.Error != nil {
-		return nil, fmt.Errorf("Responses failed (%s)", response.Error.Code)
-	}
-	if response.Status != openai.ResponseStatusCompleted {
-		reason := ""
-		if response.IncompleteDetails != nil {
-			reason = response.IncompleteDetails.Reason
-		}
-		return nil, fmt.Errorf("Responses status %s (%s)", response.Status, reason)
-	}
-	choice := &llms.ContentChoice{StopReason: "stop", GenerationInfo: map[string]any{"response_id": response.ID, "usage": response.Usage}}
-	for _, raw := range response.Output {
+	return req, input, nil
+}
+
+// responsesChoice reads the output items of a completed response.
+func responsesChoice(output []any) (*llms.ContentChoice, error) {
+	choice := &llms.ContentChoice{StopReason: "stop"}
+	for _, raw := range output {
 		data, err := json.Marshal(raw)
 		if err != nil {
 			return nil, err
@@ -179,8 +202,12 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	if len(choice.ToolCalls) > 0 {
 		choice.StopReason = "tool_calls"
 	}
-	log.Printf("openai responses id=%s model=%s reasoning_effort=%s status=%s", response.ID, req.Model, s.config.ReasoningEffort, response.Status)
-	// Match langgraphgo's message while retaining all raw Responses output items.
+	return choice, nil
+}
+
+// rememberResponses keeps the raw output items, including opaque reasoning, next
+// to the message langgraphgo builds from the same reply.
+func (s *generationSession) rememberResponses(messages []llms.MessageContent, items []any, choice *llms.ContentChoice) {
 	ai := llms.MessageContent{Role: llms.ChatMessageTypeAI}
 	if choice.Content != "" {
 		ai.Parts = append(ai.Parts, llms.TextPart(choice.Content))
@@ -188,9 +215,8 @@ func (m *OpenAIClient) GenerateContent(ctx context.Context, messages []llms.Mess
 	for _, call := range choice.ToolCalls {
 		ai.Parts = append(ai.Parts, call)
 	}
-	s.openAIInput = append(input, response.Output...)
+	s.responsesInput = items
 	s.messages = append(append([]llms.MessageContent{}, messages...), ai)
-	return &llms.ContentResponse{Choices: []*llms.ContentChoice{choice}}, nil
 }
 
 func responsesInput(message llms.MessageContent) ([]any, error) {

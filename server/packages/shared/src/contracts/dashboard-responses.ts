@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { generatedApiKeySchema, workflowDraftSchema } from "./dashboard-inputs";
+import { openRouterModelRecordSchema } from "./dashboard-shapes";
 
 export const idResponseSchema = z.object({
 	id: z.string().min(1),
@@ -58,3 +59,13 @@ export const workflowFromTemplateResponseSchema = z.object({
 export const generatedWorkflowDraftResponseSchema = z.object({
 	draft: workflowDraftSchema,
 });
+
+export const addOpenRouterModelResponseSchema = z.object({
+	id: z.string().min(1),
+	name: z.string().min(1),
+	openRouter: openRouterModelRecordSchema,
+});
+
+export type AddOpenRouterModelResponse = z.infer<
+	typeof addOpenRouterModelResponseSchema
+>;

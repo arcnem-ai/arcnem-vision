@@ -1,4 +1,6 @@
 import {
+	addOpenRouterModelInputSchema,
+	addOpenRouterModelResponseSchema,
 	archiveStateResponseSchema,
 	createWorkflowFromTemplateInputSchema,
 	createWorkflowInputSchema,
@@ -42,6 +44,20 @@ export const generateWorkflowDraft = createServerFn({ method: "POST" })
 				fallbackErrorMessage: "Failed to generate workflow draft.",
 			},
 			generatedWorkflowDraftResponseSchema,
+		),
+	);
+
+export const addOpenRouterModel = createServerFn({ method: "POST" })
+	.validator((input: unknown) => addOpenRouterModelInputSchema.parse(input))
+	.handler(async ({ data }) =>
+		fetchDashboardAPI(
+			"/dashboard/models/openrouter",
+			{
+				method: "POST",
+				body: data,
+				fallbackErrorMessage: "Failed to add the model.",
+			},
+			addOpenRouterModelResponseSchema,
 		),
 	);
 

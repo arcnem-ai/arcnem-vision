@@ -133,6 +133,16 @@ export default defineRailway(() => {
 				description: "Anthropic API key, needed to run Claude models.",
 				isOptional: true,
 			},
+			OPENROUTER_API_KEY: {
+				value: "",
+				description:
+					"OpenRouter API key, needed to run models through OpenRouter.",
+				isOptional: true,
+			},
+			OPENROUTER_DATA_POLICY: input(
+				"Which OpenRouter hosts may see your images and text: zdr (zero data retention), deny (no data collection) or allow (every host).",
+				"zdr",
+			),
 			DOCUMENT_CHAT_MODEL: input(
 				"Model for document chat, as PROVIDER/model. Needs that provider's key.",
 				"OPENAI/gpt-4.1-mini",
@@ -170,6 +180,8 @@ export default defineRailway(() => {
 		S3_USE_PATH_STYLE: api.env.S3_USE_PATH_STYLE,
 		OPENAI_API_KEY: api.env.OPENAI_API_KEY,
 		ANTHROPIC_API_KEY: api.env.ANTHROPIC_API_KEY,
+		OPENROUTER_API_KEY: api.env.OPENROUTER_API_KEY,
+		OPENROUTER_DATA_POLICY: api.env.OPENROUTER_DATA_POLICY,
 	};
 
 	const agents = service("vision-agents", {

@@ -1,4 +1,6 @@
+import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
 import {
+	findUnfitModelNode,
 	generatedWorkflowDraftResponseSchema,
 	getCompatibleWorkerModels,
 	normalizeGraphData,
@@ -7,6 +9,7 @@ import {
 	type WorkflowModelOption,
 	type WorkflowToolOption,
 } from "@arcnem-vision/shared";
+import { toJsonSchema } from "@langchain/core/utils/json_schema";
 import { API_ENV_VAR } from "@/env/apiEnvVar";
 import { ServiceError } from "@/lib/service-error";
 import {
@@ -481,6 +484,9 @@ export function materializeGeneratedWorkflowDraft(input: {
 		};
 	});
 
+	const unfit = findUnfitModelNode(nodesWithoutPositions, workerModels);
+	if (unfit) throw new Error(unfit);
+
 	const edges = dedupeEdges(
 		syncGeneratedSupervisorFinishEdges(
 			nodesWithoutPositions,
@@ -584,16 +590,31 @@ export async function generateWorkflowDraftFromDescription(input: {
 			content: prompt,
 		},
 	];
-	const structuredModel = model.withStructuredOutput(
-		generatedWorkflowPlanSchema,
-		{
-			name: "workflow_draft",
-			// Claude's current models reject the forced tool call that LangChain
-			// uses for it by default.
-			...(provider === "ANTHROPIC" ? { method: "jsonSchema" as const } : {}),
-			includeRaw: true,
-		},
-	);
+	// Claude's current models reject the forced tool call that LangChain uses for
+	// it by default, and some JSON Schema limits. ChatAnthropic describes those
+	// limits itself; Claude and others through OpenRouter need it done here. The
+	// answer is checked against the full schema below.
+	const structuredModel =
+		provider === "OPENROUTER"
+			? model.withStructuredOutput(
+					transformJSONSchema(toJsonSchema(generatedWorkflowPlanSchema)) as {
+						type: "object";
+						[key: string]: unknown;
+					},
+					{
+						name: "workflow_draft",
+						method: "jsonSchema",
+						strict: true,
+						includeRaw: true,
+					},
+				)
+			: model.withStructuredOutput(generatedWorkflowPlanSchema, {
+					name: "workflow_draft",
+					...(provider === "ANTHROPIC"
+						? { method: "jsonSchema" as const }
+						: {}),
+					includeRaw: true,
+				});
 
 	const generated = await structuredModel
 		.invoke(messages)

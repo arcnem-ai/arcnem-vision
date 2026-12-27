@@ -151,6 +151,31 @@ export const serviceApiKeySchema = managedApiKeySchema.extend({
 
 export type ServiceAPIKey = z.infer<typeof serviceApiKeySchema>;
 
+/** What one host of an OpenRouter model can do for a node. */
+export const MODEL_HOST_CAPABILITIES = [
+	"tools",
+	"forced_tool",
+	"structured_output",
+	"reasoning",
+] as const;
+
+export type ModelHostCapability = (typeof MODEL_HOST_CAPABILITIES)[number];
+
+/** What OpenRouter said about a model when a person added it, kept in `models.config.openrouter`. */
+export const openRouterModelRecordSchema = z.object({
+	input_modalities: z.array(z.string()),
+	hosts: z.array(
+		z.object({
+			name: z.string().min(1),
+			supports: z.array(z.enum(MODEL_HOST_CAPABILITIES)),
+			/** The host may keep a request for its abuse checks, even under zero data retention. */
+			safety_retention: z.boolean(),
+		}),
+	),
+});
+
+export type OpenRouterModelRecord = z.infer<typeof openRouterModelRecordSchema>;
+
 export const workflowModelOptionSchema = z.object({
 	id: z.string().min(1),
 	provider: z.string().min(1),
@@ -158,6 +183,8 @@ export const workflowModelOptionSchema = z.object({
 	type: z.string().nullable(),
 	label: z.string().min(1),
 	decisionAdapter: z.string().nullable(),
+	/** Only OpenRouter's models have it. */
+	openRouter: openRouterModelRecordSchema.optional(),
 });
 
 export type WorkflowModelOption = z.infer<typeof workflowModelOptionSchema>;

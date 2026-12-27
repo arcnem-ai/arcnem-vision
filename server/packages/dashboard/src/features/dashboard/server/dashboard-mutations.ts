@@ -11,6 +11,7 @@ export {
 	updateWorkflowAPIKey,
 } from "./project-management-mutations";
 export {
+	addOpenRouterModel,
 	createWorkflow,
 	createWorkflowFromTemplate,
 	createWorkflowTemplateFromWorkflow,

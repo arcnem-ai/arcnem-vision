@@ -1,6 +1,8 @@
 import {
+	describeUnfitModel,
 	getCompatibleDecisionModels,
-	getCompatibleWorkerModels,
+	getFittingWorkerModels,
+	getModelNeeds,
 	isJevDecisionModel,
 } from "@arcnem-vision/shared";
 import { useEffect, useMemo, useState } from "react";
@@ -23,6 +25,7 @@ import {
 	readDecisionQuestions,
 } from "./decision-questions-editor";
 import { JevGuidance } from "./jev-guidance";
+import { AddOpenRouterModel, OpenRouterHosts } from "./openrouter-models";
 import type { EditorNode } from "./shared";
 
 function isRecord(value: unknown): value is WorkflowNodeConfig {
@@ -42,6 +45,7 @@ export function SelectedNodePanel({
 	nodes,
 	modelCatalog,
 	toolCatalog,
+	onAddModel,
 	onChangeSelectedNode,
 	onAddEdgeToEnd,
 }: {
@@ -49,6 +53,7 @@ export function SelectedNodePanel({
 	nodes: EditorNode[];
 	modelCatalog: WorkflowModelOption[];
 	toolCatalog: WorkflowToolOption[];
+	onAddModel: (model: WorkflowModelOption) => void;
 	onChangeSelectedNode: (changes: Partial<EditorNode>) => void;
 	onAddEdgeToEnd: (fromNode: string) => void;
 }) {
@@ -88,12 +93,17 @@ export function SelectedNodePanel({
 		() =>
 			isDecisionNode
 				? getCompatibleDecisionModels(modelCatalog)
-				: getCompatibleWorkerModels(modelCatalog),
-		[isDecisionNode, modelCatalog],
+				: getFittingWorkerModels(modelCatalog, selectedNode, nodes),
+		[isDecisionNode, modelCatalog, nodes, selectedNode],
 	);
-	const selectedModel = selectableModels.find(
+	const selectedModel = modelCatalog.find(
 		(model) => model.id === selectedNode.modelId,
 	);
+	const describeUnfit = (model: WorkflowModelOption) =>
+		describeUnfitModel(model, getModelNeeds(selectedNode, nodes));
+	// A selected model that stopped fitting the node stays in the list.
+	const unfitReason =
+		selectedModel && !isDecisionNode ? describeUnfit(selectedModel) : null;
 	const inputMode =
 		typeof config.input_mode === "string" && config.input_mode
 			? config.input_mode
@@ -310,6 +320,11 @@ export function SelectedNodePanel({
 									{model.label}
 								</SelectItem>
 							))}
+							{selectedModel && unfitReason ? (
+								<SelectItem value={selectedModel.id}>
+									{selectedModel.label}
+								</SelectItem>
+							) : null}
 						</SelectContent>
 					</Select>
 					{isDecisionNode && selectableModels.length === 0 ? (
@@ -322,6 +337,19 @@ export function SelectedNodePanel({
 					isJevDecisionModel(selectedModel) ? (
 						<JevGuidance readsImage={inputMode === "image_url"} />
 					) : null}
+					{selectedModel && unfitReason ? (
+						<p className="mt-1 text-[11px] text-rose-700">
+							{selectedModel.label} {unfitReason}
+						</p>
+					) : null}
+					{selectedModel ? <OpenRouterHosts model={selectedModel} /> : null}
+					{isDecisionNode ? null : (
+						<AddOpenRouterModel
+							key={selectedNode.localId}
+							describeUnfit={describeUnfit}
+							onAdded={onAddModel}
+						/>
+					)}
 				</div>
 			) : null}
 

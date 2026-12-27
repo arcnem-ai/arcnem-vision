@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getAgentGraphRunSteps } from "@/features/runs/server/runs-data";
 import type { RunStepsResponse } from "@/features/runs/types";
 import { DecisionAnswers, extractDecisionSummary } from "./decision-answers";
+import { extractModelAnswers, ModelAnswers } from "./model-answers";
 
 function formatDuration(start: string, end: string | null): string {
 	if (!end) return "in progress";
@@ -91,6 +92,10 @@ export function RunStepsDetail({
 			<div className="space-y-2">
 				{data.steps.map((step) => {
 					const decisionSummary = extractDecisionSummary(step.stateDelta);
+					const modelAnswers = extractModelAnswers(
+						step.stateDelta,
+						step.nodeKey,
+					);
 					return (
 						<div
 							key={step.id}
@@ -115,6 +120,9 @@ export function RunStepsDetail({
 									<p className="mb-1 text-[11px] text-slate-400">State Delta</p>
 									{decisionSummary ? (
 										<DecisionAnswers summary={decisionSummary} />
+									) : null}
+									{modelAnswers ? (
+										<ModelAnswers summary={modelAnswers} />
 									) : null}
 									<JsonBlock data={step.stateDelta} />
 								</div>

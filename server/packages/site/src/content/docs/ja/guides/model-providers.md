@@ -1,18 +1,18 @@
 ---
 title: モデルプロバイダー
-description: OpenAI、Anthropic、TypeSafe、Replicateがそれぞれ担当する機能、モデルを選ぶ設定、Anthropicだけで動かす方法。
+description: OpenAI、Anthropic、OpenRouter、TypeSafe、Replicateがそれぞれ担当する機能、モデルを選ぶ設定、画像の送り先、Anthropicだけで動かす方法。
 ---
 
-worker ノード、supervisor ノード、ドキュメントチャット、ワークフローの下書き生成は、OpenAI、またはAnthropic API経由のClaudeで動きます。decision ノードは、OpenAI、またはTypeSafe AIのJevで動きます。そのほかのモデル機能は、それぞれ1つのプロバイダーに依存します。
+worker ノード、supervisor ノード、ドキュメントチャット、ワークフローの下書き生成は、OpenAI、Anthropic API経由のClaude、またはOpenRouterから選んだモデルで動きます。decision ノードは、OpenAI、またはTypeSafe AIのJevで動きます。そのほかのモデル機能は、それぞれ1つのプロバイダーに依存します。
 
-| 機能 | OpenAI | Anthropic | TypeSafe（Jev） | Replicate |
-|---|---|---|---|---|
-| worker と supervisor ノード | 可 | 可 | 不可 | 不可 |
-| ドキュメントチャットと下書き生成 | 可 | 可 | 不可 | 不可 |
-| decision ノード | 可 | 不可 | 可（[画像は実験的](/ja/guides/decision-nodes/#画像の判定は実験的)） | 不可 |
-| ドキュメントの意味検索（テキスト埋め込み） | 可 | 不可 | 不可 | 不可 |
-| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 不可 | 可 |
-| OCRとセグメンテーション | 不可 | 不可 | 不可 | 可 |
+| 機能 | OpenAI | Anthropic | OpenRouter | TypeSafe（Jev） | Replicate |
+|---|---|---|---|---|---|
+| worker と supervisor ノード | 可 | 可 | 可 | 不可 | 不可 |
+| ドキュメントチャットと下書き生成 | 可 | 可 | 可 | 不可 | 不可 |
+| decision ノード | 可 | 不可 | 不可 | 可（[画像は実験的](/ja/guides/decision-nodes/#画像の判定は実験的)） | 不可 |
+| ドキュメントの意味検索（テキスト埋め込み） | 可 | 不可 | 不可 | 不可 | 不可 |
+| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 不可 | 不可 | 可 |
+| OCRとセグメンテーション | 不可 | 不可 | 不可 | 不可 | 可 |
 
 プロバイダー間のフォールバックはありません。必要なキーがない機能は、足りない設定名を示すエラーで停止します。
 
@@ -22,8 +22,8 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 
 | サービス | 設定 |
 |---|---|
-| エージェント（`models/agents/.env`） | ワークフローで使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`TYPESAFE_API_KEY` |
-| API（`server/packages/api/.env`） | チャットと下書き生成で使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` |
+| エージェント（`models/agents/.env`） | ワークフローで使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`OPENROUTER_API_KEY`、`TYPESAFE_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
+| API（`server/packages/api/.env`） | チャットと下書き生成で使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`OPENROUTER_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
 | MCPツール（`models/mcp/.env`） | 意味検索に `OPENAI_API_KEY`、埋め込み・OCR・セグメンテーションに `REPLICATE_API_TOKEN` |
 
 どのサービスもプロバイダーのキーなしで起動します。キーがない、または拒否された場合は、その機能を使うときに報告されます。メッセージに出るのは設定名だけで、キーは出ません。エージェントにワークフローのモデルのキーがない場合、アップロードやダッシュボードからの実行は **Runs** タブに表示される前に停止します。メッセージはエージェントのログで確認してください。
@@ -49,6 +49,52 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 
 `create_document_description` のように、どのモデルが書いたかを記録するツールノードでは、workerのモデルを変えるときに `model_provider` と `model_name` の定数も合わせて変更してください。
 
+## OpenRouter経由のモデル
+
+OpenRouterのキー1つで、多くの会社のモデルを使えます。カタログには最初は入っていないので、使いたいモデルを追加します。
+
+1. ワークフローエディターで worker か supervisor ノードを選び、**Add a model from OpenRouter** をクリックします。
+2. [openrouter.ai/models](https://openrouter.ai/models) にあるモデルIDを入力します（例: `mistralai/mistral-5-flash`）。
+3. ノードでそのモデルを選びます。
+
+追加したモデルは、同じ環境のすべての組織で使えます。追加にキーは要りませんが、実行にはエージェントの `OPENROUTER_API_KEY` が必要です。
+
+ダッシュボードは、モデルの各ホストに何ができるかをOpenRouterに問い合わせ、モデルと一緒に保存します。ノードのモデル一覧には、そのノードに必要なことができるモデルだけが出ます。
+
+| ノード | モデルに必要なこと |
+|---|---|
+| 画像を読む、または画像を読む supervisor のメンバーである | 画像入力 |
+| ツールを持つ worker | ツール呼び出し |
+| supervisor | 指定したツールを必ず呼び出せるホスト |
+| `provider_strict_output` | 構造化出力 |
+| `reasoning_effort` | 推論 |
+
+1つのホストがすべてを満たす必要があります。ただし、画像入力はモデル全体で判断します。ワークフローの保存時と実行の開始時にも同じ規則を確認します。OpenRouterのホストが変わったときや `OPENROUTER_DATA_POLICY` を変えたときは、モデルをもう一度追加すると保存内容が更新されます。
+
+実行の詳細では、各呼び出しに答えたモデルとホスト、トークン数、OpenRouterが返した場合は費用（米ドル）を確認できます。記録は実行の state の `__model:<node_key>` にあります。
+
+エラーは、直すべき点を示します。残高がない、利用上限に達した、キーが拒否された、リクエストとデータポリシーに合うホストがない、などです。ホストが応答しない場合は、ほかのプロバイダーと同じように再試行します。
+
+## 画像の送り先
+
+OpenAIやAnthropicでは、画像とテキストを見るのは1社です。OpenRouterでは少なくとも2社になります。OpenRouterと、リクエストごとにOpenRouterが選ぶホストです。ホストの規則はそれぞれ異なり、リクエストを保存するホストや、学習に使うホストもあります。
+
+`OPENROUTER_DATA_POLICY` で、OpenRouterが選べるホストを制限します。エージェントとAPIに同じ値を設定してください。
+
+| 値 | 画像とテキストを見る可能性があるホスト |
+|---|---|
+| `zdr`（既定） | OpenRouterがゼロデータ保持の対象として挙げるホストだけ。最も厳しい設定です。 |
+| `deny` | OpenRouterがデータを収集しないとしているホスト。ゼロ保持は条件ではないため、一定期間リクエストを保存することがあります。 |
+| `allow` | すべてのホスト。データを保存するホストや学習に使うホストも含みます。 |
+
+合うホストがなければ、リクエストは失敗します。ポリシーの外のホストに送られることはありません。
+
+**`zdr` には例外が1つあり、OpenRouterのアカウント側で閉じる必要があります。** OpenRouterは、アカウントで禁止しないかぎり、ゼロデータ保持でも *Safety Retention* のホストを許可します。このホストは、不正利用を調べるために、どのリクエストも一定期間保存することがあります（学習には使いません）。たとえばGoogleのホストは、検知されたプロンプトを最長90日保存することがあります。リクエスト側では無効にできません。これらのホストを除外するには、OpenRouterの[プライバシー設定](https://openrouter.ai/settings/privacy)で **ZDR only** を選びます。セルフサービスのアカウントでは、選ぶまでSafety Retentionが許可されています。ノードのインスペクターには、該当するホストの名前が出ます。
+
+OpenRouter自身は、ログ記録を有効にしないかぎりプロンプトを保存しないとしています。児童性的虐待コンテンツの検査で検知されたものは例外です。これらはOpenRouterと各ホストの説明であり、Arcnem Visionでは確認できません。画像を見る会社を1社に限る必要がある場合は、その会社のAPIを直接使ってください。
+
+画像はデータとして送られます。ストレージへのリンクは送りません。
+
 ## チャットと下書き生成
 
 APIの2つの設定でモデルを選びます。形式はどちらも `PROVIDER/model` です。
@@ -57,6 +103,8 @@ APIの2つの設定でモデルを選びます。形式はどちらも `PROVIDER
 DOCUMENT_CHAT_MODEL=ANTHROPIC/claude-opus-5-6
 WORKFLOW_DRAFT_MODEL=OPENAI/gpt-4.1-mini
 ```
+
+OpenRouterでは、モデルの部分がモデルIDになります（例: `OPENROUTER/mistralai/mistral-5-flash`）。チャットにはツール呼び出しと構造化出力、下書き生成には構造化出力ができるモデルが必要です。この2つの設定で使うモデルは、カタログになくてもかまいません。
 
 生成される下書きは、説明文で別の指定がないかぎり、下書き生成モデルと同じプロバイダーのモデルを使います。
 
@@ -69,6 +117,6 @@ WORKFLOW_DRAFT_MODEL=OPENAI/gpt-4.1-mini
 
 スターターワークフロー **Describe and index images** は `gpt-4.1-mini` とReplicateの埋め込みを使います。Claudeで動かすには、`describe` のモデルを変更し、`save_description` の `model_provider` と `model_name` の定数を合わせ、`embed_document` と `embed_description` を削除します。類似ドキュメントの結果にはこれらの埋め込みが必要なので、空のままになります。
 
-## Claudeが decision ノードにない理由
+## ClaudeとOpenRouterが decision ノードにない理由
 
-decision ノードは、プロバイダーが測定した確率を返します。Anthropic APIは確率を返さないため、Claudeモデルは対象外です。[decision ノード](/ja/guides/decision-nodes/#モデルレコードとアダプター)を参照してください。
+decision ノードは、プロバイダーが測定した確率を返します。Anthropic APIは確率を返さないため、Claudeモデルは対象外です。OpenRouterには別の decision 用エンドポイントがありますが、Arcnem Visionはまだ使っておらず、チャットモデルはこうした確率を返しません。[decision ノード](/ja/guides/decision-nodes/#モデルレコードとアダプター)を参照してください。

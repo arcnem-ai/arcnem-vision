@@ -1,4 +1,6 @@
 import type { PGDB } from "@arcnem-vision/db/server";
+import { openRouterModelRecordSchema } from "@arcnem-vision/shared";
+import { z } from "zod";
 import { toToolOption } from "./serializers";
 
 function readDecisionAdapter(config: unknown): string | null {
@@ -7,6 +9,14 @@ function readDecisionAdapter(config: unknown): string | null {
 	}
 	const adapter = (config as Record<string, unknown>).decision_adapter;
 	return typeof adapter === "string" ? adapter : null;
+}
+
+const openRouterConfigSchema = z.object({
+	openrouter: openRouterModelRecordSchema,
+});
+
+function readOpenRouterRecord(config: unknown) {
+	return openRouterConfigSchema.safeParse(config).data?.openrouter;
 }
 
 export async function loadDashboardCatalog(db: PGDB) {
@@ -32,14 +42,18 @@ export async function loadDashboardCatalog(db: PGDB) {
 		orderBy: (row, { asc }) => [asc(row.name)],
 	});
 
-	const modelCatalog = modelRows.map((model) => ({
-		id: model.id,
-		provider: model.provider,
-		name: model.name,
-		type: model.type,
-		label: `${model.provider} / ${model.name}`,
-		decisionAdapter: readDecisionAdapter(model.config),
-	}));
+	const modelCatalog = modelRows.map((model) => {
+		const openRouter = readOpenRouterRecord(model.config);
+		return {
+			id: model.id,
+			provider: model.provider,
+			name: model.name,
+			type: model.type,
+			label: `${model.provider} / ${model.name}`,
+			decisionAdapter: readDecisionAdapter(model.config),
+			...(openRouter ? { openRouter } : {}),
+		};
+	});
 	const modelLabelById = new Map(
 		modelCatalog.map((model) => [model.id, model.label] as const),
 	);

@@ -1,18 +1,18 @@
 ---
 title: Model Providers
-description: What OpenAI, Anthropic, TypeSafe and Replicate each run, which settings choose them, and how to run with Anthropic only.
+description: What OpenAI, Anthropic, OpenRouter, TypeSafe and Replicate each run, which settings choose them, where your images go, and how to run with Anthropic only.
 ---
 
-Worker nodes, supervisor nodes, document chat and workflow drafting run on OpenAI or on Claude through the Anthropic API. Decision nodes run on OpenAI or on Jev from TypeSafe AI. The other model features each depend on one provider:
+Worker nodes, supervisor nodes, document chat and workflow drafting run on OpenAI, on Claude through the Anthropic API, or on a model you choose from OpenRouter. Decision nodes run on OpenAI or on Jev from TypeSafe AI. The other model features each depend on one provider:
 
-| Feature | OpenAI | Anthropic | TypeSafe (Jev) | Replicate |
-|---|---|---|---|---|
-| Worker and supervisor nodes | Yes | Yes | No | No |
-| Document chat and workflow drafting | Yes | Yes | No | No |
-| Decision nodes | Yes | No | Yes ([images are experimental](/guides/decision-nodes/#image-decisions-are-experimental)) | No |
-| Semantic document search (text embeddings) | Yes | No | No | No |
-| Image and description embeddings, similar documents | No | No | No | Yes |
-| OCR and segmentation | No | No | No | Yes |
+| Feature | OpenAI | Anthropic | OpenRouter | TypeSafe (Jev) | Replicate |
+|---|---|---|---|---|---|
+| Worker and supervisor nodes | Yes | Yes | Yes | No | No |
+| Document chat and workflow drafting | Yes | Yes | Yes | No | No |
+| Decision nodes | Yes | No | No | Yes ([images are experimental](/guides/decision-nodes/#image-decisions-are-experimental)) | No |
+| Semantic document search (text embeddings) | Yes | No | No | No | No |
+| Image and description embeddings, similar documents | No | No | No | No | Yes |
+| OCR and segmentation | No | No | No | No | Yes |
 
 There is no fallback between providers. If a feature's provider has no key, the feature stops with an error that names the missing setting.
 
@@ -22,8 +22,8 @@ Set the key of each provider you use, on each service that calls it:
 
 | Service | Settings |
 |---|---|
-| Agents (`models/agents/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `TYPESAFE_API_KEY` for the models your workflows use |
-| API (`server/packages/api/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` for the models that chat and drafting use |
+| Agents (`models/agents/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `TYPESAFE_API_KEY` for the models your workflows use, and `OPENROUTER_DATA_POLICY` |
+| API (`server/packages/api/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` for the models that chat and drafting use, and `OPENROUTER_DATA_POLICY` |
 | MCP tools (`models/mcp/.env`) | `OPENAI_API_KEY` for semantic search, `REPLICATE_API_TOKEN` for embeddings, OCR and segmentation |
 
 Every service starts without provider keys. A missing or refused key is reported when a feature needs it, and the message names the setting, never the key. When the agents have no key for a workflow's model, an upload or dashboard run stops before it appears in the **Runs** tab; look for the message in the agents log.
@@ -49,6 +49,52 @@ One workflow can mix providers. Some details differ on Claude:
 
 When a tool node records which model wrote something, as `create_document_description` does, change its `model_provider` and `model_name` constants together with the worker's model.
 
+## Models through OpenRouter
+
+One OpenRouter key runs models of many companies. The catalog starts with none of them; add the ones you want:
+
+1. In the workflow editor, select a worker or supervisor node and click **Add a model from OpenRouter**.
+2. Enter the model's ID from [openrouter.ai/models](https://openrouter.ai/models), such as `mistralai/mistral-5-flash`.
+3. Select the model on the node.
+
+A model you add is available to every organization of the installation. Adding it needs no key; running it needs `OPENROUTER_API_KEY` on the agents.
+
+The dashboard asks OpenRouter what each host of the model can do and stores the answer with the model. A node's model list only has models that can do what the node needs:
+
+| The node | The model needs |
+|---|---|
+| Reads an image, or belongs to a supervisor that does | Image input |
+| Worker with tools | Tool calls |
+| Supervisor | A host that can be made to call one tool |
+| `provider_strict_output` | Structured output |
+| `reasoning_effort` | Reasoning |
+
+One host must do all of it, except that image input counts for the whole model. Saving a workflow and starting a run check the same rules. When OpenRouter's hosts change, or you change `OPENROUTER_DATA_POLICY`, add the model again to update what is stored.
+
+A step in the run details shows the model and the host that answered each call, the tokens, and the cost in US dollars when OpenRouter gives it. The record is in the run's state at `__model:<node_key>`.
+
+An error says what to correct: no credit left, a spending limit that is used up, a refused key, or no host that fits the request and the data policy. A host that is away is tried again, as with the other providers.
+
+## Where your images go
+
+With OpenAI or Anthropic, one company sees your images and text. With OpenRouter, at least two do: OpenRouter, and the host that it picks for each request. Hosts have different rules. Some keep requests, and some train on them.
+
+`OPENROUTER_DATA_POLICY` limits which hosts OpenRouter may pick. Set it to the same value on the agents and the API:
+
+| Value | Hosts that may see your images and text |
+|---|---|
+| `zdr` (default) | Only hosts that OpenRouter lists for zero data retention. This is the strictest setting. |
+| `deny` | Hosts that OpenRouter lists as not collecting your data. Zero retention is not required, so a host may keep requests for a time. |
+| `allow` | Every host, including those that keep your data or train on it. |
+
+If no host fits, the request fails. It never goes to a host outside the policy.
+
+**`zdr` has one exception that you must close in your OpenRouter account.** OpenRouter also allows hosts with *Safety Retention* under zero data retention, unless your account forbids it. Such a host may keep any request for a time to look for abuse, but not for training. Google's hosts, for example, may keep flagged prompts for up to 90 days. A request cannot turn this off. To exclude these hosts, choose **ZDR only** in OpenRouter's [privacy settings](https://openrouter.ai/settings/privacy). Self-serve accounts allow Safety Retention until you do. The node inspector names the hosts of a model that have it.
+
+OpenRouter itself says that it does not keep prompts unless you opt in to logging, except for what its screening for child sexual abuse material flags. These are statements of OpenRouter and its hosts; Arcnem Vision cannot check them. If only one company may see your images, use its own API.
+
+Images are sent as data, never as links to your storage.
+
 ## Chat and drafting
 
 Two settings on the API choose these models, each as `PROVIDER/model`:
@@ -57,6 +103,8 @@ Two settings on the API choose these models, each as `PROVIDER/model`:
 DOCUMENT_CHAT_MODEL=ANTHROPIC/claude-opus-5-6
 WORKFLOW_DRAFT_MODEL=OPENAI/gpt-4.1-mini
 ```
+
+With OpenRouter, the model part is the model's ID: `OPENROUTER/mistralai/mistral-5-flash`. Chat needs a model with tool calls and structured output, and drafting needs structured output. These two settings do not need the model in the catalog.
 
 Generated drafts use models from the drafting model's provider unless the description asks for another.
 
@@ -69,6 +117,6 @@ Generated drafts use models from the drafting model's provider unless the descri
 
 The starter workflow, **Describe and index images**, uses `gpt-4.1-mini` and Replicate embeddings. To run it on Claude, change the model of `describe`, change the `model_provider` and `model_name` constants of `save_description` to match, and remove `embed_document` and `embed_description`. Similar-document results need those embeddings, so they stay empty.
 
-## Why Claude is not in decision nodes
+## Why Claude and OpenRouter are not in decision nodes
 
-Decision nodes return probabilities that the provider measured. The Anthropic API returns none, so Claude models are left out. See [Decision Nodes](/guides/decision-nodes/#model-records-and-adapters).
+Decision nodes return probabilities that the provider measured. The Anthropic API returns none, so Claude models are left out. OpenRouter has a separate decisions endpoint that Arcnem Vision does not use yet, and its chat models give no such probabilities. See [Decision Nodes](/guides/decision-nodes/#model-records-and-adapters).

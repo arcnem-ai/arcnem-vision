@@ -7,7 +7,7 @@ export const DECISION_ADAPTERS: Readonly<Record<string, string>> = {
 };
 
 /** Providers whose chat models the Go runtime can run in worker and supervisor nodes. */
-const WORKER_MODEL_PROVIDERS = new Set(["OPENAI", "ANTHROPIC"]);
+const WORKER_MODEL_PROVIDERS = new Set(["OPENAI", "ANTHROPIC", "OPENROUTER"]);
 
 const WORKER_MODEL_TYPE = new Set(["chat", ""]);
 

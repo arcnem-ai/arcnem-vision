@@ -4,7 +4,7 @@ Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, mi
 
 ## Unreleased
 
-Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider. Decision nodes can also run on Jev from TypeSafe AI.
+Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider, and so do the models you choose from OpenRouter. Decision nodes can also run on Jev from TypeSafe AI.
 
 ### Upgrading from 0.3.0
 
@@ -12,6 +12,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
 - No migration. The catalog gains four `ANTHROPIC` chat models and a `TYPESAFE` / `jev-1.16.0` decision model; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
+- To use models through OpenRouter, set `OPENROUTER_API_KEY` on the agents, and on the API if chat or drafting uses them. `OPENROUTER_DATA_POLICY` on both limits which hosts may see your images and text; without it, the strictest value `zdr` applies. The catalog gains no models: add the ones you want in the workflow editor. A Railway deployment from the published template needs both settings on `vision-api` and `vision-agents`.
 
 ### Added
 
@@ -19,13 +20,16 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **The version that answered.** A decision's provenance record has `model_version`, the model the provider says answered. Run details show it with the provider and the probability of every option.
 - **Claude models through the Anthropic API.** Worker and supervisor nodes accept `claude-fable-5-2`, `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`, with images, tool calls, structured output, token usage and the same retry rules as OpenAI models. `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` choose the chat and drafting models. No feature falls back to another provider.
 - **Anthropic as the only provider.** The MCP service starts without `REPLICATE_API_TOKEN`. Embeddings, OCR, segmentation and semantic search still need Replicate or OpenAI, and their errors say so. The new Model Providers guide lists what each provider runs.
+- **Models through OpenRouter.** Worker and supervisor nodes, document chat and workflow drafting accept OpenRouter models. **Add a model from OpenRouter** in the node inspector adds one model by its ID and stores what its hosts can do. A node lists only the models that can do what it needs; saving a workflow and starting a run check the same.
+- **A limit on where images go.** With OpenRouter, a second company and the host it picks see your images. By default requests only go to hosts that OpenRouter lists for zero data retention. The Model Providers guide explains the settings and what a host may still keep.
+- **The model, host and cost of a call.** A node on OpenRouter records which model and host answered, the tokens, and the cost when OpenRouter reports it. Run details show it.
 
 ### Changed
 
 - **Upright photos.** When the agents or the MCP tools re-encode a large photo for a model, they now apply its EXIF rotation. It was lost before, so the model saw the photo sideways. Transparent parts of an image become white in the new JPEG instead of black.
 - **Decision answers table.** A predicate no longer shows its probability as a confidence.
 - **Provider errors.** A missing or refused provider key is reported by the name of its setting, by the agents, document chat and drafting.
-- **Model compatibility.** Worker and supervisor nodes accept OpenAI or Anthropic chat models. Claude models are not available in decision nodes, because the Anthropic API returns no probabilities.
+- **Model compatibility.** Worker and supervisor nodes accept OpenAI, Anthropic or OpenRouter chat models. Claude models are not available in decision nodes, because the Anthropic API returns no probabilities.
 
 ## 0.3.0 (2026-12-19)
 

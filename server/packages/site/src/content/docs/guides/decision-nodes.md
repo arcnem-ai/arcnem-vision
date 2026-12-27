@@ -155,6 +155,8 @@ Both follow the same rules: a 60 second limit per request, up to three attempts 
 
 Claude models are not available in decision nodes. A decision answer carries probabilities that the provider measured, and the Anthropic API returns none: its Messages API has no log probabilities and no decision endpoint. A number that Claude writes about its own confidence is generated text, so Arcnem Vision does not present it as a probability. Use a Claude worker with an `output_schema` and a condition node when you need a choice without probabilities.
 
+Models that a person adds from OpenRouter are not available in decision nodes either. OpenRouter has its own decisions endpoint, and Arcnem Vision has no adapter for it yet.
+
 Graph code only talks to the `Decider` interface in `models/agents/clients/decider.go`:
 
 ```go

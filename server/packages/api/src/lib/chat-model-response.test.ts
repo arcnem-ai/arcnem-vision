@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
+import type { ChatModelProvider } from "./chat-model";
 import {
 	assertModelResponseComplete,
 	ModelRefusalError,
 } from "./chat-model-response";
 
 const check =
-	(provider: "OPENAI" | "ANTHROPIC", metadata: Record<string, unknown>) => () =>
+	(provider: ChatModelProvider, metadata: Record<string, unknown>) => () =>
 		assertModelResponseComplete({ response_metadata: metadata }, provider);
 
 test("rejects partial and refused OpenAI output before consumers use it", () => {
@@ -49,4 +50,20 @@ test("rejects partial and refused Claude output before consumers use it", () => 
 	expect(check("ANTHROPIC", { stop_reason: "refusal" })).toThrow(
 		"Anthropic declined this request.",
 	);
+});
+
+test("reads OpenRouter's content filter stop as a refusal", () => {
+	expect(check("OPENROUTER", { status: "completed" })).not.toThrow();
+	expect(
+		check("OPENROUTER", {
+			status: "incomplete",
+			incomplete_details: { reason: "content_filter" },
+		}),
+	).toThrow("OpenRouter declined this request.");
+	expect(
+		check("OPENROUTER", {
+			status: "incomplete",
+			incomplete_details: { reason: "max_output_tokens" },
+		}),
+	).toThrow("OpenRouter did not complete the response");
 });

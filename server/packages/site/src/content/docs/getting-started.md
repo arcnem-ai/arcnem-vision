@@ -38,11 +38,12 @@ Add your provider keys:
 - **[OpenAI API key](https://platform.openai.com/api-keys)** → `OPENAI_API_KEY` in `models/agents/.env`
 - **Same OpenAI key (recommended)** → `OPENAI_API_KEY` in `server/packages/api/.env` for dashboard collection chat and AI workflow draft generation
 - **[Anthropic API key](https://platform.claude.com/docs/en/manage-claude/api-keys) (optional)** → `ANTHROPIC_API_KEY` in `models/agents/.env` for Claude models in workflows, and in `server/packages/api/.env` for chat or drafting on Claude
+- **[OpenRouter API key](https://openrouter.ai/settings/keys) (optional)** → `OPENROUTER_API_KEY` in the same two files, for models of many companies with one key. OpenRouter and the host it picks see your images; read [Where your images go](/guides/model-providers/#where-your-images-go) first
 - **[TypeSafe API key](https://console.typesafe.ai) (optional)** → `TYPESAFE_API_KEY` in `models/agents/.env` for Jev in decision nodes
 - **Same OpenAI key** → `OPENAI_API_KEY` in `models/mcp/.env` for semantic document search (MCP, the service API and collection chat)
 - **[Replicate API token](https://replicate.com/account/api-tokens)** → `REPLICATE_API_TOKEN` in `models/mcp/.env`
 
-`DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` in `server/packages/api/.env` choose the chat and drafting models, for example `ANTHROPIC/claude-opus-5-6`. See [Model Providers](/guides/model-providers/) for what each provider can run and how to run with Anthropic only.
+`DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` in `server/packages/api/.env` choose the chat and drafting models, for example `ANTHROPIC/claude-opus-5-6` or `OPENROUTER/mistralai/mistral-5-flash`. See [Model Providers](/guides/model-providers/) for what each provider can run and how to run with Anthropic only.
 
 Everything else is already configured for local development. Postgres, Redis, and MinIO come from `docker-compose.yaml`.
 
