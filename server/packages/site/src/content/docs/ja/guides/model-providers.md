@@ -11,7 +11,7 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 | ドキュメントチャットと下書き生成 | 可 | 可 | 可 | 可 | 不可 | 不可 |
 | decision ノード | 可 | 不可 | 可（[Gemini Decision](/ja/guides/decision-nodes/#gemini-decision)） | 不可 | 可（[画像は実験的](/ja/guides/decision-nodes/#画像の判定は実験的)） | 不可 |
 | ドキュメントの意味検索（テキスト埋め込み） | 可 | 不可 | 不可 | 不可 | 不可 | 不可 |
-| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 不可 | 不可 | 不可 | 可 |
+| 画像と説明文の埋め込み、類似ドキュメント | 不可 | 不可 | 可（[Gemini Embedding 2](#埋め込みモデル)） | 不可 | 不可 | 可 |
 | OCRとセグメンテーション | 不可 | 不可 | 不可 | 不可 | 不可 | 可 |
 
 プロバイダー間のフォールバックはありません。必要なキーがない機能は、足りない設定名を示すエラーで停止します。
@@ -24,7 +24,7 @@ worker ノード、supervisor ノード、ドキュメントチャット、ワ�
 |---|---|
 | エージェント（`models/agents/.env`） | ワークフローで使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`OPENROUTER_API_KEY`、`TYPESAFE_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
 | API（`server/packages/api/.env`） | チャットと下書き生成で使うモデルに応じて `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`OPENROUTER_API_KEY`。加えて `OPENROUTER_DATA_POLICY` |
-| MCPツール（`models/mcp/.env`） | 意味検索に `OPENAI_API_KEY`、埋め込み・OCR・セグメンテーションに `REPLICATE_API_TOKEN` |
+| MCPツール（`models/mcp/.env`） | 意味検索に `OPENAI_API_KEY`、埋め込み・OCR・セグメンテーションに `REPLICATE_API_TOKEN`、Geminiの埋め込みに `GEMINI_API_KEY` |
 
 `GEMINI_API_KEY` は[Google AI Studio](https://aistudio.google.com/apikey)のGemini APIキーです。Google Cloudの認証情報と `GOOGLE_API_KEY` は読みません。
 
@@ -137,6 +137,30 @@ SAM 3はMetaのモデルで、テキストのプロンプトに合う物体を�
 
 このモデルにはMetaの[SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE)が適用されます。商用利用は認められていますが、軍事、武器、核、諜報など、禁止されている用途があります。
 
+## 埋め込みモデル
+
+埋め込みは、画像やテキストを表す数値の列です。類似ドキュメントは、これを比較して探します。`create_document_embedding`、`create_description_embedding`、`find_similar_documents`、`find_similar_descriptions` の各ツールは、ノードで別のモデルを指定しないかぎりCLIPを使います。
+
+| 項目 | ReplicateのCLIP（既定） | Gemini Embedding 2 |
+|---|---|---|
+| `model_provider` | 省略、または `_const:REPLICATE` | `_const:GOOGLE` |
+| `model_name` | 省略、または `_const:openai/clip` | `_const:gemini-embedding-2` |
+| `model_version` | 省略 | 省略 |
+| MCPサービスのキー | `REPLICATE_API_TOKEN` | `GEMINI_API_KEY` |
+| 読み取れる説明文の長さ | 77トークン | 8,192トークン |
+| 料金 | Replicateに記載なし | 画像1枚あたり約$0.00012、テキスト100万トークンあたり$0.20 |
+
+Googleの料金と上限は、Googleのページで2026-12-25に確認したものです。
+
+**異なるモデルの埋め込みは比較できません。** 埋め込みはモデルごとに保存され、検索では1つのモデルの埋め込みだけを比較します。
+
+- 1つのドキュメントに両方を保存できます。もう一方のモデルの定数を設定した `create_document_embedding` ノードを追加します。
+- `find_similar_documents` には、埋め込みを作ったノードと同じ定数を設定します。ドキュメントにそのモデルの埋め込みがない場合、結果は空になります。
+- CLIPの埋め込みしかないドキュメントは、Geminiでの検索に出ません。先にワークフローをもう一度実行してください。
+- 長さがモデルの `embedding_dim` と違う埋め込みは、拒否され、保存されません。
+
+説明文は、テキスト同士を比較する用途としてGoogleが示す形式で埋め込みます。ドキュメント検索はこの埋め込みを使わず、OpenAIの埋め込みを使います。
+
 ## OpenRouter経由のモデル
 
 OpenRouterのキー1つで、多くの会社のモデルを使えます。カタログには最初は入っていないので、使いたいモデルを追加します。
@@ -210,10 +234,10 @@ AnthropicまたはGoogleのキー1つだけで動かせます。
 
 1. エージェントとAPIに `ANTHROPIC_API_KEY` または `GEMINI_API_KEY` を設定します。
 2. `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` をClaudeまたはGeminiのモデルにします。
-3. MCPサービスに `DOCUMENT_SEARCH_MODE=lexical` を設定します。既定の `hybrid` はOpenAIのテキスト埋め込みを使いますが、Anthropicには埋め込みモデルがなく、Arcnem VisionはGoogleの埋め込みモデルを使いません。
-4. 使うワークフローでClaudeまたはGeminiのモデルを選び、別のプロバイダーが必要なノード（埋め込み、OCR、セグメンテーションのツール）を外します。decision ノードは、Googleのキーがあれば `gemini-decision-2` で動きます。Anthropicだけの場合は外してください。
+3. MCPサービスに `DOCUMENT_SEARCH_MODE=lexical` を設定します。既定の `hybrid` はOpenAIのテキスト埋め込みを使いますが、ほかのモデルでは代用できません。
+4. 使うワークフローでClaudeまたはGeminiのモデルを選び、別のプロバイダーが必要なノードを外します。OCRとセグメンテーションのツール、Anthropicの場合は埋め込みのツールも対象です。Googleの場合は、埋め込みのツールに[Gemini Embedding 2](#埋め込みモデル)を指定し、MCPサービスに `GEMINI_API_KEY` を設定します。decision ノードは、Googleのキーがあれば `gemini-decision-2` で動きます。Anthropicだけの場合は外してください。
 
-スターターワークフロー **Describe and index images** は `gpt-4.1-mini` とReplicateの埋め込みを使います。ClaudeやGeminiで動かすには、`describe` のモデルを変更し、`save_description` の `model_provider` と `model_name` の定数を合わせ、`embed_document` と `embed_description` を削除します。類似ドキュメントの結果にはこれらの埋め込みが必要なので、空のままになります。
+スターターワークフロー **Describe and index images** は `gpt-4.1-mini` とReplicateの埋め込みを使います。ClaudeやGeminiで動かすには、`describe` のモデルを変更し、`save_description` の `model_provider` と `model_name` の定数を合わせ、`embed_document` と `embed_description` を削除するか、GoogleのキーがあればGemini Embedding 2を指定します。埋め込みがない場合、類似ドキュメントの結果は空のままです。
 
 ## ClaudeとOpenRouterが decision ノードにない理由
 

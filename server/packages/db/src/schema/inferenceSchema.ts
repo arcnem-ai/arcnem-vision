@@ -36,7 +36,7 @@ export const modelInferenceCalls = pgTable(
 		stepOrder: integer("step_order"),
 		// succeeded | failed
 		status: text("status").notNull(),
-		// The host's own name of the job; null when it accepted none.
+		// The host's own name of the job; null when it accepted or names none.
 		providerRequestId: text("provider_request_id"),
 		// 1 and one more for each request to the host that was repeated.
 		attempts: integer("attempts").notNull(),

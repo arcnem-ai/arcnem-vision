@@ -200,6 +200,33 @@ const dotsOCRModelConfig = {
 	text_reader_adapter: "replicate_dots_confidence",
 } as const;
 
+// Google's prices of the paid tier, read on 2026-12-25: $0.45 and $0.20 for a
+// million tokens.
+const geminiEmbedding2ModelConfig = {
+	price: [
+		{ usd: 0.00000045, per: "image_token" },
+		{ usd: 0.0000002, per: "text_token" },
+	],
+	embedding_adapter: "google_embedding",
+} as const;
+
+// Optional: the embedding tools use CLIP when a node names no model.
+const embeddingModelProperties = {
+	model_provider: {
+		type: "string",
+		description: "Provider of the embedding model. Leave out to use CLIP.",
+	},
+	model_name: {
+		type: "string",
+		description: "Name of the embedding model. Leave out to use CLIP.",
+	},
+	model_version: {
+		type: "string",
+		description:
+			"Version of the embedding model. Leave out if it has none, or to use CLIP.",
+	},
+} as const;
+
 export const CATALOG_MODELS = {
 	clip: {
 		provider: "REPLICATE",
@@ -208,6 +235,15 @@ export const CATALOG_MODELS = {
 		type: "embedding",
 		embeddingDim: 768,
 		config: { embedding_adapter: "replicate_clip" },
+	},
+	geminiEmbedding2: {
+		provider: "GOOGLE",
+		name: "gemini-embedding-2",
+		version: "",
+		type: "embedding",
+		// As wide as CLIP, so both use the same vector index.
+		embeddingDim: 768,
+		config: geminiEmbedding2ModelConfig,
 	},
 	gpt41Mini: {
 		provider: "OPENAI",
@@ -383,12 +419,13 @@ export const CATALOG_TOOLS = {
 	createDocEmb: {
 		name: "create_document_embedding",
 		description:
-			"Generate a CLIP embedding for a document image and save it to the database.",
+			"Generate an embedding for a document image and save it to the database. Uses CLIP unless a model is given.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				document_id: { type: "string" },
 				temp_url: { type: "string" },
+				...embeddingModelProperties,
 			},
 			required: ["document_id", "temp_url"],
 		},
@@ -472,12 +509,13 @@ export const CATALOG_TOOLS = {
 	createDescEmb: {
 		name: "create_description_embedding",
 		description:
-			"Generate a CLIP text embedding for a document description and save it to the database.",
+			"Generate a text embedding for a document description and save it to the database. Uses CLIP unless a model is given.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				document_description_id: { type: "string" },
 				text: { type: "string" },
+				...embeddingModelProperties,
 			},
 			required: ["document_description_id", "text"],
 		},
@@ -491,11 +529,12 @@ export const CATALOG_TOOLS = {
 	findSimilarDocs: {
 		name: "find_similar_documents",
 		description:
-			"Find documents with similar CLIP embeddings using cosine distance.",
+			"Find documents with similar embeddings of one model using cosine distance. Uses CLIP unless a model is given.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				document_id: { type: "string" },
+				...embeddingModelProperties,
 			},
 			required: ["document_id"],
 		},
@@ -518,11 +557,12 @@ export const CATALOG_TOOLS = {
 	findSimilarDescs: {
 		name: "find_similar_descriptions",
 		description:
-			"Find document descriptions with similar CLIP embeddings using cosine distance.",
+			"Find document descriptions with similar embeddings of one model using cosine distance. Uses CLIP unless a model is given.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				document_description_id: { type: "string" },
+				...embeddingModelProperties,
 			},
 			required: ["document_description_id"],
 		},

@@ -15,9 +15,13 @@ const (
 	AdapterReplicateDeepseekMarkdown = "replicate_deepseek_markdown"
 	AdapterReplicateDotsConfidence   = "replicate_dots_confidence"
 	AdapterReplicateCLIP             = "replicate_clip"
+	AdapterGoogleEmbedding           = "google_embedding"
 )
 
-const providerReplicate = providers.Replicate
+const (
+	providerReplicate = providers.Replicate
+	providerGoogle    = providers.Google
+)
 
 // job is what a model row must say to do one kind of work: its type, the config
 // key that names the adapter, and the provider that each adapter belongs to.
@@ -68,7 +72,10 @@ var textReaderJob = job{
 var embeddingJob = job{
 	modelType: "embedding",
 	configKey: "embedding_adapter",
-	providers: map[string]string{AdapterReplicateCLIP: providerReplicate},
+	providers: map[string]string{
+		AdapterReplicateCLIP:   providerReplicate,
+		AdapterGoogleEmbedding: providerGoogle,
+	},
 	beforeMigration: func(model *dbmodels.Model, _ map[string]any) string {
 		if model.Provider == providerReplicate && model.Name == "openai/clip" {
 			return AdapterReplicateCLIP

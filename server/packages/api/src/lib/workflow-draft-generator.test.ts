@@ -59,6 +59,21 @@ const executionModelCatalog = [
 
 const toolCatalog: WorkflowToolOption[] = [
 	{
+		id: "tool-emb",
+		name: "create_document_embedding",
+		description: "Generate an embedding.",
+		inputSchema: { required: ["document_id", "temp_url"] },
+		outputSchema: {},
+		inputFields: [
+			"document_id",
+			"temp_url",
+			"model_provider",
+			"model_name",
+			"model_version",
+		],
+		outputFields: ["embedding_id"],
+	},
+	{
 		id: "tool-ocr",
 		name: "create_document_ocr",
 		description: "Extract OCR text.",
@@ -658,6 +673,123 @@ describe("workflow draft generator helpers", () => {
 				executionModelCatalog: [...executionModelCatalog],
 			}),
 		).toThrow(/unknown execution model/i);
+	});
+
+	test("checks the model of an embedding tool only when the draft names one", () => {
+		const draft = (
+			inputMappingEntries: Array<{ field: string; value: string }>,
+		) =>
+			materializeGeneratedWorkflowDraft({
+				generated: parseGeneratedPlan({
+					name: "Embed",
+					description: "Embeds an image.",
+					entryNode: "embed",
+					nodes: [
+						{
+							nodeKey: "embed",
+							nodeType: "tool",
+							inputKey: "",
+							outputKey: "",
+							tools: ["create_document_embedding"],
+							inputMappingEntries,
+							inputParamEntries: [],
+							outputMappingEntries: [],
+						},
+					],
+					edges: [{ fromNode: "embed", toNode: "END" }],
+				}),
+				modelCatalog,
+				toolCatalog,
+				executionModelCatalog: [
+					...executionModelCatalog,
+					{
+						provider: "GOOGLE",
+						name: "gemini-embedding-2",
+						version: "",
+						type: "embedding",
+					},
+				],
+			});
+		const gemini = [
+			{ field: "model_provider", value: "_const:GOOGLE" },
+			{ field: "model_name", value: "_const:gemini-embedding-2" },
+			{ field: "model_version", value: "_const:" },
+		];
+
+		expect(() => draft([])).not.toThrow();
+		expect(() => draft(gemini)).not.toThrow();
+		expect(() => draft(gemini.slice(0, 1))).toThrow(/must set model_provider/);
+		expect(() =>
+			draft([
+				gemini[0],
+				{ field: "model_name", value: "_const:gemini-embedding-9" },
+				gemini[2],
+			]),
+		).toThrow(/unknown execution model/i);
+	});
+
+	test("accepts only a model of the type that the tool needs", () => {
+		const catalog = [
+			...executionModelCatalog,
+			{
+				provider: "REPLICATE",
+				name: "openai/clip",
+				version: "",
+				type: "embedding",
+			},
+			// One model with a record for each of two types.
+			{ provider: "OPENAI", name: "gpt-6-luna", version: "", type: "decision" },
+			{ provider: "OPENAI", name: "gpt-6-luna", version: "", type: "chat" },
+		];
+		const draft = (tool: string, modelName: string) => {
+			const model = catalog.find(({ name }) => name === modelName);
+			if (!model) throw new Error(`${modelName} is not in the catalog`);
+			return materializeGeneratedWorkflowDraft({
+				generated: parseGeneratedPlan({
+					name: "One tool",
+					description: "Runs one tool.",
+					entryNode: "run",
+					nodes: [
+						{
+							nodeKey: "run",
+							nodeType: "tool",
+							inputKey: "",
+							outputKey: "",
+							tools: [tool],
+							inputMappingEntries: [
+								...(tool === "create_document_description"
+									? [{ field: "text", value: "_const:A receipt" }]
+									: []),
+								{ field: "model_provider", value: `_const:${model.provider}` },
+								{ field: "model_name", value: `_const:${model.name}` },
+								{ field: "model_version", value: `_const:${model.version}` },
+							],
+							inputParamEntries: [],
+							outputMappingEntries: [],
+						},
+					],
+					edges: [{ fromNode: "run", toNode: "END" }],
+				}),
+				modelCatalog,
+				toolCatalog,
+				executionModelCatalog: catalog,
+			});
+		};
+
+		for (const [tool, fitting, unfit, type] of [
+			["create_document_embedding", "openai/clip", "gpt-4.1-mini", "embedding"],
+			["create_document_ocr", "lucataco/deepseek-ocr", "vufinder/sam3", "ocr"],
+			[
+				"create_document_segmentation",
+				"vufinder/sam3",
+				"lucataco/deepseek-ocr",
+				"segmentation",
+			],
+			["create_document_description", "gpt-6-luna", "openai/clip", "chat"],
+		] as const) {
+			expect(() => draft(tool, fitting)).not.toThrow();
+			expect(() => draft(tool, unfit)).toThrow(`needs a model of type ${type}`);
+		}
 	});
 
 	test("rejects save tools that read from a supervisor member output key", () => {

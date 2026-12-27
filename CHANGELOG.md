@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0025` before you start the new API and agents.
+- Apply the migrations `0017` to `0026` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -28,6 +28,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - Migration `0024` adds the nullable columns `findings` and `agent_graph_run_id` to `document_ocr_results` and `document_segmentations`, and three indexes, one of them on `agent_graph_runs`. It changes no rows. Writes to these tables wait while it runs. Apply it before the new API and MCP service start: a new MCP service on the old schema cannot save OCR and segmentation results. Results from before it have no places.
 - Migration `0025` adds the nullable text columns `failure_reason`, `failure_provider` and `failure_key_setting` to `agent_graph_runs`. **It changes no rows, but apply it before you deploy the new agents and API, not at the same time.** New agents on the old schema cannot save a run, and a picture uploaded in that time gets no run. On Railway the API and the agents deploy side by side, so run `bun run db:migrate` against the database by hand first. The previous agents and API work with the new columns.
 - To hear about failing workflows in Sentry, set the new, optional `SENTRY_DSN` on the agents. The agents refuse to start with a DSN that cannot be read.
+- Migration `0026` adds the optional inputs `model_provider`, `model_name` and `model_version` to the stored schemas of the four embedding tools. It changes no workflow. Deploy the MCP service before a workflow uses them.
+- To use Gemini embeddings, set `GEMINI_API_KEY` on the MCP service and run `bun run bootstrap`, which adds the model to the catalog.
 
 ### Added
 
@@ -54,6 +56,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Run the failed runs again together.** From that notice an owner or admin runs the newest failed runs again, as many as they choose, up to 500 at once, and the rest after them. Each picture is read once, and the limit of the organization decides how many run at a time.
 - **The reason of a failed run.** A run says that the provider refused the key, that the account has no credit left, that the model does not exist or that the provider did not answer. It names the provider and the setting of the key, never the key, and what to do. The full error stays beside it.
 - **One Sentry message a day.** With `SENTRY_DSN` set, the agents send one message per workflow and reason per UTC day while a workflow fails. It holds IDs, the reason, the provider, the name of the setting and a count, and never a key, a name or the text of an error.
+- **A workflow can choose the embedding model.** The tools that create embeddings and find similar documents or descriptions take an optional `model_provider`, `model_name` and `model_version`. Without them they use CLIP as before. The catalog gains `GOOGLE` / `gemini-embedding-2`, which reads descriptions of up to 8,192 tokens. A document can have an embedding of each model, and a search compares those of one model only. See [Embedding models](server/packages/site/src/content/docs/guides/model-providers.md#embedding-models).
+- **Several prices per image model.** `config.price` can be a list, for a host that bills images and text differently.
 
 ### Changed
 

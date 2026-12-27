@@ -97,6 +97,8 @@ func NewEmbedder(model *dbmodels.Model) (Embedder, error) {
 	switch adapter {
 	case AdapterReplicateCLIP:
 		return newReplicateCLIPEmbedder(model)
+	case AdapterGoogleEmbedding:
+		return newGoogleEmbedder(model)
 	default:
 		return nil, embeddingJob.unknownAdapter(model, adapter)
 	}

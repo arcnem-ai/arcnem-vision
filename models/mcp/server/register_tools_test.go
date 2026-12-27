@@ -18,6 +18,7 @@ func TestToolsRegisterWithoutProviderKeys(t *testing.T) {
 		"DATABASE_URL":         databaseURL,
 		"OPENAI_API_KEY":       "",
 		"REPLICATE_API_TOKEN":  "",
+		"GEMINI_API_KEY":       "",
 		"S3_ACCESS_KEY_ID":     "test",
 		"S3_SECRET_ACCESS_KEY": "test",
 		"S3_BUCKET":            "test",

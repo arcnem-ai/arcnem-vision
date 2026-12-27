@@ -1,8 +1,16 @@
 package tools
 
+// EmbeddingModelInput chooses the embedding model. Without it a tool uses CLIP.
+type EmbeddingModelInput struct {
+	ModelProvider string `json:"model_provider,omitempty"`
+	ModelName     string `json:"model_name,omitempty"`
+	ModelVersion  string `json:"model_version,omitempty"`
+}
+
 type CreateDocumentEmbeddingInput struct {
 	DocumentID string `json:"document_id"`
 	TempURL    string `json:"temp_url"`
+	EmbeddingModelInput
 }
 
 type CreateDocumentEmbeddingOutput struct {
@@ -12,6 +20,7 @@ type CreateDocumentEmbeddingOutput struct {
 type CreateDescriptionEmbeddingInput struct {
 	DocumentDescriptionID string `json:"document_description_id"`
 	Text                  string `json:"text"`
+	EmbeddingModelInput
 }
 
 type CreateDescriptionEmbeddingOutput struct {
@@ -65,10 +74,12 @@ type CreateDocumentOCROutput struct {
 
 type FindSimilarDocumentsInput struct {
 	DocumentID string `json:"document_id"`
+	EmbeddingModelInput
 }
 
 type FindSimilarDescriptionsInput struct {
 	DocumentDescriptionID string `json:"document_description_id"`
+	EmbeddingModelInput
 }
 
 type FindSimilarOutput struct {

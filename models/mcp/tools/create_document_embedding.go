@@ -22,13 +22,13 @@ func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "create_document_embedding",
-		Description: "Generate a CLIP embedding for a document image and save it to the database.",
+		Description: "Generate an embedding for a document image and save it to the database. Uses CLIP unless a model is given.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentEmbeddingInput) (*mcp.CallToolResult, CreateDocumentEmbeddingOutput, error) {
 		startedAt := time.Now()
 
-		model, err := findModelByIdentity(db, "REPLICATE", "openai/clip", "", "embedding")
+		model, err := findEmbeddingModel(db.WithContext(ctx), input.EmbeddingModelInput)
 		if err != nil {
-			return nil, CreateDocumentEmbeddingOutput{}, fmt.Errorf("failed to find CLIP model in db: %w", err)
+			return nil, CreateDocumentEmbeddingOutput{}, err
 		}
 
 		embedder, err := inference.NewEmbedder(model)
@@ -49,7 +49,7 @@ func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 		if err != nil {
 			return nil, CreateDocumentEmbeddingOutput{}, imageToolError("embedding", input.DocumentID, model, startedAt, err)
 		}
-		log.Printf("image embedding success document_id=%s total_duration_ms=%d", input.DocumentID, time.Since(startedAt).Milliseconds())
+		log.Printf("image embedding success document_id=%s model=%s/%s total_duration_ms=%d", input.DocumentID, model.Provider, model.Name, time.Since(startedAt).Milliseconds())
 
 		record := dbmodels.DocumentEmbedding{
 			DocumentID:   input.DocumentID,

@@ -27,6 +27,7 @@ import {
 	buildExecutionModelLookup,
 	buildModelLookup,
 	buildToolLookup,
+	getToolModelType,
 	hasExecutionModel,
 	resolveModelId,
 	resolveToolIds,
@@ -359,22 +360,10 @@ function validateToolExecutionModels(
 	executionModelCatalog: WorkflowGenerationCatalog["executionModelCatalog"],
 ) {
 	const toolById = new Map(toolCatalog.map((tool) => [tool.id, tool] as const));
-	const executionModelLookup = buildExecutionModelLookup(executionModelCatalog);
-
 	for (const node of nodes) {
 		if (node.nodeType !== "tool") continue;
 		const tool = toolById.get(node.toolIds[0] ?? "");
 		if (!tool) continue;
-
-		const requiredFields = getRequiredToolInputFields(tool);
-		const needsExecutionModel = [
-			"model_provider",
-			"model_name",
-			"model_version",
-		].every((field) => requiredFields.includes(field));
-		if (!needsExecutionModel) {
-			continue;
-		}
 
 		const inputMapping =
 			node.config.input_mapping &&
@@ -382,6 +371,17 @@ function validateToolExecutionModels(
 			!Array.isArray(node.config.input_mapping)
 				? (node.config.input_mapping as Record<string, unknown>)
 				: {};
+		const modelFields = ["model_provider", "model_name", "model_version"];
+		const requiredFields = getRequiredToolInputFields(tool);
+		// The embedding tools have a default model; a node that names one must
+		// name it in full.
+		const needsExecutionModel =
+			modelFields.every((field) => requiredFields.includes(field)) ||
+			modelFields.some((field) => field in inputMapping);
+		if (!needsExecutionModel) {
+			continue;
+		}
+
 		const provider = readConstantInputMappingValue(
 			inputMapping,
 			"model_provider",
@@ -398,9 +398,31 @@ function validateToolExecutionModels(
 			);
 		}
 
-		if (!hasExecutionModel({ provider, name, version }, executionModelLookup)) {
+		const model = { provider, name, version };
+		if (
+			!hasExecutionModel(
+				model,
+				buildExecutionModelLookup(executionModelCatalog),
+			)
+		) {
 			throw new Error(
 				`Tool node "${node.nodeKey}" references unknown execution model ${provider}/${name} version="${version}". Use one of the exact execution models from the dashboard catalog.`,
+			);
+		}
+
+		// The same model can have a record for each of several types.
+		const modelType = getToolModelType(tool);
+		if (
+			modelType &&
+			!hasExecutionModel(
+				model,
+				buildExecutionModelLookup(
+					executionModelCatalog.filter(({ type }) => type === modelType),
+				),
+			)
+		) {
+			throw new Error(
+				`Tool node "${node.nodeKey}" needs a model of type ${modelType} for tool "${tool.name}", and ${provider}/${name} is not one.`,
 			);
 		}
 	}

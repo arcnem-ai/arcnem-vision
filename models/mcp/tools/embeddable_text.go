@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func buildClipTextCandidate(input string) string {
+func embeddableText(input string) string {
 	text := string(bytes.ToValidUTF8([]byte(input), []byte{}))
 	return strings.TrimSpace(text)
 }

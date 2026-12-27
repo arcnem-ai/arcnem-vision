@@ -1,7 +1,9 @@
 package inference
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -13,7 +15,7 @@ import (
 // what is known until then. It never holds the input or the result.
 type CallInfo struct {
 	// RequestID is the host's own name of the job. It is empty when the host
-	// accepted none.
+	// accepted none or names none.
 	RequestID string
 	// Attempts is 1 and one more for each request to the host that was repeated.
 	Attempts int
@@ -70,7 +72,7 @@ const maxCallTimeout = 7 * time.Minute
 // callConfig is what every adapter reads from the model row.
 type callConfig struct {
 	timeout time.Duration
-	price   *price
+	prices  prices
 }
 
 // price is what a host asks for one unit. It only serves an estimate.
@@ -79,17 +81,34 @@ type price struct {
 	Per string  `json:"per"`
 }
 
+// prices is one price, or a list for a host that bills several units.
+type prices []price
+
+func (p *prices) UnmarshalJSON(data []byte) error {
+	if bytes.HasPrefix(data, []byte("[")) {
+		return json.Unmarshal(data, (*[]price)(p))
+	}
+	var single *price
+	if err := json.Unmarshal(data, &single); err != nil {
+		return err
+	}
+	if *p = nil; single != nil {
+		*p = prices{*single}
+	}
+	return nil
+}
+
 // readCallConfig reads the time limit of a call, which covers everything at the
 // host with its waits and repeats, and the price if there is one.
 func readCallConfig(model *dbmodels.Model, defaultTimeout time.Duration) (callConfig, error) {
 	var config struct {
 		TimeoutSeconds *int   `json:"timeout_seconds"`
-		Price          *price `json:"price"`
+		Prices         prices `json:"price"`
 	}
 	if err := decodeConfig(model, &config); err != nil {
 		return callConfig{}, err
 	}
-	call := callConfig{timeout: defaultTimeout, price: config.Price}
+	call := callConfig{timeout: defaultTimeout, prices: config.Prices}
 	if seconds := config.TimeoutSeconds; seconds != nil {
 		longest := int(maxCallTimeout.Seconds())
 		if *seconds < 1 || *seconds > longest {
@@ -103,9 +122,11 @@ func readCallConfig(model *dbmodels.Model, defaultTimeout time.Duration) (callCo
 // bill notes what the host bills for a call.
 func (c callConfig) bill(info *CallInfo, unit string, quantity float64) {
 	info.BilledUnit, info.BilledQuantity = unit, quantity
-	if c.price != nil && c.price.Per == unit {
-		cost := c.price.USD * quantity
-		info.CostUSD = &cost
+	for _, price := range c.prices {
+		if price.Per == unit {
+			cost := price.USD * quantity
+			info.CostUSD = &cost
+		}
 	}
 }
 

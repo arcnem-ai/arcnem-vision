@@ -37,6 +37,9 @@ type hostClient struct {
 	provider string
 	// header is sent with every request, repeats too.
 	header map[string]string
+	// status corrects the status of an error answer, for a host whose own is
+	// misleading. It can be nil.
+	status func(status int, body []byte) int
 	// detail is what an error answer says. It must not quote an unknown body.
 	detail func(status int, body []byte) string
 	// askedWait reads the wait from the body of an error answer, for a host that
@@ -188,17 +191,21 @@ func (c *hostClient) fetchOnce(ctx context.Context, request hostRequest) (hostAn
 	body, err := io.ReadAll(reader)
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		status := response.StatusCode
+		if c.status != nil {
+			status = c.status(status, body)
+		}
 		failure := &hostStatusError{
 			host:     c.name,
 			provider: c.provider,
-			status:   response.StatusCode,
+			status:   status,
 			asked:    retry.After(response.Header),
-			detail:   c.detail(response.StatusCode, body),
+			detail:   c.detail(status, body),
 		}
 		if c.askedWait != nil {
 			failure.asked = max(failure.asked, c.askedWait(body))
 		}
-		return hostAnswer{}, &callError{strconv.Itoa(response.StatusCode), failure}
+		return hostAnswer{}, &callError{strconv.Itoa(status), failure}
 	}
 	if err != nil {
 		return hostAnswer{}, &callError{codeConnectionFailed, fmt.Errorf("failed to read %s's answer %w", c.name, s3.DownloadError(request.url, err))}

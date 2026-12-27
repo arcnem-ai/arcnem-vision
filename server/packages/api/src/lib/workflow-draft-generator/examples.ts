@@ -58,6 +58,7 @@ export function buildWorkflowGenerationExamples(input: {
 		input.workerModelCatalog[0]?.label ?? "OPENAI / gpt-4.1-mini";
 	// The saved description records the model that wrote it.
 	const textModel = pickExecutionModel(input.executionModelCatalog, {
+		type: "chat",
 		provider: input.workerModelCatalog[0]?.provider ?? "OPENAI",
 		preferredName: input.workerModelCatalog[0]?.name,
 	});

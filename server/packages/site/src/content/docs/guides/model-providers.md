@@ -11,7 +11,7 @@ Worker nodes, supervisor nodes, document chat and workflow drafting run on OpenA
 | Document chat and workflow drafting | Yes | Yes | Yes | Yes | No | No |
 | Decision nodes | Yes | No | Yes ([Gemini Decision](/guides/decision-nodes/#gemini-decision)) | No | Yes ([images are experimental](/guides/decision-nodes/#image-decisions-are-experimental)) | No |
 | Semantic document search (text embeddings) | Yes | No | No | No | No | No |
-| Image and description embeddings, similar documents | No | No | No | No | No | Yes |
+| Image and description embeddings, similar documents | No | No | Yes ([Gemini Embedding 2](#embedding-models)) | No | No | Yes |
 | OCR and segmentation | No | No | No | No | No | Yes |
 
 There is no fallback between providers. If a feature's provider has no key, the feature stops with an error that names the missing setting.
@@ -24,7 +24,7 @@ Set the key of each provider you use, on each service that calls it:
 |---|---|
 | Agents (`models/agents/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `TYPESAFE_API_KEY` for the models your workflows use, and `OPENROUTER_DATA_POLICY` |
 | API (`server/packages/api/.env`) | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` for the models that chat and drafting use, and `OPENROUTER_DATA_POLICY` |
-| MCP tools (`models/mcp/.env`) | `OPENAI_API_KEY` for semantic search, `REPLICATE_API_TOKEN` for embeddings, OCR and segmentation |
+| MCP tools (`models/mcp/.env`) | `OPENAI_API_KEY` for semantic search, `REPLICATE_API_TOKEN` for embeddings, OCR and segmentation, `GEMINI_API_KEY` for Gemini embeddings |
 
 `GEMINI_API_KEY` is a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey). Google Cloud credentials and `GOOGLE_API_KEY` are not read.
 
@@ -137,6 +137,30 @@ The price and the time are from the pages of Replicate, read on 2026-12-24. The 
 
 Meta's [SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE) covers the model. It allows commercial use and forbids some uses, among them military, weapons, nuclear and espionage.
 
+## Embedding models
+
+An embedding is a list of numbers that stands for an image or a text. Similar documents are found by comparing them. The tools `create_document_embedding`, `create_description_embedding`, `find_similar_documents` and `find_similar_descriptions` use CLIP unless the node names another model:
+
+| Field | CLIP on Replicate (default) | Gemini Embedding 2 |
+|---|---|---|
+| `model_provider` | leave out, or `_const:REPLICATE` | `_const:GOOGLE` |
+| `model_name` | leave out, or `_const:openai/clip` | `_const:gemini-embedding-2` |
+| `model_version` | leave out | leave out |
+| Key on the MCP service | `REPLICATE_API_TOKEN` | `GEMINI_API_KEY` |
+| Length of a description that it reads | 77 tokens | 8,192 tokens |
+| Cost | Replicate names no price | About $0.00012 per image, and $0.20 per million tokens of text |
+
+Google's price and limit are from its pages, read on 2026-12-25.
+
+**Embeddings of two models cannot be compared.** Each is stored with its model, and a search compares only those of one model:
+
+- A document can have both. Add a second `create_document_embedding` node with the constants of the other model.
+- `find_similar_documents` needs the same constants as the node that made the embeddings. When the document has no embedding of that model, it finds nothing.
+- Documents that were embedded with CLIP only do not appear in a search with Gemini. Run them through the workflow again first.
+- An embedding whose length is not the model's `embedding_dim` is refused and not stored.
+
+Descriptions are embedded in the form that Google names for comparing texts with each other. Document search does not use these embeddings; it uses OpenAI's.
+
 ## Models through OpenRouter
 
 One OpenRouter key runs models of many companies. The catalog starts with none of them; add the ones you want:
@@ -210,10 +234,10 @@ An Anthropic key or a Google key can be the only one:
 
 1. Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` on the agents and the API.
 2. Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` to Claude or Gemini models.
-3. Set `DOCUMENT_SEARCH_MODE=lexical` on the MCP service. The default, `hybrid`, uses OpenAI text embeddings, Anthropic has no embedding model, and Arcnem Vision does not use Google's.
-4. In the workflows you use, pick Claude or Gemini models and remove the nodes that need another provider: the embedding, OCR and segmentation tools. Decision nodes can run on `gemini-decision-2` with the Google key; remove them when Anthropic is the only provider.
+3. Set `DOCUMENT_SEARCH_MODE=lexical` on the MCP service. The default, `hybrid`, uses OpenAI text embeddings, and no other model can replace them there.
+4. In the workflows you use, pick Claude or Gemini models and remove the nodes that need another provider: the OCR and segmentation tools, and with Anthropic the embedding tools. With Google, set the embedding tools to [Gemini Embedding 2](#embedding-models) and `GEMINI_API_KEY` on the MCP service. Decision nodes can run on `gemini-decision-2` with the Google key; remove them when Anthropic is the only provider.
 
-The starter workflow, **Describe and index images**, uses `gpt-4.1-mini` and Replicate embeddings. To run it on Claude or Gemini, change the model of `describe`, change the `model_provider` and `model_name` constants of `save_description` to match, and remove `embed_document` and `embed_description`. Similar-document results need those embeddings, so they stay empty.
+The starter workflow, **Describe and index images**, uses `gpt-4.1-mini` and Replicate embeddings. To run it on Claude or Gemini, change the model of `describe`, change the `model_provider` and `model_name` constants of `save_description` to match, and remove `embed_document` and `embed_description`, or with a Google key set them to Gemini Embedding 2. Without them, similar-document results stay empty.
 
 ## Why Claude and OpenRouter are not in decision nodes
 

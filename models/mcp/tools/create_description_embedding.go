@@ -22,13 +22,13 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "create_description_embedding",
-		Description: "Generate a CLIP text embedding for a document description and save it to the database.",
+		Description: "Generate a text embedding for a document description and save it to the database. Uses CLIP unless a model is given.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDescriptionEmbeddingInput) (*mcp.CallToolResult, CreateDescriptionEmbeddingOutput, error) {
 		startedAt := time.Now()
 
-		model, err := findModelByIdentity(db, "REPLICATE", "openai/clip", "", "embedding")
+		model, err := findEmbeddingModel(db.WithContext(ctx), input.EmbeddingModelInput)
 		if err != nil {
-			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf("failed to find CLIP model in db: %w", err)
+			return nil, CreateDescriptionEmbeddingOutput{}, err
 		}
 
 		embedder, err := inference.NewEmbedder(model)
@@ -36,10 +36,10 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 			return nil, CreateDescriptionEmbeddingOutput{}, err
 		}
 
-		usedText := buildClipTextCandidate(input.Text)
+		usedText := embeddableText(input.Text)
 		if usedText == "" {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf(
-				"replicate CLIP failed for document_description_id=%s text_len=%d: normalized text is empty",
+				"embedding failed for document_description_id=%s text_len=%d: normalized text is empty",
 				input.DocumentDescriptionID,
 				len(input.Text),
 			)
@@ -55,8 +55,10 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 		recordModelCall(ctx, db, req, model, descriptionDocumentID(ctx, db, input.DocumentDescriptionID), info, err)
 		if err != nil {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf(
-				"replicate CLIP failed for document_description_id=%s text_len=%d normalized_text_len=%d run_duration_ms=%d total_duration_ms=%d: %w",
+				"embedding failed for document_description_id=%s model=%s/%s text_len=%d normalized_text_len=%d run_duration_ms=%d total_duration_ms=%d: %w",
 				input.DocumentDescriptionID,
+				model.Provider,
+				model.Name,
 				len(input.Text),
 				len(usedText),
 				runDuration.Milliseconds(),
@@ -66,15 +68,17 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 		}
 		if usedText != input.Text {
 			log.Printf(
-				"replicate clip text normalized document_description_id=%s original_len=%d used_len=%d",
+				"embedded text normalized document_description_id=%s original_len=%d used_len=%d",
 				input.DocumentDescriptionID,
 				len(input.Text),
 				len(usedText),
 			)
 		}
 		log.Printf(
-			"replicate clip text success document_description_id=%s run_duration_ms=%d total_duration_ms=%d",
+			"text embedding success document_description_id=%s model=%s/%s run_duration_ms=%d total_duration_ms=%d",
 			input.DocumentDescriptionID,
+			model.Provider,
+			model.Name,
 			runDuration.Milliseconds(),
 			time.Since(startedAt).Milliseconds(),
 		)
