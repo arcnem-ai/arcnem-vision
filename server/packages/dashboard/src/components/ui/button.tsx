@@ -3,7 +3,8 @@ import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const buttonVariants = cva(
+/** Also for a link that looks like a button. */
+export const buttonVariants = cva(
 	"inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border text-sm font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50",
 	{
 		variants: {

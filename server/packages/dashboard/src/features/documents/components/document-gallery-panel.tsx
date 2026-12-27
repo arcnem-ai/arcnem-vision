@@ -4,7 +4,7 @@ import {
 } from "@arcnem-vision/shared";
 import { useHydrated } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ImageIcon, Loader2, Play, Plus } from "lucide-react";
+import { Loader2, Play, Plus } from "lucide-react";
 import {
 	type ChangeEvent,
 	useEffect,
@@ -31,12 +31,13 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ArchivedButton } from "@/features/dashboard/components/archived-button";
 import type { DashboardData, StatusMessage } from "@/features/dashboard/types";
-import { chunkOCRText } from "@/features/documents/ocr-text";
 import {
-	acknowledgeDocumentUpload,
-	createDocumentUpload,
-	runDocumentWorkflow,
-} from "@/features/documents/server/document-mutations";
+	MissingPicture,
+	PictureImage,
+	pictureGridClassName,
+} from "@/features/documents/components/picture-image";
+import { chunkOCRText } from "@/features/documents/ocr-text";
+import { runDocumentWorkflow } from "@/features/documents/server/document-mutations";
 import {
 	getDocument,
 	getDocumentOCRResults,
@@ -49,6 +50,10 @@ import type {
 	OCRResultItem,
 	SegmentedResultItem,
 } from "@/features/documents/types";
+import {
+	PICTURE_TYPES,
+	useUploadPicture,
+} from "@/features/documents/use-upload-picture";
 import { DocumentCollectionChat } from "@/features/documents-chat/components/document-collection-chat";
 import {
 	useDashboardRealtime,
@@ -146,15 +151,6 @@ function formatFileType(contentType: string) {
 	return contentType.split("/").pop()?.toUpperCase() ?? "FILE";
 }
 
-function MissingImage() {
-	return (
-		<div className="flex h-full flex-col items-center justify-center gap-1 text-sm text-muted-foreground">
-			<ImageIcon />
-			Unable to load
-		</div>
-	);
-}
-
 function DocumentCard({
 	doc,
 	onImageError,
@@ -168,12 +164,7 @@ function DocumentCard({
 	projectName: string;
 	sourceLabel: string;
 }) {
-	// The link can end before a lazy image scrolls into view. The gallery then
-	// asks for the current link, and the image is missing only if that fails too.
 	const isHydrated = useHydrated();
-	const [failedUrl, setFailedUrl] = useState<string | null>(null);
-	// A tall picture, such as a receipt, is shown whole.
-	const [isTall, setIsTall] = useState(false);
 
 	return (
 		<button
@@ -182,27 +173,11 @@ function DocumentCard({
 			onClick={onSelect}
 		>
 			<div className="relative aspect-322/190 overflow-hidden rounded-lg bg-muted">
-				{failedUrl === doc.thumbnailUrl ? (
-					<MissingImage />
-				) : (
-					<img
-						loading="lazy"
-						src={doc.thumbnailUrl}
-						alt={doc.description ?? "Document image"}
-						className={cn(
-							"h-full w-full",
-							isTall ? "object-contain py-3" : "object-cover",
-						)}
-						onLoad={(event) => {
-							const { naturalHeight, naturalWidth } = event.currentTarget;
-							setIsTall(naturalHeight > naturalWidth);
-						}}
-						onError={() => {
-							setFailedUrl(doc.thumbnailUrl);
-							onImageError();
-						}}
-					/>
-				)}
+				<PictureImage
+					url={doc.thumbnailUrl}
+					alt={doc.description ?? "Document image"}
+					onError={onImageError}
+				/>
 				{doc.distance != null ? (
 					<Badge className="absolute top-2 right-2 bg-background text-foreground">
 						{formatSemanticMatch(doc.distance)}
@@ -231,12 +206,9 @@ function DocumentCard({
 	);
 }
 
-const gridClassName =
-	"grid grid-cols-1 gap-x-6 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4";
-
 function LoadingSkeleton() {
 	return (
-		<div className={gridClassName}>
+		<div className={pictureGridClassName}>
 			{["a", "b", "c", "d", "e", "f", "g", "h"].map((key) => (
 				<div key={key}>
 					<Skeleton className="aspect-322/190 w-full rounded-lg" />
@@ -255,7 +227,7 @@ function SegmentedResultCard({ result }: { result: SegmentedResultItem }) {
 		<div className="w-60 shrink-0">
 			<div className="aspect-322/190 overflow-hidden rounded-lg bg-muted">
 				{imgError ? (
-					<MissingImage />
+					<MissingPicture />
 				) : (
 					<img
 						src={result.document.thumbnailUrl}
@@ -546,6 +518,8 @@ export function DocumentGalleryPanel({
 	searchQuery,
 	searchRun,
 	onClearSearch,
+	openPictureId,
+	onPictureClosed,
 }: {
 	initialData: DocumentsResponse;
 	organizationId: string;
@@ -559,14 +533,16 @@ export function DocumentGalleryPanel({
 	searchQuery: string;
 	searchRun: number;
 	onClearSearch: () => void;
+	/** The picture that the address opens. It can be older than the loaded ones. */
+	openPictureId: string | undefined;
+	onPictureClosed: () => void;
 }) {
 	const { lastEvent, reconnectCount } = useDashboardRealtime();
 	const fetchDocuments = useServerFn(getDocuments);
 	const fetchDocument = useServerFn(getDocument);
 	const fetchDocumentOCRResults = useServerFn(getDocumentOCRResults);
 	const fetchDocumentSegmentations = useServerFn(getDocumentSegmentations);
-	const requestUpload = useServerFn(createDocumentUpload);
-	const finalizeUpload = useServerFn(acknowledgeDocumentUpload);
+	const uploadPicture = useUploadPicture();
 	const queueWorkflowRun = useServerFn(runDocumentWorkflow);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 	const ocrRequestIdRef = useRef(0);
@@ -592,6 +568,9 @@ export function DocumentGalleryPanel({
 	const [selectedSourceFilterValue, setSelectedSourceFilterValue] =
 		useState(ALL_SOURCES_FILTER);
 	const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(
+		null,
+	);
+	const [linkedDocument, setLinkedDocument] = useState<DocumentItem | null>(
 		null,
 	);
 	const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
@@ -770,6 +749,7 @@ export function DocumentGalleryPanel({
 			setActiveQuery(nextQuery);
 			if (
 				selectedDocumentId &&
+				selectedDocumentId !== linkedDocument?.id &&
 				!result.documents.some((document) => document.id === selectedDocumentId)
 			) {
 				closeSelectedDocument();
@@ -788,6 +768,9 @@ export function DocumentGalleryPanel({
 		try {
 			const nextDocument = await fetchDocument({ data: { documentId } });
 			setDocuments((prev) => replaceDocument(prev, nextDocument));
+			setLinkedDocument((prev) =>
+				prev?.id === documentId ? nextDocument : prev,
+			);
 			return nextDocument;
 		} catch {
 			return null;
@@ -895,7 +878,9 @@ export function DocumentGalleryPanel({
 	};
 
 	const selectedDocument = selectedDocumentId
-		? (documents.find((document) => document.id === selectedDocumentId) ?? null)
+		? ([...documents, linkedDocument].find(
+				(document) => document?.id === selectedDocumentId,
+			) ?? null)
 		: null;
 	const selectedDocumentAPIKey = selectedDocument
 		? selectedDocument.apiKeyId
@@ -1035,58 +1020,30 @@ export function DocumentGalleryPanel({
 		setUploading(true);
 		setUploadStatusMessage(null);
 		try {
-			const presignedUpload = await requestUpload({
-				data: {
-					projectId: uploadProjectId,
-					contentType: file.type,
-					size: file.size,
-				},
-			});
-			const uploadResponse = await fetch(presignedUpload.uploadUrl, {
-				method: "PUT",
-				headers: {
-					"Content-Type": presignedUpload.contentType,
-				},
-				body: file,
-			});
-			if (!(uploadResponse.status === 200 || uploadResponse.status === 201)) {
-				throw new Error(
-					`Image upload failed with status ${uploadResponse.status}.`,
-				);
-			}
+			const document = await uploadPicture(file, uploadProjectId);
 
-			const acknowledgedUpload = await finalizeUpload({
-				data: { objectKey: presignedUpload.objectKey },
-			});
-
-			let refreshedDocuments = mergeDocuments(
-				[acknowledgedUpload.document],
-				documents,
-			);
+			let refreshedDocuments = mergeDocuments([document], documents);
 			let refreshedCursor = nextCursor;
 			try {
 				const latest = await fetchDocuments({
 					data: buildDocumentsRequestData({
-						projectFilterId: acknowledgedUpload.document.projectId,
+						projectFilterId: document.projectId,
 						sourceFilterValue: DASHBOARD_UPLOADS_FILTER,
 					}),
 				});
-				refreshedDocuments = mergeDocuments(
-					[acknowledgedUpload.document],
-					latest.documents,
-				);
+				refreshedDocuments = mergeDocuments([document], latest.documents);
 				refreshedCursor = latest.nextCursor;
 			} catch {
 				// Keep the optimistic document list when refresh fails.
 			}
 
-			setSelectedProjectFilterId(acknowledgedUpload.document.projectId);
+			setSelectedProjectFilterId(document.projectId);
 			setSelectedSourceFilterValue(DASHBOARD_UPLOADS_FILTER);
 			setDocuments(refreshedDocuments);
 			setNextCursor(refreshedCursor);
 			setSearchError(null);
 			if (isSearching) onClearSearch();
-			selectDocument(acknowledgedUpload.document);
+			selectDocument(document);
 			setWorkflowStatusMessage({
 				tone: "success",
 				text: "Picture added. Choose a workflow to run on it.",
@@ -1147,18 +1104,44 @@ export function DocumentGalleryPanel({
 		setSelectedDocumentId(null);
 		setSelectedWorkflowId("");
 		setWorkflowStatusMessage(null);
+		setLinkedDocument(null);
+		if (openPictureId) onPictureClosed();
 	};
+
+	const openLinkedPicture = useEffectEvent(async (documentId: string) => {
+		try {
+			const document =
+				documents.find((candidate) => candidate.id === documentId) ??
+				(await fetchDocument({ data: { documentId } }));
+			// The address can name another picture by now.
+			if (openPictureIdRef.current !== documentId) return;
+			setLinkedDocument(document);
+			selectDocument(document);
+		} catch {
+			if (openPictureIdRef.current !== documentId) return;
+			setSearchError("This picture could not be opened.");
+			onPictureClosed();
+		}
+	});
+
+	const openPictureIdRef = useRef(openPictureId);
+	useEffect(() => {
+		openPictureIdRef.current = openPictureId;
+		if (openPictureId) void openLinkedPicture(openPictureId);
+		else setLinkedDocument(null);
+	}, [openPictureId]);
 
 	useEffect(() => {
 		if (
 			selectedDocumentId &&
+			selectedDocumentId !== linkedDocument?.id &&
 			!documents.some((doc) => doc.id === selectedDocumentId)
 		) {
 			setSelectedDocumentId(null);
 			setSelectedWorkflowId("");
 			setWorkflowStatusMessage(null);
 		}
-	}, [documents, selectedDocumentId]);
+	}, [documents, linkedDocument, selectedDocumentId]);
 
 	// The first page comes with the loader, unless the address has a search.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a changed filter and a repeated search load again
@@ -1181,7 +1164,7 @@ export function DocumentGalleryPanel({
 				<input
 					ref={fileInputRef}
 					type="file"
-					accept="image/jpeg,image/png,image/webp"
+					accept={PICTURE_TYPES.join(",")}
 					className="hidden"
 					onChange={onFileSelected}
 				/>
@@ -1306,7 +1289,7 @@ export function DocumentGalleryPanel({
 				)
 			) : (
 				<>
-					<div className={gridClassName}>
+					<div className={pictureGridClassName}>
 						{documents.map((doc) => (
 							<DocumentCard
 								key={doc.id}

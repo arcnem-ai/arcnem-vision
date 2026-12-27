@@ -5,9 +5,11 @@ import type { PGDB } from "@arcnem-vision/db/server";
 import {
 	type ResultLine,
 	type ResultsResponse,
+	type RunsResponse,
 	resultsResponseSchema,
+	runsResponseSchema,
 } from "@arcnem-vision/shared";
-import { eq, TransactionRollbackError } from "drizzle-orm";
+import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Hono } from "hono";
 import type { HonoServerContext } from "@/types/serverContext";
@@ -21,7 +23,12 @@ const describePostgres = databaseURL ? describe : describe.skip;
 let router: Hono<HonoServerContext>;
 beforeAll(async () => {
 	process.env.S3_BUCKET ??= "test-bucket";
-	router = (await import("./dashboardResults")).dashboardResultsRouter;
+	router = new Hono<HonoServerContext>();
+	router.route(
+		"/",
+		(await import("./dashboardResults")).dashboardResultsRouter,
+	);
+	router.route("/", (await import("./dashboardRuns")).dashboardRunsRouter);
 });
 
 async function withRollback(fn: (db: PGDB) => Promise<void>) {
@@ -101,25 +108,33 @@ async function seedOrganization(db: PGDB) {
 		hono.route("/api", router);
 		return hono;
 	};
-	const request = (query = "", signedIn = true) =>
+	const request = (query = "?list=read", signedIn = true) =>
 		app(signedIn).request(`/api/dashboard/results${query}`);
+	const list = async (query: string): Promise<ResultsResponse> => {
+		const response = await request(query);
+		expect(response.status).toBe(200);
+		return resultsResponseSchema.parse(await response.json());
+	};
 
+	const firstStart = Date.now() - 24 * 60 * 60 * 1000;
 	let minute = 0;
 	return {
 		organization,
 		user,
 		request,
-		async list(query = ""): Promise<ResultsResponse> {
-			const response = await request(query);
+		needsPerson: (query = "") => list(`?list=needs_person${query}`),
+		read: (query = "") => list(`?list=read${query}`),
+		async runs(query: string): Promise<RunsResponse> {
+			const response = await app(true).request(`/api/dashboard/runs?${query}`);
 			expect(response.status).toBe(200);
-			return resultsResponseSchema.parse(await response.json());
+			return runsResponseSchema.parse(await response.json());
 		},
-		async addDocument() {
+		async addDocument(name: string = randomUUID()) {
 			const [document] = await db
 				.insert(schema.documents)
 				.values({
 					bucket: "test",
-					objectKey: `results/${randomUUID()}.png`,
+					objectKey: `results/${randomUUID()}/${name}.png`,
 					contentType: "image/png",
 					eTag: randomUUID(),
 					sizeBytes: 1,
@@ -157,7 +172,7 @@ async function seedOrganization(db: PGDB) {
 			{ documentIds, steps = [], ...values }: RunInput = {},
 		) {
 			minute += 1;
-			const startedAt = new Date(Date.UTC(2026, 0, 1, 0, minute));
+			const startedAt = new Date(firstStart + minute * 60_000);
 			const [run] = await db
 				.insert(schema.agentGraphRuns)
 				.values({
@@ -459,7 +474,7 @@ const states: {
 	{
 		name: "a completed run without a final state is done without an answer",
 		run: { finalState: null },
-		shown: { state: "done", answer: null, question: null, document: null },
+		shown: { state: "done", answer: null, question: null },
 	},
 ];
 
@@ -467,21 +482,39 @@ describePostgres("dashboard results in PostgreSQL", () => {
 	test.each(states)("$name", async ({ nodes, run, shown }) => {
 		await withRollback(async (db) => {
 			const org = await seedOrganization(db);
-			await org.addRun(await org.addWorkflow(nodes), run);
+			await org.addRun(await org.addWorkflow(nodes), {
+				documentIds: [(await org.addDocument()).id],
+				...run,
+			});
 
-			const { results, needsPersonCount } = await org.list();
-
-			expect(results).toHaveLength(1);
-			expect(results[0]).toMatchObject(shown);
 			const needsPerson = ["failed", "needs_review"].includes(
 				shown.state ?? "",
 			);
-			expect(results[0]?.needsPerson).toBe(needsPerson);
-			expect(needsPersonCount).toBe(needsPerson ? 1 : 0);
+			const lists = [await org.needsPerson(), await org.read()];
+			const [has, hasNot] = needsPerson ? lists : lists.reverse();
+
+			expect(has?.results).toHaveLength(1);
+			expect(has?.results[0]).toMatchObject({ ...shown, runCount: 1 });
+			expect(has?.count).toBe(1);
+			expect(hasNot).toEqual({ results: [], count: 0, nextCursor: null });
 		});
 	});
 
-	test("first what needs a person, then the latest, each run once over pages", async () => {
+	// Follows the pages of one line each.
+	async function walk(read: (query: string) => Promise<ResultsResponse>) {
+		const seen: ResultLine[] = [];
+		let cursor: string | null = null;
+		do {
+			const page: ResultsResponse = await read(
+				`&limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+			);
+			seen.push(...page.results);
+			cursor = page.nextCursor;
+		} while (cursor && seen.length < 20);
+		return seen;
+	}
+
+	test("each list has the latest first, and each line once over pages", async () => {
 		await withRollback(async (db) => {
 			const org = await seedOrganization(db);
 			const workflow = await org.addWorkflow([decision(["secured"])]);
@@ -490,38 +523,147 @@ describePostgres("dashboard results in PostgreSQL", () => {
 					documentIds: [(await org.addDocument()).id],
 					...run,
 				});
-			const oldFailed = await add({ status: "failed", error: "x" });
+			const failed = await add({ status: "failed", error: "x" });
 			const oldDone = await add({});
 			const unsure = await add({
 				finalState: { check: { secured: yes(0.6) } },
 			});
 			const running = await add({ status: "running" });
-			const newDone = await add({});
-			const order = [unsure, oldFailed, newDone, running, oldDone];
-
-			expect((await org.list()).results.map((line) => line.runId)).toEqual(
-				order,
-			);
-
-			const seen: string[] = [];
-			let cursor: string | null = null;
-			do {
-				const page: ResultsResponse = await org.list(
-					`?limit=1${cursor ? `&cursor=${cursor}` : ""}`,
+			// Two that differ by less than a millisecond, and one with the same time.
+			const at = new Date(Date.now() - 60_000).toISOString().replace("Z", "");
+			const close = [await add({}), await add({}), await add({})];
+			for (const [index, id] of close.entries()) {
+				await db.execute(
+					sql`UPDATE agent_graph_runs SET started_at = ${`${at}${index === 2 ? "001" : "000"}`}::timestamp WHERE id = ${id}`,
 				);
-				expect(page.needsPersonCount).toBe(2);
-				seen.push(...page.results.map((line) => line.runId));
-				cursor = page.nextCursor;
-			} while (cursor && seen.length < 10);
-			expect(seen).toEqual(order);
+			}
+
+			const ids = (lines: ResultLine[]) => lines.map((line) => line.runId);
+			expect(ids(await walk(org.needsPerson))).toEqual([unsure, failed]);
+			expect(ids(await walk(org.read))).toEqual([
+				...close.reverse(),
+				running,
+				oldDone,
+			]);
+			expect((await org.read("&limit=1")).count).toBe(5);
 		});
 	});
 
-	test("a failure that was run again on the same document needs nobody", async () => {
+	test("equal failures are one line, over pages too", async () => {
+		await withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const [first, second] = [
+				await org.addWorkflow(),
+				await org.addWorkflow(),
+			];
+			const fail = async (workflow: string, error: string, more = {}) =>
+				org.addRun(workflow, {
+					documentIds: [(await org.addDocument()).id],
+					status: "failed",
+					error,
+					...more,
+				});
+			const refused = [
+				await fail(first, "llm call failed (status=401) request 1"),
+				await fail(first, "llm call failed (status=403) request 2"),
+			];
+			const timeout = await fail(first, "llm call failed (status=504)");
+			const otherWorkflow = await fail(second, "llm call failed (status=401)");
+			const otherStep = await fail(first, "llm call failed (status=401)", {
+				steps: [{ nodeKey: "describe", stateDelta: { error: "x" } }],
+			});
+			refused.push(await fail(first, "llm call failed (status=401)"));
+
+			const lines = await walk(org.needsPerson);
+			expect(lines.map((line) => [line.runId, line.runCount])).toEqual([
+				[refused[2], 3],
+				[otherStep, 1],
+				[otherWorkflow, 1],
+				[timeout, 1],
+			]);
+			expect((await org.needsPerson("&limit=1")).count).toBe(4);
+
+			// The list of runs shows exactly the runs of the line.
+			const reason = encodeURIComponent(lines[0]?.reason ?? "");
+			const query = `workflowId=${first}&reason=${reason}`;
+			const { runs, nextCursor } = await org.runs(`${query}&limit=2`);
+			const rest = await org.runs(`${query}&limit=2&cursor=${nextCursor}`);
+			expect([...runs, ...rest.runs].map((run) => run.id)).toEqual(
+				[...refused].reverse(),
+			);
+			expect(rest.nextCursor).toBeNull();
+			expect((await org.runs(`${query}x`)).runs).toEqual([]);
+		});
+	});
+
+	test("two uncertain answers stay two lines", async () => {
+		await withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow([decision(["secured"])]);
+			for (let index = 0; index < 2; index += 1) {
+				await org.addRun(workflow, {
+					documentIds: [(await org.addDocument()).id],
+					finalState: { check: { secured: yes(0.6) } },
+				});
+			}
+			expect((await org.needsPerson()).results).toHaveLength(2);
+		});
+	});
+
+	test("after 14 days a run needs nobody, and stays in the list of runs", async () => {
 		await withRollback(async (db) => {
 			const org = await seedOrganization(db);
 			const workflow = await org.addWorkflow();
-			const [first, second] = [
+			const daysAgo = (days: number) =>
+				new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+			const add = async (days: number) =>
+				org.addRun(workflow, {
+					documentIds: [(await org.addDocument()).id],
+					status: "failed",
+					error: "x",
+					startedAt: daysAgo(days),
+				});
+			const old = await add(14.01);
+			const recent = await add(13.99);
+
+			const { results, count } = await org.needsPerson();
+			expect(results.map((line) => [line.runId, line.runCount])).toEqual([
+				[recent, 1],
+			]);
+			expect(count).toBe(1);
+			expect((await org.runs("")).runs.map((run) => run.id)).toEqual([
+				recent,
+				old,
+			]);
+		});
+	});
+
+	test("read starts at the given time", async () => {
+		await withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow();
+			const add = async (startedAt: string) =>
+				org.addRun(workflow, {
+					documentIds: [(await org.addDocument()).id],
+					startedAt: new Date(startedAt),
+				});
+			await add("2026-12-23T23:59:59.999Z");
+			const first = await add("2026-12-24T00:00:00.000Z");
+
+			const { results, count } = await org.read(
+				"&since=2026-12-24T00:00:00.000Z",
+			);
+			expect(results.map((line) => line.runId)).toEqual([first]);
+			expect(count).toBe(1);
+		});
+	});
+
+	test("only the latest run of a workflow on a picture counts", async () => {
+		await withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow();
+			const [first, second, third] = [
+				await org.addDocument(),
 				await org.addDocument(),
 				await org.addDocument(),
 			];
@@ -532,42 +674,78 @@ describePostgres("dashboard results in PostgreSQL", () => {
 					// An upload names its document in another place than a service run.
 					initialState: { document_id: documentId },
 				});
-			const replaced = await failed(first.id);
+			await failed(first.id);
 			const open = await failed(second.id);
+			await org.addRun(workflow, { documentIds: [third.id] });
+			const failedLater = await failed(third.id);
 			const again = await org.addRun(workflow, { documentIds: [first.id] });
 
-			const { results, needsPersonCount } = await org.list();
-
-			expect(needsPersonCount).toBe(1);
-			expect(
-				results.map((line) => [line.runId, line.state, line.needsPerson]),
-			).toEqual([
-				[open, "failed", true],
-				[again, "done", false],
-				[replaced, "failed", false],
+			const needsPerson = await org.needsPerson();
+			expect(needsPerson.results).toMatchObject([
+				{ runId: failedLater, runCount: 2 },
+			]);
+			const { runs } = await org.runs(
+				`workflowId=${workflow}&reason=${encodeURIComponent(needsPerson.results[0]?.reason ?? "")}`,
+			);
+			expect(runs.map((run) => run.id)).toEqual([failedLater, open]);
+			expect((await org.read()).results.map((line) => line.runId)).toEqual([
+				again,
 			]);
 		});
 	});
 
-	test("a line has its document, and the number of documents", async () => {
+	test("a line has its picture, a name for it, and the number of documents", async () => {
 		await withRollback(async (db) => {
 			const org = await seedOrganization(db);
-			const [first, second] = [
-				await org.addDocument(),
+			const [named, random] = [
+				await org.addDocument("dock-4-pallet"),
 				await org.addDocument(),
 			];
-			await org.addRun(await org.addWorkflow(), {
-				documentIds: [first.id, second.id],
-			});
+			const workflow = await org.addWorkflow();
+			await org.addRun(workflow, { documentIds: [named.id, random.id] });
+			await org.addRun(workflow, { documentIds: [random.id] });
+			const [model] = await db
+				.insert(schema.models)
+				.values({ provider: "TEST", name: randomUUID(), type: "chat" })
+				.returning();
 
-			expect((await org.list()).results[0]).toMatchObject({
+			const before = (await org.read()).results;
+			expect(before[1]).toMatchObject({
 				document: {
-					id: first.id,
-					objectKey: first.objectKey,
-					thumbnailUrl: `https://storage.test/${first.objectKey}`,
+					id: named.id,
+					name: "dock-4-pallet.png",
+					thumbnailUrl: `https://storage.test/${named.objectKey}`,
 				},
 				documentCount: 2,
 			});
+			expect(before[0]?.document?.name).toBeNull();
+
+			await db.insert(schema.documentDescriptions).values({
+				documentId: random.id,
+				modelId: model.id,
+				text: "A market stall in daylight.",
+			});
+			expect((await org.read()).results[0]?.document).toMatchObject({
+				name: "A market stall in daylight.",
+				description: "A market stall in daylight.",
+			});
+		});
+	});
+
+	test("a failure without a picture is shown, a read run without one is not", async () => {
+		await withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow();
+			await org.addRun(workflow, { status: "failed", error: "x" });
+			await org.addRun(workflow);
+			await org.addRun(workflow, {
+				initialState: { document_id: "not-an-id" },
+			});
+
+			expect((await org.needsPerson()).results).toMatchObject([
+				{ document: null, documentCount: 0 },
+			]);
+			expect((await org.read()).count).toBe(0);
 		});
 	});
 
@@ -578,23 +756,33 @@ describePostgres("dashboard results in PostgreSQL", () => {
 				await seedOrganization(db),
 			];
 			const foreignDocument = await other.addDocument();
-			const foreignRun = await other.addRun(await other.addWorkflow(), {
+			const foreignWorkflow = await other.addWorkflow();
+			await other.addRun(foreignWorkflow, {
 				status: "failed",
 				error: "x",
 				documentIds: [foreignDocument.id],
 			});
 			// A caller can write any document into the state of its own run.
-			const run = await mine.addRun(await mine.addWorkflow(), {
+			const workflow = await mine.addWorkflow();
+			await mine.addRun(workflow, {
+				initialState: { document_id: foreignDocument.id },
+			});
+			const run = await mine.addRun(workflow, {
+				status: "failed",
+				error: "x",
 				initialState: { document_id: foreignDocument.id },
 			});
 
-			const answer = await mine.list();
-			expect(answer.results.map((line) => line.runId)).toEqual([run]);
-			expect(answer.results[0]?.document).toBeNull();
-			expect(answer.needsPersonCount).toBe(0);
-			expect((await mine.list(`?cursor=1.${foreignRun}`)).results).toHaveLength(
-				0,
-			);
+			const { results } = await mine.needsPerson();
+			expect(results).toMatchObject([{ runId: run, document: null }]);
+			expect((await mine.read()).count).toBe(0);
+			expect(
+				(
+					await mine.runs(
+						`workflowId=${foreignWorkflow}&reason=${encodeURIComponent(results[0]?.reason ?? "")}`,
+					)
+				).runs,
+			).toEqual([]);
 		});
 	});
 
@@ -603,13 +791,19 @@ describePostgres("dashboard results in PostgreSQL", () => {
 			const org = await seedOrganization(db);
 			await org.addRun(await org.addWorkflow());
 
-			expect((await org.request("", false)).status).toBe(401);
+			expect((await org.request("?list=read", false)).status).toBe(401);
 			for (const query of [
-				"?cursor=not-a-cursor",
-				`?cursor=${randomUUID()}`,
-				"?limit=0",
-				"?limit=101",
-				"?limit=abc",
+				"",
+				"?list=all",
+				"?list=read&since=yesterday",
+				"?list=read&since=2026-02-31T00:00:00Z",
+				"?list=read&cursor=not-a-cursor",
+				`?list=read&cursor=${randomUUID()}`,
+				`?list=read&cursor=2026-02-31T00:00:00Z_${randomUUID()}`,
+				"?list=read&cursor=2026-12-24T00:00:00Z_x",
+				"?list=read&limit=0",
+				"?list=read&limit=101",
+				"?list=read&limit=abc",
 			]) {
 				expect([query, (await org.request(query)).status]).toEqual([
 					query,

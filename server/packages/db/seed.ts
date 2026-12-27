@@ -2250,9 +2250,9 @@ const seed = async () => {
 		const minutesAgo = (minutes: number) =>
 			new Date(now.getTime() - minutes * 60_000);
 		const serviceRunInputs = [
-			{ status: "completed", minutes: 95, verdict: "GOOD" },
-			{ status: "completed", minutes: 40, verdict: "BAD" },
-			{ status: "failed", minutes: 12, verdict: null },
+			{ status: "completed", minutes: 95, verdict: "GOOD", slug: "brown-dogs" },
+			{ status: "completed", minutes: 40, verdict: "BAD", slug: "vintage-car" },
+			{ status: "failed", minutes: 12, verdict: null, slug: "mountain-vista" },
 		] as const;
 		const serviceRuns = await tx
 			.insert(agentGraphRuns)
@@ -2262,7 +2262,12 @@ const seed = async () => {
 					projectId: project.id,
 					apiKeyId: serviceApiKey.id,
 					status: run.status,
-					initialState: { source: "seed service integration" },
+					initialState: {
+						source: "seed service integration",
+						document_ids: seedDocumentsWithIds
+							.filter((document) => document.slug === run.slug)
+							.map((document) => document.documentId),
+					},
 					finalState: run.verdict
 						? { quality_review: `Verdict: ${run.verdict}` }
 						: null,

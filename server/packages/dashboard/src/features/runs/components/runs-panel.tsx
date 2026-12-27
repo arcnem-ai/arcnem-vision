@@ -1,4 +1,7 @@
-import { DASHBOARD_REALTIME_SCOPE } from "@arcnem-vision/shared";
+import {
+	DASHBOARD_REALTIME_SCOPE,
+	type EqualFailures,
+} from "@arcnem-vision/shared";
 import { useHydrated } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronDown } from "lucide-react";
@@ -10,6 +13,8 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
+import { Notice } from "@/components/ui/notice";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Status } from "@/components/ui/status";
 import {
 	useDashboardRealtimeEvent,
@@ -122,27 +127,35 @@ function RunRow({
 	);
 }
 
+/** Every run, or with `failures` only the runs of one line on the overview. */
 export function RunsPanel({
 	initialData,
 	organizationId,
+	failures,
 }: {
-	initialData: RunsResponse;
+	/** Null while nothing is loaded for `failures`. */
+	initialData: RunsResponse | null;
 	organizationId: string;
+	failures?: EqualFailures;
 }) {
 	const fetchRun = useServerFn(getAgentGraphRun);
 	const fetchRuns = useServerFn(getAgentGraphRuns);
-	const [runs, setRuns] = useState<RunItem[]>(initialData.runs);
+	const [runs, setRuns] = useState<RunItem[]>(initialData?.runs ?? []);
 	const [nextCursor, setNextCursor] = useState<string | null>(
-		initialData.nextCursor,
+		initialData?.nextCursor ?? null,
+	);
+	const [loadState, setLoadState] = useState<"loading" | "failed" | "loaded">(
+		initialData ? "loaded" : "loading",
 	);
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
 	const [expandedRunRefreshToken, setExpandedRunRefreshToken] = useState(0);
 
 	useEffect(() => {
+		if (!initialData) return;
 		setRuns(initialData.runs);
 		setNextCursor(initialData.nextCursor);
-	}, [initialData.nextCursor, initialData.runs]);
+	}, [initialData]);
 
 	const refreshRunById = useEffectEvent(async (runId: string) => {
 		try {
@@ -160,12 +173,14 @@ export function RunsPanel({
 	const refreshRecentRuns = useEffectEvent(async () => {
 		try {
 			const result = await fetchRuns({
-				data: { organizationId },
+				data: { organizationId, failures },
 			});
+			setLoadState("loaded");
 			setRuns((prev) => mergeRuns(result.runs, prev));
 			setNextCursor(result.nextCursor);
 			return result;
 		} catch {
+			setLoadState((state) => (state === "loaded" ? state : "failed"));
 			return null;
 		}
 	});
@@ -175,7 +190,7 @@ export function RunsPanel({
 	}, []);
 
 	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, ({ runId }) => {
-		if (!runId) {
+		if (!runId || (failures && !runs.some((run) => run.id === runId))) {
 			return;
 		}
 
@@ -202,7 +217,7 @@ export function RunsPanel({
 		setLoadingMore(true);
 		try {
 			const result = await fetchRuns({
-				data: { organizationId, cursor: nextCursor },
+				data: { organizationId, cursor: nextCursor, failures },
 			});
 			setRuns((prev) => mergeRuns(prev, result.runs));
 			setNextCursor(result.nextCursor);
@@ -213,8 +228,35 @@ export function RunsPanel({
 		}
 	};
 
-	if (runs.length === 0) {
+	if (loadState === "loading") {
 		return (
+			<div aria-busy="true" className="space-y-3">
+				{["a", "b", "c"].map((key) => (
+					<Skeleton key={key} className="h-10 w-full" />
+				))}
+			</div>
+		);
+	}
+	if (loadState === "failed") {
+		return (
+			<Notice tone="error">
+				The runs could not be loaded.{" "}
+				<button
+					type="button"
+					className="rounded-sm font-medium underline underline-offset-4"
+					onClick={() => void refreshRecentRuns()}
+				>
+					Try again
+				</button>
+			</Notice>
+		);
+	}
+	if (runs.length === 0) {
+		return failures ? (
+			<Empty title="None of these runs needs you any more">
+				They were run again, or are older than 14 days.
+			</Empty>
+		) : (
 			<Empty title="No runs yet">
 				A run appears here each time a workflow reads a picture.
 			</Empty>

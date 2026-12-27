@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_dashboard/pictures")({
 });
 
 function PicturesSection() {
-	const { q = "" } = Route.useSearch();
+	const { q = "", picture } = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const { dashboard, documents, showArchived, searchRun } = useDashboard();
 	if (!dashboard.organization) {
@@ -40,6 +40,14 @@ function PicturesSection() {
 			onClearSearch={() =>
 				void navigate({
 					search: (previous) => ({ ...previous, q: undefined }),
+					resetScroll: false,
+				})
+			}
+			openPictureId={picture}
+			onPictureClosed={() =>
+				void navigate({
+					search: (previous) => ({ ...previous, picture: undefined }),
+					replace: true,
 					resetScroll: false,
 				})
 			}

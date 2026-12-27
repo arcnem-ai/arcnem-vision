@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	parseDashboardSearch,
 	parsePicturesSearch,
+	parseRunsSearch,
 	sectionOfOldLink,
 } from "./dashboard-navigation";
 
@@ -34,6 +35,13 @@ describe("parsePicturesSearch", () => {
 		expect(parsePicturesSearch({ q: ["a"] })).toEqual({});
 		expect(parsePicturesSearch({})).toEqual({});
 	});
+});
+
+test("a run list of one failure needs its workflow and its sentence", () => {
+	const both = { workflow: "id", failure: "The run never finished" };
+	expect(parseRunsSearch(both)).toEqual(both);
+	expect(parseRunsSearch({ workflow: "id" })).toEqual({});
+	expect(parseRunsSearch({ failure: "x" })).toEqual({});
 });
 
 describe("sectionOfOldLink", () => {

@@ -44,3 +44,12 @@ export function shorten(text: string) {
 	const cut = line.slice(0, LONGEST_ANSWER);
 	return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : undefined)}…`;
 }
+
+const RANDOM_NAME =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.|$)/i;
+
+// An upload is stored under a random name, which tells a person nothing.
+export function fileName(objectKey: string) {
+	const name = objectKey.split("/").at(-1) ?? "";
+	return name === "" || RANDOM_NAME.test(name) ? null : name;
+}

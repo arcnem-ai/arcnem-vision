@@ -5,6 +5,7 @@ import {
 	Clock,
 	Loader,
 	TriangleAlert,
+	UserRound,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -12,6 +13,7 @@ import { cn } from "@/lib/utils";
 const icons = {
 	done: CircleCheck,
 	failed: TriangleAlert,
+	review: UserRound,
 	running: Loader,
 	waiting: Clock,
 	off: CircleSlash,

@@ -172,20 +172,25 @@ This spec is generated from the shared service contracts so the public surface a
 ## Dashboard Results
 
 ```http
-GET /api/dashboard/results?limit=<n>&cursor=<nextCursor>
+GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&cursor=<nextCursor>
 ```
 
-One line per run of the session's organization: first the runs that need a person, then the latest. `limit` is 1 to 100, 20 by default.
+The two lists of the overview, for the session's organization, the latest first:
+
+- `needs_person`: runs of the last 14 days that failed or need review, until the same workflow runs again on the same documents. Failures of one workflow with the same `reason` are one line.
+- `read`: the latest run of each workflow on each picture, when it is done or still works. `since` keeps only runs that started at that UTC time or later.
+
+`limit` is 1 to 100, 20 by default.
 
 ```json
 {
   "results": [
     {
       "runId": "<runId>",
+      "runCount": 1,
       "workflowId": "<agentGraphId>",
       "workflowName": "Image Quality Gate",
       "state": "needs_review",
-      "needsPerson": true,
       "answer": "No",
       "question": "Sharp",
       "confidence": 0.69,
@@ -195,21 +200,22 @@ One line per run of the session's organization: first the runs that need a perso
       "finishedAt": "2026-12-24T09:45:01.000Z",
       "document": {
         "id": "<documentId>",
-        "objectKey": "uploads/.../image.png",
-        "contentType": "image/png",
-        "projectId": "<projectId>",
+        "name": "image.png",
+        "description": "A market stall in daylight.",
         "thumbnailUrl": "https://..."
       },
       "documentCount": 1
     }
   ],
-  "needsPersonCount": 1,
+  "count": 1,
   "nextCursor": null
 }
 ```
 
 - `state` is `running` (also while queued), `failed`, `needs_review` or `done`. See [When a run needs review](/guides/decision-nodes/#when-a-run-needs-review).
-- `needsPerson` is true for a failed run and one that needs review, until the same workflow runs again on the same documents. `needsPersonCount` counts them all, not only those on the page.
+- `runCount` is more than 1 only for equal failures. The line then shows the latest of them. `GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` lists them all.
+- `count` is the number of lines in the whole list, not only on the page.
+- `document.name` is the file name. Uploads through a presigned link keep none, so it is then the start of the description, or null.
 - `answer` and `question` come from the first of these that the run has: a decision, a worker's structured output, a condition's output, the member that a supervisor chose, or the text.
 - `confidence` is a number from 0 to 1 for a decision, `low`, `medium` or `high` when a worker says so, and otherwise null.
 - `reason` is one plain sentence for a failed run and for one that needs review. `failedNodeKey` is the step where a failed run stopped. The full error stays in the run's details.

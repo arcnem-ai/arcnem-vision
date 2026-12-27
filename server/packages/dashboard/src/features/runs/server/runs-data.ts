@@ -1,4 +1,5 @@
 import {
+	type EqualFailures,
 	runItemSchema,
 	runStepsResponseSchema,
 	runsResponseSchema,
@@ -8,12 +9,20 @@ import { fetchDashboardAPI } from "@/lib/api-server";
 
 export const getAgentGraphRuns = createServerFn({ method: "GET" })
 	.validator(
-		(input: { organizationId: string; cursor?: string; limit?: number }) =>
-			input,
+		(input: {
+			organizationId: string;
+			cursor?: string;
+			limit?: number;
+			failures?: EqualFailures;
+		}) => input,
 	)
 	.handler(async ({ data }) => {
 		const params = new URLSearchParams();
 		if (data.cursor) params.set("cursor", data.cursor);
+		if (data.failures) {
+			params.set("workflowId", data.failures.workflowId);
+			params.set("reason", data.failures.reason);
+		}
 		if (typeof data.limit === "number") params.set("limit", String(data.limit));
 
 		return fetchDashboardAPI(

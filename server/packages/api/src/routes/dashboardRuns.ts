@@ -1,9 +1,10 @@
 import { agentGraphRuns, agentGraphs } from "@arcnem-vision/db/schema";
 import { getRunsQuerySchema } from "@arcnem-vision/shared";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
 import { readId, readValidatedInput } from "@/lib/request-validation";
+import { findEqualFailureIds } from "@/lib/run-results/list-results";
 import type { HonoServerContext } from "@/types/serverContext";
 
 const PAGE_SIZE = 20;
@@ -18,7 +19,11 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 		return access.response;
 	}
 
+	const workflowId = c.req.query("workflowId");
+	const reason = c.req.query("reason");
 	const parsed = readValidatedInput(getRunsQuerySchema, {
+		// Both together name one line of equal failures on the overview.
+		failures: workflowId || reason ? { workflowId, reason } : undefined,
 		cursor: c.req.query("cursor") ?? undefined,
 		limit: c.req.query("limit")
 			? Number.parseInt(c.req.query("limit") ?? "", 10)
@@ -34,6 +39,13 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 		agentGraphs.organizationId,
 		access.context.organizationId,
 	);
+	const failureIds = parsed.data.failures
+		? await findEqualFailureIds(
+				db,
+				access.context.organizationId,
+				parsed.data.failures,
+			)
+		: null;
 	// The page starts after the cursor's run in the order of the list. Ids alone
 	// do not follow the start times.
 	const cursorRun = parsed.data.cursor
@@ -59,6 +71,7 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 		.where(
 			and(
 				inOrganization,
+				failureIds ? inArray(agentGraphRuns.id, failureIds) : undefined,
 				cursorRun
 					? sql`(${agentGraphRuns.startedAt}, ${agentGraphRuns.id}) < ${cursorRun}`
 					: undefined,

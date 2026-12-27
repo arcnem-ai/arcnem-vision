@@ -8,6 +8,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { Window } from "happy-dom";
 import type { ReactNode } from "react";
 import type { DocumentItem } from "@/features/documents/types";
+import type { Overview, ResultLine } from "@/features/overview/types";
 import type { RunItem } from "@/features/runs/types";
 
 // The panels need a browser page. The names go away again after this file,
@@ -115,6 +116,15 @@ const { createServiceAPIKey, updateServiceAPIKey } = await import(
 	"./server-fns"
 );
 const { Dialog } = await import("@/components/ui/dialog");
+const { OverviewPanel } = await import(
+	"@/features/overview/components/overview-panel"
+);
+const { getOverview } = await import(
+	"@/features/overview/server/overview-data"
+);
+const documentMutations = await import(
+	"@/features/documents/server/document-mutations"
+);
 const { PictureSearch } = await import("./components/picture-search");
 
 const ORGANIZATION_ID = "org-1";
@@ -282,6 +292,7 @@ function gallery(
 	nextCursor: string | null = null,
 	searchQuery = "",
 	searchRun = 0,
+	openPictureId?: string,
 ) {
 	return (
 		<DocumentGalleryPanel
@@ -296,6 +307,8 @@ function gallery(
 			searchQuery={searchQuery}
 			searchRun={searchRun}
 			onClearSearch={() => {}}
+			openPictureId={openPictureId}
+			onPictureClosed={() => {}}
 		/>
 	);
 }
@@ -316,11 +329,7 @@ function answerDocumentDetails() {
 
 test("a used API key changes its counter and does not run the loader", async () => {
 	const { container } = await mount(() => (
-		<ProjectAPIKeysPanel
-			title="Keys"
-			dashboard={dashboardData()}
-			showArchived={false}
-		/>
+		<ProjectAPIKeysPanel dashboard={dashboardData()} showArchived={false} />
 	));
 	expect(container.textContent).toContain("4 requests");
 
@@ -339,11 +348,7 @@ test("a used API key changes its counter and does not run the loader", async () 
 test("newer loader data wins over an older counter event", async () => {
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel
-			title="Keys"
-			dashboard={dashboard}
-			showArchived={false}
-		/>
+		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
 	));
 	await send({
 		reason: "api-key-used",
@@ -364,11 +369,7 @@ test("newer loader data wins over an older counter event", async () => {
 test("an unsaved key name survives a loader run", async () => {
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel
-			title="Keys"
-			dashboard={dashboard}
-			showArchived={false}
-		/>
+		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
 	));
 	await type(inputWith(container, "Camera"), "Camera at the door");
 
@@ -388,11 +389,7 @@ test("a saved key name follows the server again", async () => {
 	answers.set(updateServiceAPIKey, () => ({}));
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel
-			title="Keys"
-			dashboard={dashboard}
-			showArchived={false}
-		/>
+		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
 	));
 	await type(inputWith(container, "Camera"), "Door");
 	await click(
@@ -419,11 +416,7 @@ test("a new key loads the list at once and keeps its secret", async () => {
 	}));
 	let dashboard = dashboardData();
 	const { container, render } = await mount(() => (
-		<ProjectAPIKeysPanel
-			title="Overview"
-			dashboard={dashboard}
-			showArchived={false}
-		/>
+		<ProjectAPIKeysPanel dashboard={dashboard} showArchived={false} />
 	));
 	const name = container.querySelector<HTMLInputElement>(
 		'input[aria-label="Name of the new service key"]',
@@ -708,4 +701,277 @@ test("gallery images load lazily, and a link that ended is fetched again once", 
 	expect(image()).toBeNull();
 	expect(container.textContent).toContain("Unable to load");
 	expect(countCalls(documentsData.getDocument)).toBe(2);
+});
+
+function resultLine(
+	name: string,
+	startedAt: number,
+	more: Partial<ResultLine> = {},
+): ResultLine {
+	return {
+		runId: `run-${name}-${startedAt}`,
+		runCount: 1,
+		workflowId: "workflow-1",
+		workflowName: "Describe",
+		state: "done",
+		answer: "Yes",
+		question: "Sharp",
+		confidence: null,
+		reason: null,
+		failedNodeKey: null,
+		startedAt: new Date(Date.parse(CREATED_AT) + startedAt).toISOString(),
+		finishedAt: null,
+		document: {
+			id: name,
+			name: `${name}.png`,
+			description: null,
+			thumbnailUrl: `http://storage.test/${name}.png`,
+		},
+		documentCount: 1,
+		...more,
+	};
+}
+
+const failedLine = (name: string, startedAt: number, more = {}) =>
+	resultLine(name, startedAt, {
+		state: "failed",
+		answer: null,
+		question: null,
+		reason: "The model provider refused the key",
+		...more,
+	});
+
+function overviewOf(
+	needs: ResultLine[],
+	read: ResultLine[],
+	more: Partial<Overview> = {},
+): Overview {
+	const page = (results: ResultLine[]) => ({
+		results,
+		count: results.length,
+		nextCursor: null,
+	});
+	return {
+		needsPerson: page(needs),
+		read: page(read),
+		isReadToday: true,
+		hasPictures: true,
+		...more,
+	};
+}
+
+let overviewMounts = 0;
+
+// Every mount is another organization, so no test sees the answer of another.
+async function mountOverview(answer: () => Overview) {
+	answers.set(getOverview, answer);
+	overviewMounts += 1;
+	const organizationId = `overview-${overviewMounts}`;
+	const root = createRootRoute({
+		component: () => (
+			<OverviewPanel
+				organizationId={organizationId}
+				projects={dashboardData().projects}
+				workflows={[]}
+			/>
+		),
+	});
+	const overviewRouter = createRouter({
+		routeTree: root.addChildren(
+			["/pictures", "/runs", "/keys"].map((path) =>
+				createRoute({ getParentRoute: () => root, path }),
+			),
+		),
+		history: createMemoryHistory({ initialEntries: ["/"] }),
+	});
+	await overviewRouter.load();
+	return mount(() => <Matches />, overviewRouter);
+}
+
+const shownLines = (container: Element) =>
+	[...container.querySelectorAll("li")].map(
+		(line) =>
+			/(?:sign|stall|dock|ship|road|[a-f])\.png|\d+ pictures failed/.exec(
+				line.textContent ?? "",
+			)?.[0],
+	);
+
+// The overview waits up to a second between two requests.
+const settle = () => act(() => Bun.sleep(1_050));
+
+test("a new result waits for the person, and a shown one changes in its place", async () => {
+	let answer = overviewOf(
+		[failedLine("sign", 1)],
+		[
+			resultLine("stall", 3, { state: "running", answer: null }),
+			resultLine("dock", 2),
+		],
+	);
+	const { container } = await mountOverview(() => answer);
+	const before = ["sign.png", "stall.png", "dock.png"];
+	expect(shownLines(container)).toEqual(before);
+	expect(container.textContent).toContain("Reading");
+
+	answer = overviewOf(
+		[failedLine("ship", 5), failedLine("sign", 1)],
+		[resultLine("road", 4), resultLine("stall", 3), resultLine("dock", 2)],
+	);
+	await send({ reason: "run-step-changed", runId: "run-1" });
+	await send({ reason: "run-finished", runId: "run-1" });
+	await send({ reason: "run-finished", runId: "run-2" });
+	await settle();
+	expect(countCalls(getOverview)).toBe(2);
+	expect(shownLines(container)).toEqual(before);
+	expect(container.textContent).not.toContain("Reading");
+
+	await click(buttonWith(container, "Show 2 new"));
+	expect(shownLines(container)).toEqual([
+		"ship.png",
+		"sign.png",
+		"road.png",
+		"stall.png",
+		"dock.png",
+	]);
+	expect(buttonWith(container, "new")).toBeUndefined();
+});
+
+test("run again shows its progress in the row", async () => {
+	let answer = overviewOf([failedLine("sign", 1)], [resultLine("dock", 0)]);
+	answers.set(documentMutations.runDocumentWorkflow, () => ({}));
+	const { container } = await mountOverview(() => answer);
+	await click(buttonWith(container, "Run again"));
+	expect(calls.at(-1)?.data).toEqual({
+		documentId: "sign",
+		workflowId: "workflow-1",
+	});
+	expect(container.textContent).toContain("Queued");
+	expect(buttonWith(container, "Run again")).toBeUndefined();
+
+	answer = overviewOf(
+		[],
+		[resultLine("sign", 9, { state: "running" }), resultLine("dock", 0)],
+	);
+	await send({ reason: "run-created", runId: "run-9" });
+	await settle();
+	expect(shownLines(container)).toEqual(["sign.png", "dock.png"]);
+	expect(container.querySelector("li")?.textContent).toContain("Reading");
+	expect(buttonWith(container, "new")).toBeUndefined();
+
+	// It fails again, so the same row can be tried again.
+	answer = overviewOf([failedLine("sign", 9)], [resultLine("dock", 0)]);
+	await send({ reason: "run-finished", runId: "run-9" });
+	await settle();
+	expect(shownLines(container)).toEqual(["sign.png", "dock.png"]);
+	expect(buttonWith(container, "Run again")).toBeDefined();
+});
+
+test("a workflow that does not start leaves the button", async () => {
+	answers.set(documentMutations.runDocumentWorkflow, () => {
+		throw new Error("Workflow not found");
+	});
+	const { container } = await mountOverview(() =>
+		overviewOf([failedLine("sign", 1)], []),
+	);
+	await click(buttonWith(container, "Run again"));
+	expect(buttonWith(container, "Run again")).toBeDefined();
+	expect(container.textContent).not.toContain("Queued");
+});
+
+test("equal failures are one line that links to their runs", async () => {
+	const { container } = await mountOverview(() =>
+		overviewOf([failedLine("sign", 1, { runCount: 47 })], []),
+	);
+	expect(shownLines(container)).toEqual(["47 pictures failed"]);
+	expect(buttonWith(container, "Run again")).toBeUndefined();
+	const link = [...container.querySelectorAll("a")].find(
+		(candidate) => candidate.textContent === "See runs",
+	);
+	const address = new URL(link?.getAttribute("href") ?? "", page.location.href);
+	expect(address.pathname).toBe("/runs");
+	expect(Object.fromEntries(address.searchParams)).toEqual({
+		workflow: "workflow-1",
+		failure: "The model provider refused the key",
+	});
+});
+
+test("five lines, then all that need a person", async () => {
+	const lines = ["a", "b", "c", "d", "e", "f"].map((name, index) =>
+		failedLine(name, 9 - index),
+	);
+	const { container } = await mountOverview(() => {
+		const limit = Number(calls.at(-1)?.data.needsLimit);
+		const overview = overviewOf(lines.slice(0, limit), []);
+		overview.needsPerson.count = lines.length;
+		overview.needsPerson.nextCursor = limit < lines.length ? "next" : null;
+		return overview;
+	});
+	expect(shownLines(container)).toHaveLength(5);
+	await click(buttonWith(container, "All that need you"));
+	expect(shownLines(container)).toHaveLength(6);
+	expect(buttonWith(container, "All that need you")).toBeUndefined();
+});
+
+test("slow answers are shown while newer ones are on their way", async () => {
+	const lines = ["a", "b", "c", "d", "e", "f"].map((name, index) =>
+		failedLine(name, 9 - index),
+	);
+	let isSlow = false;
+	const waiting: Array<() => void> = [];
+	const { container } = await mountOverview((): Overview => {
+		const limit = Number(calls.at(-1)?.data.needsLimit);
+		const overview = overviewOf(lines.slice(0, limit), []);
+		overview.needsPerson.nextCursor = limit < lines.length ? "next" : null;
+		if (!isSlow) return overview;
+		return new Promise<void>((resolve) => waiting.push(resolve)).then(
+			() => overview,
+		) as unknown as Overview;
+	});
+	isSlow = true;
+	await click(buttonWith(container, "All that need you"));
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
+	expect(waiting).toHaveLength(2);
+
+	await act(async () => waiting[0]?.());
+	expect(shownLines(container)).toHaveLength(6);
+	await act(async () => waiting[1]?.());
+	expect(shownLines(container)).toHaveLength(6);
+});
+
+test("nothing that needs a person, no pictures, and a failed answer", async () => {
+	let answer: () => Overview = () => {
+		throw new Error("down");
+	};
+	const { container } = await mountOverview(() => answer());
+	expect(container.textContent).toContain("could not be loaded");
+
+	answer = () => overviewOf([], [], { hasPictures: false });
+	await click(buttonWith(container, "Try again"));
+	expect(container.textContent).not.toContain("Needs you");
+	expect(
+		[...container.querySelectorAll("button")].map(
+			(button) => button.textContent,
+		),
+	).toEqual(["Add pictures"]);
+
+	// The first picture has nothing to move, so it does not wait.
+	answer = () => overviewOf([], [resultLine("dock", 1)]);
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
+	expect(shownLines(container)).toEqual(["dock.png"]);
+	expect(container.textContent).not.toContain("Needs you");
+});
+
+test("the address opens a picture that the gallery has not loaded", async () => {
+	answerDocumentDetails();
+	const { container } = await mount(() => gallery(["a"], null, "", 0, "old"));
+	expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+		"about old",
+	);
+	expect(shownDocuments(container)).toEqual(["about a"]);
+
+	await click(document.querySelector('button[aria-label="Close picture"]'));
+	expect(document.querySelector('[role="dialog"]')).toBeNull();
+	// Radix gives the focus back in a timer.
+	await act(() => Bun.sleep(10));
 });

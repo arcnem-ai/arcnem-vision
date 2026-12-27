@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { idInput } from "./ids";
 
 export const resultStateSchema = z.enum([
 	"running",
@@ -17,13 +18,23 @@ export const resultConfidenceSchema = z.union([
 
 export type ResultConfidence = z.infer<typeof resultConfidenceSchema>;
 
+// The first document of a run.
+const resultDocumentSchema = z.object({
+	id: z.string().min(1),
+	// The file name, or the start of the description when the upload kept none.
+	name: z.string().min(1).nullable(),
+	description: z.string().nullable(),
+	thumbnailUrl: z.string().min(1),
+});
+
 export const resultLineSchema = z.object({
+	// The latest run of the line.
 	runId: z.string().min(1),
+	// More than one only for equal failures: same workflow, same reason.
+	runCount: z.number().int().min(1),
 	workflowId: z.string().min(1),
 	workflowName: z.string().min(1),
 	state: resultStateSchema,
-	// Failed or needs review, and not run again since.
-	needsPerson: z.boolean(),
 	// Such as "Yes", "Billing" or "3"; null while there is none.
 	answer: z.string().nullable(),
 	// What was asked, such as "Prices readable".
@@ -35,16 +46,8 @@ export const resultLineSchema = z.object({
 	failedNodeKey: z.string().nullable(),
 	startedAt: z.string().min(1),
 	finishedAt: z.string().nullable(),
-	// The first document of the run; null when it was deleted.
-	document: z
-		.object({
-			id: z.string().min(1),
-			objectKey: z.string().min(1),
-			contentType: z.string().min(1),
-			projectId: z.string().min(1),
-			thumbnailUrl: z.string().min(1),
-		})
-		.nullable(),
+	// Null when it was deleted, or when the run had none.
+	document: resultDocumentSchema.nullable(),
 	documentCount: z.number().int().min(0),
 });
 
@@ -52,35 +55,62 @@ export type ResultLine = z.infer<typeof resultLineSchema>;
 
 export const resultsResponseSchema = z.object({
 	results: z.array(resultLineSchema),
-	// All that need a person, not only those on this page.
-	needsPersonCount: z.number().int().min(0),
+	// All lines of the list, not only those on this page.
+	count: z.number().int().min(0),
 	nextCursor: z.string().nullable(),
 });
 
 export type ResultsResponse = z.infer<typeof resultsResponseSchema>;
 
-const RESULTS_CURSOR = /^([01])\.([0-9a-f-]{36})$/i;
+// needs_person: what failed or needs review, with equal failures as one line.
+// read: the pictures that were read or are being read.
+export const resultListSchema = z.enum(["needs_person", "read"], {
+	error: "list must be needs_person or read",
+});
 
-// A cursor holds the part of the list that its run was in, because a run can
-// change its part while a person reads the list.
+export type ResultList = z.infer<typeof resultListSchema>;
+
+// The place of a line in its list. It holds the time itself, so a page goes on
+// from there also when the run of the last line has changed or is gone.
 export const resultsCursorSchema = z
 	.string()
-	.refine((value) => {
-		const id = RESULTS_CURSOR.exec(value)?.[2];
-		return id !== undefined && z.guid().safeParse(id).success;
-	}, "cursor must be the nextCursor of an earlier answer")
 	.transform((value) => {
-		const [part, runId] = value.split(".") as [string, string];
-		return { needsPerson: part === "1", runId };
-	});
+		const [startedAt = "", runId = "", ...rest] = value.split("_");
+		return { startedAt, runId, rest: rest.length };
+	})
+	.refine(
+		({ startedAt, runId, rest }) =>
+			rest === 0 &&
+			z.iso.datetime().safeParse(startedAt).success &&
+			z.guid().safeParse(runId).success,
+		"cursor must be the nextCursor of an earlier answer",
+	)
+	.transform(({ startedAt, runId }) => ({ startedAt, runId }));
 
 export type ResultsCursor = z.infer<typeof resultsCursorSchema>;
 
 export function formatResultsCursor(cursor: ResultsCursor) {
-	return `${cursor.needsPerson ? 1 : 0}.${cursor.runId}`;
+	return `${cursor.startedAt}_${cursor.runId}`;
 }
 
 export const getResultsQuerySchema = z.object({
+	list: resultListSchema,
+	// Only for `read`: runs that started at this time or later.
+	since: z.iso
+		.datetime({
+			error: "since must be a UTC time such as 2026-12-24T00:00:00Z",
+		})
+		.optional(),
 	cursor: resultsCursorSchema.optional(),
 	limit: z.number().int().min(1).max(100).optional(),
 });
+
+export type GetResultsQuery = z.infer<typeof getResultsQuerySchema>;
+
+// The runs behind one line of equal failures.
+export const equalFailuresSchema = z.object({
+	workflowId: idInput("workflowId"),
+	reason: z.string().min(1),
+});
+
+export type EqualFailures = z.infer<typeof equalFailuresSchema>;
