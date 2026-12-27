@@ -3,6 +3,7 @@ import {
 	createDashboardRealtimeEvent,
 	type DashboardData,
 	type DashboardRealtimeEventInput,
+	type FailingWorkflow,
 } from "@arcnem-vision/shared";
 import type { AnyRouter } from "@tanstack/react-router";
 import { Window } from "happy-dom";
@@ -128,7 +129,7 @@ const { Dialog } = await import("@/components/ui/dialog");
 const { OverviewPanel } = await import(
 	"@/features/overview/components/overview-panel"
 );
-const { getOverview } = await import(
+const { getOverview, runFailedAgain } = await import(
 	"@/features/overview/server/overview-data"
 );
 const documentMutations = await import(
@@ -355,6 +356,7 @@ const priceResult: DocumentResult = {
 	answer: "Yes",
 	confidence: 0.97,
 	reason: null,
+	advice: null,
 	failedNodeKey: null,
 	explanation: "Each sign was read in full.",
 	decidedFrom: ["text"],
@@ -971,6 +973,7 @@ test("a failed run runs again from its row", async () => {
 		answer: null,
 		question: null,
 		reason: "The model provider did not answer",
+		advice: "Wait until it works again.",
 		document: {
 			id: "a",
 			name: "sign.png",
@@ -983,6 +986,10 @@ test("a failed run runs again from its row", async () => {
 		runs: [run],
 		nextCursor: null,
 	}));
+	answers.set(runsData.getAgentGraphRunSteps, () => ({
+		steps: [],
+		error: run.error,
+	}));
 	answers.set(documentMutations.runDocumentWorkflow, () => ({}));
 	const { container } = await mount(() => (
 		<RunsPanel
@@ -992,6 +999,12 @@ test("a failed run runs again from its row", async () => {
 	));
 	expect(container.textContent).toContain("The model provider did not answer");
 	expect(container.textContent).not.toContain("503");
+
+	// Open, it says what to do, and has the full error.
+	await click(buttonWith(container, "sign.png"));
+	expect(container.textContent).toContain("Wait until it works again.");
+	expect(container.textContent).toContain("503");
+	await click(buttonWith(container, "sign.png"));
 
 	await click(buttonWith(container, "Run again"));
 	expect(calls.at(-1)?.data).toEqual({
@@ -1042,6 +1055,7 @@ function resultLine(
 		question: "Sharp",
 		confidence: null,
 		reason: null,
+		advice: null,
 		failedNodeKey: null,
 		startedAt: new Date(Date.parse(CREATED_AT) + startedAt).toISOString(),
 		finishedAt: null,
@@ -1076,6 +1090,7 @@ function overviewOf(
 		nextCursor: null,
 	});
 	return {
+		failing: [],
 		needsPerson: page(needs),
 		read: page(read),
 		isReadToday: true,
@@ -1087,7 +1102,10 @@ function overviewOf(
 let overviewMounts = 0;
 
 // Every mount is another organization, so no test sees the answer of another.
-async function mountOverview(answer: () => Overview) {
+async function mountOverview(
+	answer: () => Overview,
+	canRunFailedAgain = false,
+) {
 	answers.set(getOverview, answer);
 	overviewMounts += 1;
 	const organizationId = `overview-${overviewMounts}`;
@@ -1097,6 +1115,7 @@ async function mountOverview(answer: () => Overview) {
 				organizationId={organizationId}
 				projects={dashboardData().projects}
 				workflows={[]}
+				canRunFailedAgain={canRunFailedAgain}
 			/>
 		),
 	});
@@ -1293,4 +1312,95 @@ test("the address opens a picture that the gallery has not loaded", async () => 
 	);
 	expect(container.querySelector("h1")?.textContent).toBe("old.png");
 	expect(container.textContent).toContain("about old");
+});
+
+const failing: FailingWorkflow = {
+	workflowId: "workflow-9",
+	workflowName: "Satellite review",
+	isFailing: true,
+	runCount: 12,
+	latestRunId: "run-12",
+	since: CREATED_AT,
+	reason: "OpenAI refused the key in OPENAI_API_KEY",
+	advice: "Set a key that works.",
+	canRunAgainCount: 10,
+	tryOneFirst: true,
+};
+
+test("a workflow that fails every time is told, until a run works again", async () => {
+	let answer = overviewOf([], [resultLine("dock", 1)], { failing: [failing] });
+	const { container } = await mountOverview(() => answer);
+	expect(container.textContent).toContain(failing.reason);
+	expect(container.textContent).toContain("the last 12 runs failed, since");
+	// A member sees it, but cannot run them again.
+	expect(buttonWith(container, "Run again")).toBeUndefined();
+	const link = [...container.querySelectorAll("a")].find(
+		(candidate) => candidate.textContent === "See runs",
+	);
+	expect(link?.getAttribute("href")).toBe("/runs?failing=workflow-9");
+
+	answer = overviewOf([], [resultLine("dock", 1)]);
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
+	expect(container.textContent).not.toContain(failing.reason);
+});
+
+test("an owner runs the newest failed runs again after a confirmation", async () => {
+	answers.set(runFailedAgain, ({ data }) => ({ queued: data.count }));
+	let answer = overviewOf([], [], { failing: [failing] });
+	const { container } = await mountOverview(() => answer, true);
+	await click(buttonWith(container, "Run again"));
+	expect(countCalls(runFailedAgain)).toBe(0);
+	const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+	expect(dialog.textContent).toContain("10 pictures can be read again");
+	expect(dialog.textContent).toContain("A failed run is left out when");
+
+	// A new key is tried with one run.
+	const field = dialog.querySelector("input") as HTMLInputElement;
+	expect(field.value).toBe("1");
+	expect(dialog.textContent).toContain("One run shows whether the fix worked");
+	await type(field, "11");
+	expect(buttonWith(dialog, "Run again")?.disabled).toBe(true);
+	await type(field, "4");
+	await click(buttonWith(dialog, "Run 4 again"));
+	expect(calls.at(-1)).toMatchObject({
+		fn: runFailedAgain,
+		data: { workflowId: "workflow-9", count: 4 },
+	});
+	expect(document.querySelector('[role="dialog"]')).toBeNull();
+	expect(buttonWith(container, "Run again")).toBeUndefined();
+	expect(container.textContent).toContain("Running again");
+
+	// It did not help: one of them failed too.
+	answer = overviewOf([], [], {
+		failing: [{ ...failing, runCount: 13, latestRunId: "run-13" }],
+	});
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
+	expect(buttonWith(container, "Run again")).toBeDefined();
+});
+
+test("a workflow that works again keeps a calm line until the rest ran", async () => {
+	const left: FailingWorkflow = {
+		...failing,
+		isFailing: false,
+		runCount: 9,
+		canRunAgainCount: 9,
+		tryOneFirst: false,
+	};
+	const answer = overviewOf([], [], { failing: [left] });
+	const { container } = await mountOverview(() => answer, true);
+	expect(container.textContent).toContain(
+		"Satellite review · 9 failed runs can run again",
+	);
+	expect(container.textContent).not.toContain(failing.reason);
+	await click(buttonWith(container, "Run again"));
+	const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+	expect(dialog.querySelector("input")?.value).toBe("9");
+	expect(dialog.textContent).not.toContain("whether the fix worked");
+	await click(buttonWith(dialog, "Cancel"));
+
+	// A member can do nothing about it.
+	const member = await mountOverview(() => answer);
+	expect(member.container.textContent).not.toContain("can run again");
 });

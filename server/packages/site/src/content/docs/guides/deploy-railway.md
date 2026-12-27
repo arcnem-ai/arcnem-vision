@@ -88,4 +88,5 @@ Each run's steps are shown under **Runs**.
 - Railway builds the application services from the Arcnem Vision repository. Pinning or updating them follows Railway's usual source settings.
 - The pgvector, Redis and Inngest data live on Railway volumes. Back up `pgvector` like any production database.
 - `vision-agents` needs `AGENTS_ORG_CONCURRENCY_LIMIT`, the number of graph runs one organization can execute at the same time (the template sets `4`). Runs over the limit wait in the queue. The agents refuse to start without it, and a change takes effect when the agents restart.
+- `SENTRY_DSN` on `vision-agents` is optional. With it, the agents send one message a day for each workflow that keeps failing. See [When a provider refuses](/guides/model-providers/#when-a-provider-refuses).
 - Leave `INNGEST_DEV` unset on every deployed service. The Go SDK treats any value, even `0`, as dev mode, so the agents refuse to start with `0` or `false`.

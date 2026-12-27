@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/tmc/langchaingo/llms"
 )
 
@@ -258,7 +259,7 @@ func TestGeminiKeyDoesNotFollowRedirects(t *testing.T) {
 }
 
 func TestProviderKeysAreTrimmed(t *testing.T) {
-	for provider, setting := range apiKeySettings {
+	for provider, setting := range providers.KeySettings {
 		t.Setenv(setting, " \t"+contractKey+"\n")
 		if key, err := requireAPIKey(provider); err != nil || key != contractKey {
 			t.Errorf("%s: got %q, %v", setting, key, err)

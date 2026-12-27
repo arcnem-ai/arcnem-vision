@@ -30,6 +30,23 @@ Set the key of each provider you use, on each service that calls it:
 
 Every service starts without provider keys. A missing or refused key is reported when a feature needs it, and the message names the setting, never the key. When the agents have no key for a workflow's model, every run of it fails at once, and its error in the **Runs** tab names the missing setting.
 
+### When a provider refuses
+
+A failed run says why in words, beside the full error:
+
+| Reason | When |
+|---|---|
+| The provider refused the key | 401, or a 403 that is about the key. An unsupported region, and any 403 of OpenRouter, is not |
+| The account has no credit left or reached its limit | 402, a 429 that says the quota is used up, or Anthropic's "You have reached your specified API usage limits" |
+| The provider does not offer the model | 404, or an answer that says the model does not exist |
+| The provider did not answer | A 5xx, a time-out or a lost connection, after the repeats |
+
+Each names the provider and the setting of the key, such as `OPENAI_API_KEY`, and never the key.
+
+**Overview** has a notice while the last three or more runs of a workflow all failed, and already after one run when the provider refuses the key. It says which workflow, why, since when and how many runs, and links to those runs. The warning goes away with the next run that works. After you set a key that works and restart the service, an owner or admin can choose **Run again** there: the newest failed runs start again, as many as you say and at most 500 at once. When the key was refused or the credit was used up, start with one: it shows whether the fix worked. While failed runs are left, a calm line keeps **Run again** for an owner or admin, also when newer runs worked. Each picture is read once, also when it failed several times. A picture that has a newer run is left out.
+
+To hear about it outside the dashboard, set `SENTRY_DSN` on the agents. They send one message per workflow and reason per UTC day, with the ID of the workflow, the reason, the provider, the name of the setting and the number of runs. Without `SENTRY_DSN` nothing is sent.
+
 ## Workflows
 
 Pick the model on each worker or supervisor node in the workflow editor. The catalog includes these Claude and Gemini models, all with image input:

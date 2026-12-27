@@ -18,7 +18,9 @@ func stubFinalizeRun(t *testing.T, fn func(graphs.RunOutcome) (graphs.FinalizeRe
 		calls = append(calls, outcome)
 		return fn(outcome)
 	}
-	t.Cleanup(func() { finalizeRun = previous })
+	previousReport := reportFailedRuns
+	reportFailedRuns = func(context.Context, *gorm.DB, []string) {}
+	t.Cleanup(func() { finalizeRun, reportFailedRuns = previous, previousReport })
 	return &calls
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 )
 
 const (
@@ -16,7 +17,7 @@ const (
 	AdapterReplicateCLIP             = "replicate_clip"
 )
 
-const providerReplicate = "REPLICATE"
+const providerReplicate = providers.Replicate
 
 // job is what a model row must say to do one kind of work: its type, the config
 // key that names the adapter, and the provider that each adapter belongs to.

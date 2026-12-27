@@ -115,14 +115,14 @@ const reviewCause = sql`
 
 // The agents and the API name a run's documents in its first state. The scope
 // comes first: the API resolved it, and a caller can write the other keys.
-const documentIds = sql`coalesce(
+export const documentIds = sql`coalesce(
 	run.initial_state #> '{scope,documentIds}',
 	run.initial_state -> 'document_ids',
 	jsonb_build_array(run.initial_state ->> 'document_id')
 )`;
 
 // The same expression as the index agent_graph_runs_document_id_idx.
-const firstDocumentId = sql`coalesce(
+export const firstDocumentId = sql`coalesce(
 	run.initial_state #>> '{scope,documentIds,0}',
 	run.initial_state ->> 'document_id'
 )`;
@@ -202,6 +202,9 @@ const withStates = (runs: ReturnType<typeof sql>) => sql`
 			run.started_at,
 			run.finished_at,
 			run.error,
+			run.failure_reason,
+			run.failure_provider,
+			run.failure_key_setting,
 			run.document_ids,
 			review.cause,
 			review.key AS cause_key,

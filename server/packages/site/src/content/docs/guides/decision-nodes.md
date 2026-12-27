@@ -150,7 +150,7 @@ Both the answers and the provenance are stored in the step's `state_delta` in `a
 
 A condition that ends a run on purpose, for example because there is nothing more to do, counts as a gate too. To avoid that, send that branch to a last step instead of `END`.
 
-A run needs a person only while it is the latest of its workflow on the same documents, and for **14 days** after its start. Older runs stay under **Runs**. Failures of the same workflow with the same reason are one line with a count, so one refused key is one line and not hundreds.
+A run needs a person only while it is the latest of its workflow on the same documents, and for **14 days** after its start. Older runs stay under **Runs**. Failures of the same workflow with the same reason are one line with a count, so one refused key is one line and not hundreds. A workflow that fails every time also has a notice above the list, however old its runs are. See [When a provider refuses](/guides/model-providers/#when-a-provider-refuses).
 
 The rule reads the workflow as it is now. If you change a condition or an output key, older runs follow the change.
 

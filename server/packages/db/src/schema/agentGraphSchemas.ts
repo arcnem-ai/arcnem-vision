@@ -220,6 +220,13 @@ export const agentGraphRuns = pgTable(
 		initialState: jsonb("initial_state"),
 		finalState: jsonb("final_state"),
 		error: text(),
+		// Why a provider did not do its work, when a person can act on it:
+		// key_refused, no_credit, model_missing or provider_down. The agents write it
+		// from models/shared/providers, with the provider and the name of the
+		// environment variable of its key, never the key.
+		failureReason: text("failure_reason"),
+		failureProvider: text("failure_provider"),
+		failureKeySetting: text("failure_key_setting"),
 		// When the run was accepted. A run can wait long before its graph starts.
 		startedAt: timestamp("started_at").defaultNow().notNull(),
 		// When the graph first started; null while the run is queued.

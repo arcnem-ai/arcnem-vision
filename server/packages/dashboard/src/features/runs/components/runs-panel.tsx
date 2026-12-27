@@ -9,7 +9,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
-import { FailedNotice } from "@/components/ui/notice";
+import { FailedNotice, Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Thumbnail } from "@/features/documents/components/picture-image";
 import {
@@ -152,6 +152,12 @@ function RunRow({
 							Open picture
 						</Link>
 					) : null}
+					{run.advice ? (
+						<Notice tone="info">
+							<p className="font-medium">{run.reason}</p>
+							<p className="text-secondary-foreground">{run.advice}</p>
+						</Notice>
+					) : null}
 					<RunStepsDetail runId={run.id} refreshToken={refreshToken} />
 				</div>
 			) : null}
@@ -176,16 +182,21 @@ export function RunsLoading() {
 	);
 }
 
-/** Every run, or with `failures` only the runs of one line on the overview. */
+/**
+ * Every run, or only those behind one line (`failures`) or one notice
+ * (`failingWorkflowId`) of the overview.
+ */
 export function RunsPanel({
 	initialData,
 	organizationId,
 	failures,
+	failingWorkflowId,
 }: {
-	/** Null while nothing is loaded for `failures`. */
+	/** Null while nothing is loaded for a part of the runs. */
 	initialData: RunsResponse | null;
 	organizationId: string;
 	failures?: EqualFailures;
+	failingWorkflowId?: string;
 }) {
 	const fetchRun = useServerFn(getAgentGraphRun);
 	const fetchRuns = useServerFn(getAgentGraphRuns);
@@ -223,7 +234,7 @@ export function RunsPanel({
 	const refreshRecentRuns = useEffectEvent(async () => {
 		try {
 			const result = await fetchRuns({
-				data: { organizationId, failures },
+				data: { organizationId, failures, failingWorkflowId },
 			});
 			setLoadState("loaded");
 			setRuns((prev) => mergeRuns(result.runs, prev));
@@ -240,7 +251,8 @@ export function RunsPanel({
 	}, []);
 
 	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, ({ runId }) => {
-		if (!runId || (failures && !runs.some((run) => run.id === runId))) {
+		const isPart = failures || failingWorkflowId;
+		if (!runId || (isPart && !runs.some((run) => run.id === runId))) {
 			return;
 		}
 
@@ -267,7 +279,12 @@ export function RunsPanel({
 		setLoadingMore(true);
 		try {
 			const result = await fetchRuns({
-				data: { organizationId, cursor: nextCursor, failures },
+				data: {
+					organizationId,
+					cursor: nextCursor,
+					failures,
+					failingWorkflowId,
+				},
 			});
 			setRuns((prev) => mergeRuns(prev, result.runs));
 			setNextCursor(result.nextCursor);
@@ -287,6 +304,13 @@ export function RunsPanel({
 		);
 	}
 	if (runs.length === 0) {
+		if (failingWorkflowId) {
+			return (
+				<Empty title="This workflow works again">
+					Its latest run did not fail.
+				</Empty>
+			);
+		}
 		return failures ? (
 			<Empty title="None of these runs needs you any more">
 				They were run again, or are older than 14 days.

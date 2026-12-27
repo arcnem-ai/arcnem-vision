@@ -32,6 +32,8 @@ export function updateInPlace(shown: Overview, latest: Overview): Overview {
 		});
 	return {
 		...shown,
+		// The notice is about now. It goes away by itself.
+		failing: latest.failing,
 		needsPerson: {
 			...latest.needsPerson,
 			results: update(shown.needsPerson.results, needsPerson, read),

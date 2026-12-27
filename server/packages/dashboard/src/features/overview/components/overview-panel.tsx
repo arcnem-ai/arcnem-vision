@@ -17,6 +17,7 @@ import {
 	PictureGridLoading,
 	PictureTile,
 } from "@/features/documents/components/picture-tile";
+import { FailingNotice } from "@/features/overview/components/failing-notice";
 import { lineKey } from "@/features/overview/overview-lines";
 import type { ResultLine } from "@/features/overview/types";
 import { FIRST_NEEDS, useOverview } from "@/features/overview/use-overview";
@@ -178,10 +179,13 @@ export function OverviewPanel({
 	organizationId,
 	projects,
 	workflows,
+	canRunFailedAgain,
 }: {
 	organizationId: string;
 	projects: DashboardData["projects"];
 	workflows: DashboardData["workflows"];
+	/** An owner or admin of the organization. */
+	canRunFailedAgain: boolean;
 }) {
 	const {
 		overview,
@@ -219,6 +223,11 @@ export function OverviewPanel({
 	return (
 		<div ref={contentRef} tabIndex={-1} className="outline-none">
 			<OverviewHead>{hasPictures ? addButton : null}</OverviewHead>
+
+			<FailingNotice
+				workflows={overview.failing}
+				canRunAgain={canRunFailedAgain}
+			/>
 
 			{needsPerson.results.length > 0 ? (
 				<section className="mb-8">

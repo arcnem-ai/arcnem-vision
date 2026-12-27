@@ -15,6 +15,8 @@ const webhookDeliveryRequestedEvent = "webhook/delivery.requested"
 
 var finalizeRun = graphs.FinalizeRun
 
+var reportFailedRuns = tellOutside
+
 var requestWebhookDeliveries = func(ctx context.Context, deliveries []graphs.WebhookDispatch) error {
 	events := make([]inngestgo.GenericEvent[map[string]any], len(deliveries))
 	for i, delivery := range deliveries {
@@ -53,10 +55,18 @@ func saveOutcome(ctx context.Context, db *gorm.DB, runID string, organizationID 
 		result, err := finalizeRun(db, runID, organizationID, outcome)
 		return result.Deliveries, err
 	})
-	if err != nil || len(deliveries) == 0 {
+	if err != nil {
 		return err
 	}
-	return requestWebhookDeliveries(ctx, deliveries)
+	if len(deliveries) > 0 {
+		if err := requestWebhookDeliveries(ctx, deliveries); err != nil {
+			return err
+		}
+	}
+	if outcome.Status == "failed" {
+		reportFailedRuns(ctx, db, []string{runID})
+	}
+	return nil
 }
 
 // trackerError stops the repeats when the run already has an outcome, for

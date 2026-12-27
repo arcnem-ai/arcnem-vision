@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import {
+	type FailingWorkflow,
+	failingWorkflowsResponseSchema,
 	type ResultLine,
 	type ResultsResponse,
 	type RunsResponse,
@@ -29,6 +31,11 @@ beforeAll(async () => {
 		(await import("./dashboardResults")).dashboardResultsRouter,
 	);
 	router.route("/", (await import("./dashboardRuns")).dashboardRunsRouter);
+	router.route(
+		"/",
+		(await import("./dashboardFailingWorkflows"))
+			.dashboardFailingWorkflowsRouter,
+	);
 });
 
 async function withRollback(fn: (db: PGDB) => Promise<void>) {
@@ -62,7 +69,7 @@ type RunInput = Partial<typeof schema.agentGraphRuns.$inferInsert> & {
 };
 
 // One organization with one member, and what a test needs to fill it.
-async function seedOrganization(db: PGDB) {
+async function seedOrganization(db: PGDB, role = "member") {
 	const [user] = await db
 		.insert(schema.users)
 		.values({ name: "Results Test", email: `${randomUUID()}@example.test` })
@@ -74,7 +81,7 @@ async function seedOrganization(db: PGDB) {
 	await db.insert(schema.members).values({
 		organizationId: organization.id,
 		userId: user.id,
-		role: "member",
+		role,
 	});
 	const [project] = await db
 		.insert(schema.projects)
@@ -94,6 +101,7 @@ async function seedOrganization(db: PGDB) {
 		})
 		.returning();
 
+	const sent: { id: string; data: Record<string, string> }[] = [];
 	const app = (signedIn: boolean) => {
 		const hono = new Hono<HonoServerContext>();
 		hono.use("*", async (c, next) => {
@@ -103,6 +111,9 @@ async function seedOrganization(db: PGDB) {
 			c.set("s3Client", {
 				presign: (key: string) => `https://storage.test/${key}`,
 			} as unknown as HonoServerContext["Variables"]["s3Client"]);
+			c.set("inngestClient", {
+				send: async (events: typeof sent) => sent.push(...events),
+			} as unknown as HonoServerContext["Variables"]["inngestClient"]);
 			await next();
 		});
 		hono.route("/api", router);
@@ -122,6 +133,25 @@ async function seedOrganization(db: PGDB) {
 		organization,
 		user,
 		request,
+		// The events that went to the agents.
+		sent,
+		async failing(): Promise<FailingWorkflow[]> {
+			const response = await app(true).request(
+				"/api/dashboard/failing-workflows",
+			);
+			expect(response.status).toBe(200);
+			return failingWorkflowsResponseSchema.parse(await response.json())
+				.workflows;
+		},
+		runFailedAgain: (workflowId: string, count: unknown) =>
+			app(true).request(
+				`/api/dashboard/failing-workflows/${workflowId}/run-again`,
+				{
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ count }),
+				},
+			),
 		needsPerson: (query = "") => list(`?list=needs_person${query}`),
 		read: (query = "") => list(`?list=read${query}`),
 		async runs(query: string): Promise<RunsResponse> {
@@ -565,7 +595,7 @@ describePostgres("dashboard results in PostgreSQL", () => {
 				});
 			const refused = [
 				await fail(first, "llm call failed (status=401) request 1"),
-				await fail(first, "llm call failed (status=403) request 2"),
+				await fail(first, "llm call failed (status=401) request 2"),
 			];
 			const timeout = await fail(first, "llm call failed (status=504)");
 			const otherWorkflow = await fail(second, "llm call failed (status=401)");
@@ -855,4 +885,280 @@ describePostgres("dashboard results in PostgreSQL", () => {
 			expect((await org.request()).status).toBe(403);
 		});
 	});
+});
+
+// What the runs of the satellite reviews had: a status, and nothing about whose key.
+const REFUSED =
+	'error in node review: worker node "review": error in node agent: provider request failed (status=401)';
+
+const refusedBy = (provider: string, keySetting: string): RunInput => ({
+	status: "failed",
+	error: `${REFUSED}: the provider refused the key in ${keySetting}`,
+	failureReason: "key_refused",
+	failureProvider: provider,
+	failureKeySetting: keySetting,
+});
+
+describePostgres("workflows that fail every time", () => {
+	test("three failures in a row are told, with their start, reason and count", () =>
+		withRollback(async (db) => {
+			const organization = await seedOrganization(db);
+			const workflow = await organization.addWorkflow();
+			const documents = [
+				await organization.addDocument(),
+				await organization.addDocument(),
+				await organization.addDocument(),
+			];
+			await organization.addRun(workflow);
+			// Older than the 14 days of the list below the notice.
+			const since = new Date("2026-01-05T06:00:00.000Z");
+			await db
+				.update(schema.agentGraphRuns)
+				.set({ startedAt: new Date("2026-01-04T06:00:00.000Z") });
+			for (const [index, document] of documents.entries()) {
+				await organization.addRun(workflow, {
+					status: "failed",
+					error: REFUSED,
+					documentIds: [document.id],
+					startedAt: new Date(since.getTime() + index * 60_000),
+				});
+			}
+
+			expect(await organization.failing()).toEqual([
+				{
+					workflowId: workflow,
+					workflowName: "Results Workflow",
+					isFailing: true,
+					tryOneFirst: true,
+					runCount: 3,
+					latestRunId: expect.any(String),
+					since: since.toISOString(),
+					reason: "The model provider refused the key",
+					advice: expect.stringContaining("key"),
+					canRunAgainCount: 3,
+				},
+			]);
+		}));
+
+	test("a success ends the notice, and two failures or an archived workflow start none", () =>
+		withRollback(async (db) => {
+			const organization = await seedOrganization(db);
+			const workflow = await organization.addWorkflow();
+			const fail = () =>
+				organization.addRun(workflow, { status: "failed", error: "x" });
+			await fail();
+			await fail();
+			expect(await organization.failing()).toEqual([]);
+			await fail();
+			expect(await organization.failing()).toHaveLength(1);
+
+			await organization.addRun(workflow);
+			expect(await organization.failing()).toEqual([]);
+			await fail();
+			await fail();
+			expect(await organization.failing()).toEqual([]);
+			await fail();
+			expect(await organization.failing()).toMatchObject([
+				{ runCount: 3, advice: null, canRunAgainCount: 0 },
+			]);
+
+			await db
+				.update(schema.agentGraphs)
+				.set({ archivedAt: new Date() })
+				.where(eq(schema.agentGraphs.id, workflow));
+			expect(await organization.failing()).toEqual([]);
+		}));
+
+	test("a run that waits is no success", () =>
+		withRollback(async (db) => {
+			const organization = await seedOrganization(db);
+			const workflow = await organization.addWorkflow();
+			for (const status of ["failed", "failed", "failed", "queued"]) {
+				await organization.addRun(workflow, { status, error: "x" });
+			}
+			expect(await organization.failing()).toMatchObject([{ runCount: 3 }]);
+		}));
+
+	test("a refused key is told at once, and each workflow has its own reason", () =>
+		withRollback(async (db) => {
+			const organization = await seedOrganization(db);
+			const other = await seedOrganization(db);
+			const review = await organization.addWorkflow();
+			const segment = await organization.addWorkflow();
+			await organization.addRun(review);
+			await organization.addRun(review, refusedBy("OPENAI", "OPENAI_API_KEY"));
+			for (let run = 0; run < 3; run += 1) {
+				await organization.addRun(segment, {
+					status: "failed",
+					error:
+						'tool node "find": tool returned error: replicate request failed status=402: Insufficient credit',
+					failureReason: "no_credit",
+					failureProvider: "REPLICATE",
+					failureKeySetting: "REPLICATE_API_TOKEN",
+				});
+			}
+
+			expect(await organization.failing()).toMatchObject([
+				{
+					workflowId: review,
+					runCount: 1,
+					reason: "OpenAI refused the key in OPENAI_API_KEY",
+				},
+				{
+					workflowId: segment,
+					runCount: 3,
+					reason:
+						"The Replicate account of REPLICATE_API_TOKEN has no credit left or reached its limit",
+				},
+			]);
+			expect(await other.failing()).toEqual([]);
+		}));
+
+	test("the link of the notice shows its runs with the reason, and no others", () =>
+		withRollback(async (db) => {
+			const organization = await seedOrganization(db);
+			const workflow = await organization.addWorkflow();
+			const refused = refusedBy("GOOGLE", "GEMINI_API_KEY");
+			await organization.addRun(workflow, refused);
+			await organization.addRun(workflow);
+			const failed = [
+				await organization.addRun(workflow, refused),
+				await organization.addRun(workflow, refused),
+			];
+			await organization.addRun(await organization.addWorkflow(), refused);
+
+			const { runs } = await organization.runs(`failingWorkflow=${workflow}`);
+			expect(runs.map((run) => run.id)).toEqual(failed.reverse());
+			expect(runs[0]).toMatchObject({
+				reason: "Google refused the key in GEMINI_API_KEY at the review step",
+				advice: expect.stringContaining("Set a key that works"),
+				error: refused.error,
+			});
+		}));
+
+	test("the newest failed runs run again, each picture once", () =>
+		withRollback(async (db) => {
+			const organization = await seedOrganization(db, "admin");
+			const other = await seedOrganization(db);
+			const workflow = await organization.addWorkflow();
+			const refused = refusedBy("OPENAI", "OPENAI_API_KEY");
+			const pictures = [];
+			for (let index = 0; index < 5; index += 1) {
+				pictures.push((await organization.addDocument()).id);
+			}
+			const [twice = "", old = "", newest = "", again = "", pair = ""] =
+				pictures;
+			const foreign = (await other.addDocument()).id;
+			const run = (documentIds: string[], values: RunInput = refused) =>
+				organization.addRun(workflow, { documentIds, ...values });
+			await run([twice]);
+			await run([old]);
+			const latest = await run([twice]);
+			const newestRun = await run([newest]);
+			// Not these: one that is being read again, one with two pictures, one of
+			// another organization and one whose picture is gone.
+			await run([again]);
+			await run([again], { status: "queued" });
+			await run([pair, newest]);
+			await run([foreign]);
+			await run([randomUUID()]);
+
+			expect(await organization.failing()).toMatchObject([
+				{ runCount: 8, canRunAgainCount: 3 },
+			]);
+
+			const first = await organization.runFailedAgain(workflow, 2);
+			expect(await first.json()).toEqual({ queued: 2 });
+			expect(organization.sent.map(({ data }) => data)).toEqual(
+				[newest, twice].map((document_id) => ({
+					document_id,
+					organization_id: organization.organization.id,
+					agent_graph_id: workflow,
+				})),
+			);
+
+			// A second click before the runs start has the same event IDs, which
+			// Inngest drops.
+			await organization.runFailedAgain(workflow, 2);
+			const ids = organization.sent.map(({ id }) => id);
+			expect(ids.slice(0, 2)).toEqual([
+				`run-again-${newestRun}`,
+				`run-again-${latest}`,
+			]);
+			expect(ids.slice(2)).toEqual(ids.slice(0, 2));
+
+			// Once they started, only the last picture is left.
+			await run([newest], { status: "running" });
+			await run([twice], { status: "queued" });
+			const rest = await organization.runFailedAgain(workflow, 500);
+			expect(await rest.json()).toEqual({ queued: 1 });
+			expect(organization.sent.at(-1)?.data.document_id).toBe(old);
+		}));
+
+	test("one success ends the warning, and the rest can still run again", () =>
+		withRollback(async (db) => {
+			const organization = await seedOrganization(db, "owner");
+			const workflow = await organization.addWorkflow();
+			const refused = refusedBy("OPENAI", "OPENAI_API_KEY");
+			const pictures: string[] = [];
+			for (let index = 0; index < 4; index += 1) {
+				pictures.push((await organization.addDocument()).id);
+			}
+			const [first = "", second = "", third = "", tried = ""] = pictures;
+			const run = (id: string, values: RunInput = refused) =>
+				organization.addRun(workflow, { documentIds: [id], ...values });
+			for (const id of pictures) await run(id);
+			expect(await organization.failing()).toMatchObject([
+				{
+					isFailing: true,
+					tryOneFirst: true,
+					runCount: 4,
+					canRunAgainCount: 4,
+				},
+			]);
+
+			await run(tried, {});
+			expect(await organization.failing()).toMatchObject([
+				{
+					isFailing: false,
+					tryOneFirst: false,
+					runCount: 3,
+					canRunAgainCount: 3,
+					reason: "OpenAI refused the key in OPENAI_API_KEY",
+				},
+			]);
+			const rest = await organization.runFailedAgain(workflow, 2);
+			expect(await rest.json()).toEqual({ queued: 2 });
+			expect(organization.sent.map(({ data }) => data.document_id)).toEqual([
+				third,
+				second,
+			]);
+
+			// A new failure warns about itself, and the button takes the old ones too.
+			await run(third, {});
+			await run(second);
+			expect(await organization.failing()).toMatchObject([
+				{ isFailing: true, runCount: 1, canRunAgainCount: 2 },
+			]);
+
+			await run(second, {});
+			await run(first, {});
+			expect(await organization.failing()).toEqual([]);
+			const none = await organization.runFailedAgain(workflow, 500);
+			expect(await none.json()).toEqual({ queued: 0 });
+		}));
+
+	test("only an owner or admin runs them again, in their own organization", () =>
+		withRollback(async (db) => {
+			const member = await seedOrganization(db);
+			const owner = await seedOrganization(db, "owner");
+			const workflow = await member.addWorkflow();
+			expect((await member.runFailedAgain(workflow, 1)).status).toBe(403);
+			expect((await owner.runFailedAgain(workflow, 1)).status).toBe(404);
+			const own = await owner.addWorkflow();
+			for (const count of [0, 501, 1.5, "3"]) {
+				expect((await owner.runFailedAgain(own, count)).status).toBe(400);
+			}
+			expect([...member.sent, ...owner.sent]).toEqual([]);
+		}));
 });

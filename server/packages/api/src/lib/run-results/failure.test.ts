@@ -64,10 +64,64 @@ describe("describeFailure", () => {
 		expect(describeFailure(error, null).reason).toBe(reason);
 	});
 
+	test.each([
+		["key_refused", "OpenAI refused the key in OPENAI_API_KEY", true],
+		[
+			"no_credit",
+			"The OpenAI account of OPENAI_API_KEY has no credit left or reached its limit",
+			false,
+		],
+		["model_missing", "OpenAI does not offer the model", false],
+		["provider_down", "OpenAI did not answer", false],
+	])("the stored reason %s wins over the text", (reason, cause, refusesKey) => {
+		const failure = describeFailure("provider request failed", "read", {
+			reason,
+			provider: "OPENAI",
+			keySetting: "OPENAI_API_KEY",
+		});
+		expect(failure).toMatchObject({
+			cause,
+			refusesKey,
+			reason: `${cause} at the read step`,
+		});
+		expect(failure.advice).toBeTruthy();
+	});
+
+	test("a run without a stored reason has the one of its text", () => {
+		const nothing = { reason: null, provider: null, keySetting: null };
+		const refused = "node a: provider request failed (status=401)";
+		expect(describeFailure(refused, null, nothing)).toMatchObject({
+			cause: "The model provider refused the key",
+			refusesKey: true,
+		});
+		// A 403 has many causes, such as a region, and only its text is left.
+		expect(
+			describeFailure(refused.replace("401", "403"), null, nothing),
+		).toMatchObject({
+			cause: "The model provider rejected the request",
+			refusesKey: false,
+		});
+		// The storage also answers 403, which says nothing about a model's key.
+		expect(
+			describeFailure("failed to download image status=403", null, nothing),
+		).toMatchObject({ refusesKey: false, advice: null });
+	});
+
+	test("a model that OpenRouter does not offer can be one that no host may see", () => {
+		const adviceOf = (provider: string) =>
+			describeFailure("x", null, {
+				reason: "model_missing",
+				provider,
+				keySetting: `${provider}_API_KEY`,
+			}).advice;
+		expect(adviceOf("OPENROUTER")).toContain("OPENROUTER_DATA_POLICY");
+		expect(adviceOf("OPENAI")).not.toContain("OPENROUTER_DATA_POLICY");
+	});
+
 	test("the recorded step wins over the message", () => {
 		expect(
 			describeFailure("the run reached its time limit of 30 minutes", "read"),
-		).toEqual({
+		).toMatchObject({
 			nodeKey: "read",
 			reason: "The run took too long and was stopped at the read step",
 		});

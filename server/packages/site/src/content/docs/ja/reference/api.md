@@ -289,6 +289,49 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 - `answer` と `question` には、次のうち実行に最初に見つかったものが入ります: decision の回答、worker の構造化出力、condition の出力、supervisor が選んだメンバー、テキスト。
 - `confidence` は decision では 0 から 1 の数値、worker が示した場合は `low`、`medium`、`high`、それ以外は null です。
 - `reason` は、失敗した実行と確認が必要な実行の理由を1文で示します。`failedNodeKey` は失敗した実行が止まったステップです。エラーの全文は実行の詳細に残ります。
+- `advice` は、失敗した実行への対処を示します。ない場合は null です。
+
+## 失敗が続くワークフロー
+
+```http
+GET /api/dashboard/failing-workflows
+```
+
+セッションの組織のワークフローのうち、直近の実行がすべて失敗しているものを返します。条件は3件以上の連続した失敗です。プロバイダーがキーを拒否した場合は1件で対象になります。次の実行が成功すると、この状態は終わります。その後も、もう一度実行できる失敗した実行が残っている間は、`isFailing` が false のまま一覧に残ります。アーカイブ済みのワークフローは含まれません。
+
+```json
+{
+  "workflows": [
+    {
+      "workflowId": "<agentGraphId>",
+      "workflowName": "Satellite Review",
+      "isFailing": true,
+      "runCount": 269,
+      "latestRunId": "<runId>",
+      "since": "2026-10-26T08:12:00.000Z",
+      "reason": "OpenAI refused the key in OPENAI_API_KEY",
+      "advice": "Set a key that works, restart the service that uses it, and run the failed runs again.",
+      "canRunAgainCount": 241,
+      "tryOneFirst": true
+    }
+  ]
+}
+```
+
+- `runCount`、`since`、`latestRunId` は、最後に成功した実行より後の失敗が対象です。`GET /api/dashboard/runs?failingWorkflow=<workflowId>` で一覧を取得できます。`isFailing` が false の場合は、もう一度実行できる失敗した実行が対象です。
+- `reason` と `advice` は `latestRunId` の実行のものです。
+- `canRunAgainCount` は、もう一度読み取れる画像の数です。このワークフローの最新の実行が失敗していて、まだ存在する画像を数えます。後でほかの実行が成功していても、以前の失敗を数えます。複数のドキュメントを読む実行は数えません。
+- `tryOneFirst` は、キーの拒否または残高不足が原因で、その後に成功した実行がない場合に true です。
+
+```http
+POST /api/dashboard/failing-workflows/<workflowId>/run-again
+```
+
+```json
+{ "count": 50 }
+```
+
+失敗した実行を新しい順に再び実行します。件数は1から500です。実行できるのは owner と admin だけで、それ以外は403になります。レスポンスは `{ "queued": 50 }` で、残りが少なければ値も小さくなります。各画像の読み取りは1回だけです。24時間以内に同じリクエストを繰り返しても、同じ失敗した実行が2回始まることはありません。
 
 ## ダッシュボードのドキュメントAPI
 

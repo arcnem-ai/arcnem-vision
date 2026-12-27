@@ -1,10 +1,12 @@
 package graphs
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -22,6 +24,28 @@ func TestDecodeToolOutput_IsError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "tool returned error: replicate CLIP failed") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRunKeepsWhyTheProviderOfAToolFailed(t *testing.T) {
+	// As the agents read it from the wire: a plain map.
+	result := &mcp.CallToolResult{
+		IsError: true,
+		Content: []mcp.Content{&mcp.TextContent{Text: "replicate request failed status=402: Insufficient credit"}},
+		Meta: mcp.Meta{providers.FailureMeta: map[string]any{
+			"reason": "no_credit", "provider": "REPLICATE", "key_setting": "REPLICATE_API_TOKEN",
+		}},
+	}
+	_, err := decodeToolOutput(result, []string{"text"})
+	outcome := FailedRun(fmt.Errorf("tool node %q: %w", "segment", err))
+	want := providers.Failure{Reason: providers.NoCredit, Provider: providers.Replicate, KeySetting: "REPLICATE_API_TOKEN"}
+	if outcome.Failure == nil || *outcome.Failure != want {
+		t.Fatalf("got %+v, want %+v", outcome.Failure, want)
+	}
+
+	result.Meta = nil
+	if _, err := decodeToolOutput(result, []string{"text"}); FailedRun(err).Failure != nil {
+		t.Fatal("an error without a reason got one")
 	}
 }
 

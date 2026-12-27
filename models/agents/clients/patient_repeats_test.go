@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/tmc/langchaingo/llms"
 	"gorm.io/gorm"
@@ -90,7 +91,7 @@ func TestNoProviderIsAskedAgainWhenTheWaitDoesNotHelp(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(apiKeySettings[tc.provider], contractKey)
+			t.Setenv(providers.KeySettings[tc.provider], contractKey)
 			check := func(err error, arrivals *[]time.Time) {
 				t.Helper()
 				if err == nil || err.Error() != "provider request failed (status=429)" || len(*arrivals) != 1 {

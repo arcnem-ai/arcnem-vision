@@ -243,6 +243,11 @@ func terminalRunUpdates(outcome RunOutcome) (map[string]any, error) {
 	if outcome.Error != "" {
 		updates["error"] = outcome.Error
 	}
+	if failure := outcome.Failure; failure != nil {
+		updates["failure_reason"] = failure.Reason
+		updates["failure_provider"] = failure.Provider
+		updates["failure_key_setting"] = failure.KeySetting
+	}
 	if outcome.FinalState != nil {
 		stateJSON, err := encodeState(outcome.FinalState)
 		if err == nil {

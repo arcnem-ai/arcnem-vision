@@ -12,6 +12,7 @@ import (
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/imageutil"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 )
 
@@ -56,7 +57,7 @@ func (e *GoogleAPIError) httpStatus() int   { return e.HTTPStatusCode }
 func (e *GoogleAPIError) errorCode() string { return e.Code }
 
 func (e *GoogleAPIError) hint() string {
-	key := apiKeySettings[enums.ModelProviderGoogle]
+	key := providers.KeySettings[enums.ModelProviderGoogle]
 	switch {
 	case e.HTTPStatusCode == http.StatusPaymentRequired:
 		return "the Google account of " + key + " has no credit left"

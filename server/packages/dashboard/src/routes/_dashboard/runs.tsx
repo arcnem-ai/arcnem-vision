@@ -13,17 +13,17 @@ export const Route = createFileRoute("/_dashboard/runs")({
 });
 
 function RunsSection() {
-	const { workflow, failure } = Route.useSearch();
+	const { failing, workflow, failure } = Route.useSearch();
 	const { dashboard, runs } = useDashboard();
 	const failures =
 		workflow && failure ? { workflowId: workflow, reason: failure } : undefined;
 	const workflowName = dashboard.workflows.find(
-		({ id }) => id === workflow,
+		({ id }) => id === (failing ?? workflow),
 	)?.name;
 	return (
 		<>
 			<PageHead title="Runs">
-				{failures ? (
+				{failures || failing ? (
 					<Link
 						to="/runs"
 						search={(previous) => ({ showArchived: previous.showArchived })}
@@ -39,12 +39,19 @@ function RunsSection() {
 					{workflowName ? ` · ${workflowName}` : null}
 				</p>
 			) : null}
+			{failing ? (
+				<p className="mb-4 text-secondary-foreground wrap-anywhere">
+					Failed since the last run that worked
+					{workflowName ? ` · ${workflowName}` : null}
+				</p>
+			) : null}
 			{dashboard.organization ? (
 				<RunsPanel
-					key={failures ? JSON.stringify(failures) : "all"}
-					initialData={failures ? null : runs}
+					key={failing ?? (failures ? JSON.stringify(failures) : "all")}
+					initialData={failures || failing ? null : runs}
 					organizationId={dashboard.organization.id}
 					failures={failures}
+					failingWorkflowId={failing}
 				/>
 			) : (
 				<NoOrganization />

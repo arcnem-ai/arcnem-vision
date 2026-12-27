@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 )
 
 const replicateAPIURL = "https://api.replicate.com/v1"
@@ -32,6 +34,7 @@ func newReplicateClient() (*replicateClient, error) {
 	}
 	return &replicateClient{&hostClient{
 		name:      "replicate",
+		provider:  providers.Replicate,
 		header:    map[string]string{"Authorization": "Bearer " + token},
 		detail:    replicateDetail,
 		askedWait: replicateAskedWait,
