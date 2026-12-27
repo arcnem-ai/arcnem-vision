@@ -121,7 +121,7 @@ GET http://localhost:3021/health   # MCP
 - `S3_SECRET_ACCESS_KEY=minioadmin`
 - `S3_BUCKET=arcnem-vision`
 - `S3_ENDPOINT=http://localhost:9000`
-- `S3_REGION=us-east-1`
+- `S3_REGION=auto`
 - `S3_USE_PATH_STYLE=true`
 
 ホスト型ストレージを使う場合は、AWS S3、Cloudflare R2、Railway Object Storage、Backblaze B2 などの認証情報に置き換えてください。

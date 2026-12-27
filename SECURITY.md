@@ -37,4 +37,4 @@ Arcnem Vision is designed to run as a single-tenant deployment per operator. Org
 
 - A presigned upload URL stays valid for 5 minutes. During that window the uploader can overwrite an object after it has been acknowledged. Processing caps and downscales what it reads.
 - Presigned uploads that are never acknowledged, and webhook delivery history, are kept indefinitely.
-- Signed download URLs for documents last 5 minutes and can't be revoked before they expire.
+- Signed download URLs for documents last 5 minutes. The ones a workflow run makes for its tools last 15 minutes. None can be revoked before it expires.

@@ -42,6 +42,119 @@ curl -X POST http://localhost:3000/api/uploads/ack \
 
 レスポンスには `processing.status`（`queued`、`skipped`（`workflow_unavailable`）、`failed`（`processing_enqueue_failed`））が含まれます。確定は繰り返しても安全です。同じ `objectKey` をもう一度送ると同じドキュメントが返り、キューへの登録が再試行されます。処理がキューに登録された後は、確定を繰り返してもイベントは再送されません。また、イベントIDはドキュメントごとに固定されています。再試行によってアップロードが二重に処理されることはありません。
 
+## サービスAPI
+
+サービス API は、サーバー側のクライアント向けの、画面に依存しないオーケストレーション用インターフェースです。
+
+### ワークフローを調べる
+
+```http
+GET /api/service/workflows
+```
+
+### 署名付きアップロードを作成
+
+```http
+POST /api/service/uploads/presign
+```
+
+Body:
+
+```json
+{
+  "contentType": "image/png",
+  "size": 12345,
+  "visibility": "private"
+}
+```
+
+公開範囲は presign の時点で指定します。`ack` はアップロードされたオブジェクトを確認し、ドキュメントを作成するだけです。
+
+### アップロードを確定
+
+```http
+POST /api/service/uploads/ack
+```
+
+Body:
+
+```json
+{
+  "objectKey": "uploads/.../service-api/.../image.png",
+  "idempotencyKey": "capture-42-ack"
+}
+```
+
+### ワークフローの実行をキューに登録
+
+```http
+POST /api/service/workflow-executions
+```
+
+Body:
+
+```json
+{
+  "workflowId": "<agentGraphId>",
+  "documentIds": ["<documentId>"],
+  "idempotencyKey": "capture-42-extraction-1",
+  "initialState": {
+    "analysis_label": "orbit"
+  }
+}
+```
+
+`idempotencyKey` は互換性のため任意です。指定した場合、認証されたサービスキーとエンドポイントの範囲で有効です。同じリクエストを再送すると元のレスポンスが返ります。別の入力で再利用すると `409` になります。
+
+ドキュメントはスコープでも指定できます。
+
+```json
+{
+  "workflowId": "<agentGraphId>",
+  "scope": {
+    "apiKeyBound": false
+  }
+}
+```
+
+### 実行を確認
+
+```http
+GET /api/service/workflow-executions/:id
+```
+
+ポーリングの代わりに通知を受けるには、Webhook エンドポイントを登録します（下の「ワークフローのWebhook」を参照）。
+
+### ドキュメントの一覧と取得
+
+```http
+GET /api/service/documents?limit=20&apiKeyBound=false
+GET /api/service/documents/:id
+```
+
+### ドキュメントの公開範囲を変更
+
+```http
+POST /api/service/documents/visibility
+```
+
+Body:
+
+```json
+{
+  "documentIds": ["<documentId>"],
+  "visibility": "public"
+}
+```
+
+### OpenAPI
+
+```http
+GET /api/openapi.json
+```
+
+この仕様は共有のサービス契約から生成されるため、公開インターフェースと実装がずれません。
+
 ## ダッシュボード経路
 
 ダッシュボードからのアップロードはセッション認証で行われ、単発の確認や比較検証向けです。

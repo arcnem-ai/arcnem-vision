@@ -120,7 +120,7 @@ Default local dev uses MinIO from `docker-compose.yaml`. The `.env.example` file
 - `S3_SECRET_ACCESS_KEY=minioadmin`
 - `S3_BUCKET=arcnem-vision`
 - `S3_ENDPOINT=http://localhost:9000`
-- `S3_REGION=us-east-1`
+- `S3_REGION=auto`
 - `S3_USE_PATH_STYLE=true`
 
 For hosted storage, substitute your AWS S3, Cloudflare R2, Railway Object Storage, or Backblaze B2 credentials.

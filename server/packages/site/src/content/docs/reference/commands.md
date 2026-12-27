@@ -20,7 +20,7 @@ cd server/packages/db && bun run db:studio     # Drizzle Studio UI
 cd server/packages/db && bun run db:seed       # Seed data
 ```
 
-Tilt runs `db:generate` and `db:migrate` automatically on startup. Seed and introspection are available as manual triggers in the Tilt UI.
+Tilt runs `db:migrate` automatically on startup. Generating a migration, seeding and introspection are manual triggers in the Tilt UI.
 
 ### Production bootstrap
 

@@ -1,1 +1,14 @@
-cd server && bunx biome check --staged --write --no-errors-on-unmatched
+# Fixes the staged server files and stages the fixes. When a staged file also has
+# unstaged changes, this only checks, so a commit never takes those along.
+cd server
+
+staged() {
+	git diff --cached -z --name-only --diff-filter=ACMR --relative
+}
+
+if staged | xargs -0 git --literal-pathspecs diff --quiet --; then
+	bunx biome check --staged --write --no-errors-on-unmatched
+	staged | xargs -0 git --literal-pathspecs add --
+else
+	bunx biome check --staged --no-errors-on-unmatched
+fi
