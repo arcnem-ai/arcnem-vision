@@ -71,7 +71,7 @@ Behind those workflows, the MCP layer currently exposes document description, do
 | **API** | Bun, Hono, better-auth, Inngest, Pino | Presigned upload flow, auth, orchestration triggers, realtime publishing |
 | **Dashboard** | React 19, TanStack Router, Tailwind, shadcn/ui | Projects/API keys, workflow builder, docs view, chat, run inspection |
 | **Agents** | Go, Gin, LangGraph, LangChain, inngestgo | Loads graph snapshots from DB, executes worker/tool/supervisor/decision/condition nodes |
-| **MCP** | Go, MCP go-sdk, replicate-go, GORM | OCR, descriptions, embeddings, segmentation, retrieval, grounded reads |
+| **MCP** | Go, MCP go-sdk, GORM | OCR, descriptions, embeddings, segmentation, retrieval, grounded reads |
 | **Storage** | Postgres 18 + pgvector, S3-compatible storage, Redis | Documents, derived artifacts, vector indexes, sessions, realtime fan-out |
 
 ## Architecture

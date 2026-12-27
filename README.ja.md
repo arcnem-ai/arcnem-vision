@@ -71,7 +71,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 | **API** | Bun, Hono, better-auth, Inngest, Pino | 署名付きアップロード、認証、実行トリガー、リアルタイム通知 |
 | **ダッシュボード** | React 19, TanStack Router, Tailwind, shadcn/ui | プロジェクト/ワークフローキー/サービスキー管理、ワークフロー編集、AI下書き生成、ドキュメント閲覧、検索、チャット、実行確認 |
 | **エージェント** | Go, Gin, LangGraph, LangChain, inngestgo | DBからグラフを読み込み、worker/tool/supervisor/decision/conditionを実行 |
-| **MCP** | Go, MCP go-sdk, replicate-go, GORM | OCR、説明文生成、埋め込み、セグメンテーション、取得系ツール |
+| **MCP** | Go, MCP go-sdk, GORM | OCR、説明文生成、埋め込み、セグメンテーション、取得系ツール |
 | **ストレージ** | Postgres 18 + pgvector, S3互換ストレージ, Redis | ドキュメント、派生データ、ベクター検索、セッション、リアルタイム配信 |
 
 ## アーキテクチャ

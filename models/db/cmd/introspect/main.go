@@ -27,6 +27,7 @@ var tables = []string{
 	"document_ocr_results",
 	"document_segmentations",
 	"documents",
+	"model_inference_calls",
 	"models",
 	"tools",
 }

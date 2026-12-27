@@ -20,6 +20,7 @@ import {
 	sessions,
 	users,
 } from "./authSchema";
+import { modelInferenceCalls } from "./inferenceSchema";
 import {
 	documentDescriptionEmbeddings,
 	documentDescriptions,
@@ -134,6 +135,7 @@ export const documentsRelations = relations(documents, ({ one, many }) => ({
 	documentEmbeddings: many(documentEmbeddings),
 	documentDescriptions: many(documentDescriptions),
 	documentOCRResults: many(documentOCRResults),
+	modelInferenceCalls: many(modelInferenceCalls),
 	sourceDocumentSegmentations: many(documentSegmentations, {
 		relationName: "source_document_segmentations",
 	}),
@@ -166,6 +168,7 @@ export const modelsRelations = relations(models, ({ many }) => ({
 	documentOCRResults: many(documentOCRResults),
 	documentSegmentations: many(documentSegmentations),
 	documentDescriptionEmbeddings: many(documentDescriptionEmbeddings),
+	modelInferenceCalls: many(modelInferenceCalls),
 	agentGraphNodes: many(agentGraphNodes),
 }));
 
@@ -369,6 +372,7 @@ export const agentGraphRunsRelations = relations(
 			references: [projects.id],
 		}),
 		agentGraphRunSteps: many(agentGraphRunSteps),
+		modelInferenceCalls: many(modelInferenceCalls),
 	}),
 );
 
@@ -377,6 +381,24 @@ export const agentGraphRunStepsRelations = relations(
 	({ one }) => ({
 		agentGraphRuns: one(agentGraphRuns, {
 			fields: [agentGraphRunSteps.runId],
+			references: [agentGraphRuns.id],
+		}),
+	}),
+);
+
+export const modelInferenceCallsRelations = relations(
+	modelInferenceCalls,
+	({ one }) => ({
+		models: one(models, {
+			fields: [modelInferenceCalls.modelId],
+			references: [models.id],
+		}),
+		documents: one(documents, {
+			fields: [modelInferenceCalls.documentId],
+			references: [documents.id],
+		}),
+		agentGraphRuns: one(agentGraphRuns, {
+			fields: [modelInferenceCalls.agentGraphRunId],
 			references: [agentGraphRuns.id],
 		}),
 	}),

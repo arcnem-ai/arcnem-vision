@@ -40,13 +40,14 @@ func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 		if err != nil {
 			return nil, CreateDocumentEmbeddingOutput{}, imageToolError("embedding", input.DocumentID, model, startedAt, err)
 		}
-		values, err := embedder.EmbedImage(ctx, image)
+		values, info, err := embedder.EmbedImage(ctx, image)
+		var embedding string
+		if err == nil {
+			embedding, err = embeddingVector(model, values)
+		}
+		recordModelCall(ctx, db, req, model, input.DocumentID, info, err)
 		if err != nil {
 			return nil, CreateDocumentEmbeddingOutput{}, imageToolError("embedding", input.DocumentID, model, startedAt, err)
-		}
-		embedding, err := embeddingVector(model, values)
-		if err != nil {
-			return nil, CreateDocumentEmbeddingOutput{}, err
 		}
 		log.Printf("image embedding success document_id=%s total_duration_ms=%d", input.DocumentID, time.Since(startedAt).Milliseconds())
 

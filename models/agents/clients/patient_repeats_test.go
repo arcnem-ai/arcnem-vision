@@ -168,7 +168,7 @@ func TestToolCallSurvivesARestartOfTheMCPService(t *testing.T) {
 			}
 			service.ServeHTTP(w, r)
 		}))
-		if _, err := client.CallTool(ContextWithStepID(ctx, "step-1"), "create_document_description", map[string]any{"document_id": "document"}); err != nil || calls.Load() != 1 {
+		if _, err := client.CallTool(ContextWithRunStep(ctx, RunStep{ID: "step-1"}), "create_document_description", map[string]any{"document_id": "document"}); err != nil || calls.Load() != 1 {
 			t.Fatalf("got %v after %d calls", err, calls.Load())
 		}
 	})
@@ -184,7 +184,7 @@ func TestToolCallSurvivesARestartOfTheMCPService(t *testing.T) {
 		service = httptest.NewServer(handler)
 		defer service.Close()
 		client.endpoint = service.URL
-		if _, err := client.CallTool(ContextWithStepID(ctx, "step-1"), "create_document_description", map[string]any{"document_id": "document"}); err != nil || calls.Load() != 2 {
+		if _, err := client.CallTool(ContextWithRunStep(ctx, RunStep{ID: "step-1"}), "create_document_description", map[string]any{"document_id": "document"}); err != nil || calls.Load() != 2 {
 			t.Fatalf("got %v after %d calls", err, calls.Load())
 		}
 	})
@@ -206,7 +206,7 @@ func TestToolCallIsRepeatedWhenItsAnswerBreaksOff(t *testing.T) {
 		}
 		service.ServeHTTP(w, r)
 	}))
-	if _, err := client.CallTool(ContextWithStepID(ctx, "step-1"), "create_document_description", map[string]any{"document_id": "document"}); err != nil || !cut || calls.Load() != 1 {
+	if _, err := client.CallTool(ContextWithRunStep(ctx, RunStep{ID: "step-1"}), "create_document_description", map[string]any{"document_id": "document"}); err != nil || !cut || calls.Load() != 1 {
 		t.Fatalf("got %v after %d calls", err, calls.Load())
 	}
 }
@@ -238,7 +238,7 @@ func TestToolCallsThatAreNotRepeated(t *testing.T) {
 			requests++
 			w.WriteHeader(http.StatusUnauthorized)
 		}))
-		err := call(t, client, ContextWithStepID(ctx, "step-1"))
+		err := call(t, client, ContextWithRunStep(ctx, RunStep{ID: "step-1"}))
 		// The SDK greets twice, in its new and its old way.
 		if err == nil || requests > 2 {
 			t.Errorf("got %v after %d requests", err, requests)
@@ -250,7 +250,7 @@ func TestToolCallsThatAreNotRepeated(t *testing.T) {
 		defer close(release)
 		client.callTimeLimit = 300 * time.Millisecond
 		start := time.Now()
-		err := call(t, client, ContextWithStepID(ctx, "step-1"))
+		err := call(t, client, ContextWithRunStep(ctx, RunStep{ID: "step-1"}))
 		if err == nil || !strings.Contains(err.Error(), "did not answer within 300ms") || time.Since(start) > 3*time.Second {
 			t.Errorf("got %v after %s", err, time.Since(start))
 		}
@@ -262,7 +262,7 @@ func TestToolCallsThatAreNotRepeated(t *testing.T) {
 		client.callTimeLimit = 300 * time.Millisecond
 		// The SDK first tries for 5 seconds to tell the service that it gave up.
 		start := time.Now()
-		err := call(t, client, ContextWithStepID(ctx, "step-1"))
+		err := call(t, client, ContextWithRunStep(ctx, RunStep{ID: "step-1"}))
 		if err == nil || !strings.Contains(err.Error(), "did not answer within 300ms") || time.Since(start) > 8*time.Second {
 			t.Errorf("got %v after %s", err, time.Since(start))
 		}

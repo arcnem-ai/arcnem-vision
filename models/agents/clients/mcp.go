@@ -28,8 +28,8 @@ type MCPClient struct {
 }
 
 // mcpCallTimeLimit leaves room for what a tool does: download the image, run an
-// image model (up to three minutes on Replicate) and store the result. When the
-// MCP service repeats model calls itself, its total must stay under this limit.
+// image model with its repeats (maxCallTimeout in models/mcp/inference/call.go is
+// the longest) and store the result.
 const mcpCallTimeLimit = 10 * time.Minute
 
 // mcpClientVersion is the Arcnem Vision release; it must match "version" in
@@ -80,26 +80,38 @@ func (mcpTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 // so a model or a workflow cannot set it.
 const idempotencyKeyMeta = "arcnem-vision/idempotency-key"
 
-type stepIDKey struct{}
+// runStepMeta is the _meta field with the RunStep of a call. The MCP service reads
+// it in models/mcp/tools/record_model_call.go.
+const runStepMeta = "arcnem-vision/run-step"
 
-// ContextWithStepID names the recorded run step that the calls belong to. A
-// repeated attempt of the step has the same ID.
-func ContextWithStepID(ctx context.Context, stepID string) context.Context {
-	return context.WithValue(ctx, stepIDKey{}, stepID)
+// RunStep is the recorded run step that a tool call belongs to.
+type RunStep struct {
+	// ID stays the same when the step is repeated.
+	ID      string `json:"-"`
+	RunID   string `json:"run_id"`
+	NodeKey string `json:"node_key"`
+	Order   int32  `json:"step_order"`
+}
+
+type runStepKey struct{}
+
+// ContextWithRunStep says which run step the calls belong to.
+func ContextWithRunStep(ctx context.Context, step RunStep) context.Context {
+	return context.WithValue(ctx, runStepKey{}, step)
 }
 
 // ToolCallKey names a tool call by its step and arguments, so the MCP service can
 // answer a repeat with the result that it stored. It is empty outside a recorded
 // step.
 func ToolCallKey(ctx context.Context, toolName string, args map[string]any) string {
-	stepID, _ := ctx.Value(stepIDKey{}).(string)
-	if stepID == "" {
+	step, _ := ctx.Value(runStepKey{}).(RunStep)
+	if step.ID == "" {
 		return ""
 	}
 	// Each attempt signs a new link to the same image.
 	named := maps.Clone(args)
 	delete(named, "temp_url")
-	encoded, err := json.Marshal([]any{stepID, toolName, named})
+	encoded, err := json.Marshal([]any{step.ID, toolName, named})
 	if err != nil {
 		return ""
 	}
@@ -117,7 +129,7 @@ func (m *MCPClient) CallTool(ctx context.Context, toolName string, args map[stri
 	params := &mcp.CallToolParams{Name: toolName, Arguments: args}
 	key := ToolCallKey(ctx, toolName, args)
 	if key != "" {
-		params.Meta = mcp.Meta{idempotencyKeyMeta: key}
+		params.Meta = mcp.Meta{idempotencyKeyMeta: key, runStepMeta: ctx.Value(runStepKey{})}
 	}
 
 	sessions, shared := ctx.Value(mcpSessionsKey{}).(*mcpSessions)

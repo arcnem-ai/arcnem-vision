@@ -55,3 +55,10 @@ func TestLogWriterRemovesLinks(t *testing.T) {
 		t.Errorf("logged %s, want %s", out.String(), want)
 	}
 }
+
+func TestRemoveAllLinks(t *testing.T) {
+	text := `cannot open https://api.example.com/v1/files/1 or "` + signed + `"`
+	if got, want := RemoveAllLinks(text), `cannot open `+RemovedLink+` or "`+RemovedLink+`"`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

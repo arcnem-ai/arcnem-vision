@@ -71,6 +71,9 @@ var storedModels = map[string]storedModel{
 type fakeHosts struct {
 	t    *testing.T
 	jpeg []byte
+	// answer replaces the answer to a request to Replicate when it returns a status
+	// that is not 0.
+	answer func(r *http.Request) (int, string)
 	// beforePrediction runs before a prediction is answered, if it is set.
 	beforePrediction func()
 
@@ -84,6 +87,18 @@ func (f *fakeHosts) record(call string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, call)
+}
+
+func (f *fakeHosts) answered(r *http.Request, reply func(int, string)) bool {
+	if f.answer == nil {
+		return false
+	}
+	status, body := f.answer(r)
+	if status != 0 {
+		f.record(r.Method + " " + r.URL.Path)
+		reply(status, body)
+	}
+	return status != 0
 }
 
 const testVectorHead = "0.125,-3.5e-07,1,0.1234567890123"
@@ -122,6 +137,7 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("unexpected host %s", host)
 	case r.Header.Get("Authorization") != "Bearer test-token":
 		f.t.Errorf("request %s has no token", r.URL.Path)
+	case f.answered(r, reply):
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/files":
 		if !bytes.Contains(body, f.jpeg) {
 			f.t.Error("the uploaded file is not the source image")
@@ -133,7 +149,7 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/predictions/dots-1":
 		f.record("poll")
-		reply(200, `{"id":"dots-1","status":"succeeded","output":{"text":"Total  12 ","avg_confidence":0.84,"word_confidences":[{"word":"Total","confidence":0.9}]}}`)
+		reply(200, `{"id":"dots-1","status":"succeeded","created_at":"2026-12-24T03:00:00.5Z","started_at":"2026-12-24T03:00:02Z","metrics":{"predict_time":4.5},"output":{"text":"Total  12 ","avg_confidence":0.84,"word_confidences":[{"word":"Total","confidence":0.9}]}}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/predictions"):
 		f.record(r.URL.Path + " wait=" + r.Header.Get("Prefer") + " " + string(body))
 		if f.beforePrediction != nil {
@@ -141,13 +157,13 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case strings.Contains(r.URL.Path, "openai/clip"):
-			reply(201, `{"status":"succeeded","output":{"embedding":`+testVectorJSON()+`}}`)
+			reply(201, `{"id":"clip-1","status":"succeeded","metrics":{"predict_time":0.5},"output":{"embedding":`+testVectorJSON()+`}}`)
 		case strings.Contains(r.URL.Path, "semantic"):
-			reply(201, `{"status":"succeeded","output":{"img_out":"https://files.example.com/out.png","json_out":"https://files.example.com/segments.json"}}`)
+			reply(201, `{"id":"semantic-1","status":"succeeded","output":{"img_out":"https://files.example.com/out.png","json_out":"https://files.example.com/segments.json"}}`)
 		case strings.Contains(r.URL.Path, "lang"):
-			reply(201, `{"status":"succeeded","output":"https://files.example.com/out.png"}`)
+			reply(201, `{"id":"lang-1","status":"succeeded","output":"https://files.example.com/out.png"}`)
 		case strings.Contains(r.URL.Path, "deepseek"):
-			reply(201, `{"status":"succeeded","output":"# Title\r\n\r\n\r\n  body "}`)
+			reply(201, `{"id":"deepseek-1","status":"succeeded","output":"# Title\r\n\r\n\r\n  body "}`)
 		default:
 			reply(201, `{"id":"dots-1","status":"processing"}`)
 		}
@@ -241,18 +257,20 @@ func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts,
 	exec("CREATE TABLE document_ocr_results" + id + "document_id uuid, model_id uuid, input jsonb, text text, avg_confidence int, result jsonb" + times)
 	exec("CREATE TABLE document_embeddings" + id + "document_id uuid, model_id uuid, embedding_dim int, embedding text, UNIQUE (document_id, model_id, embedding_dim)" + times)
 	exec("CREATE TABLE document_description_embeddings" + id + "document_description_id uuid, model_id uuid, embedding_dim int, embedding text, UNIQUE (document_description_id, model_id, embedding_dim)" + times)
-	for _, statement := range idempotencyMigrations(t) {
+	exec("CREATE TABLE document_descriptions" + id + "document_id uuid)")
+	exec("INSERT INTO document_descriptions (id, document_id) VALUES (?, ?)", testDescriptionID, testDocumentID)
+	for _, statement := range toolMigrations(t) {
 		exec(statement)
 	}
 	return db, exec, hosts, serverURL
 }
 
-var idempotencyStatement = regexp.MustCompile(`"document_(ocr_results|segmentations)".*"idempotency_key"`)
+var toolStatement = regexp.MustCompile(`"document_(ocr_results|segmentations)".*"idempotency_key"|CREATE TABLE "model_inference_calls"`)
 
-// idempotencyMigrations returns the statements of the repository's migrations
-// that keep a repeated call from writing twice, so the checks run with the real
-// index.
-func idempotencyMigrations(t *testing.T) (statements []string) {
+// toolMigrations returns the statements of the repository's migrations that keep a
+// repeated call from writing twice and that make the table of the calls, so the
+// checks run with the real ones.
+func toolMigrations(t *testing.T) (statements []string) {
 	t.Helper()
 	files, err := filepath.Glob("../../../server/packages/db/src/migrations/*.sql")
 	if err != nil || len(files) == 0 {
@@ -264,7 +282,7 @@ func idempotencyMigrations(t *testing.T) (statements []string) {
 			t.Fatal(err)
 		}
 		for statement := range strings.SplitSeq(string(content), "--> statement-breakpoint") {
-			if idempotencyStatement.MatchString(statement) {
+			if toolStatement.MatchString(statement) {
 				statements = append(statements, statement)
 			}
 		}
@@ -281,7 +299,7 @@ func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
 	for _, rows := range []string{"rows as they are today", "rows after the migration"} {
 		t.Run(rows, func(t *testing.T) {
 			hosts.t = t
-			exec("TRUNCATE models, documents, document_segmentations, document_ocr_results, document_embeddings, document_description_embeddings")
+			exec("TRUNCATE models, documents, document_segmentations, document_ocr_results, document_embeddings, document_description_embeddings, model_inference_calls")
 			for _, model := range storedModels {
 				config := model.today
 				if rows != "rows as they are today" {

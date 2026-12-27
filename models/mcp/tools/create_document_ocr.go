@@ -54,7 +54,8 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			if err != nil {
 				return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
 			}
-			reading, err := reader.ReadText(ctx, image, input.InputParams)
+			reading, info, err := reader.ReadText(ctx, image, input.InputParams)
+			recordModelCall(ctx, db, req, model, input.DocumentID, info, err)
 			if err != nil {
 				return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
 			}

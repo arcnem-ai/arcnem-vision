@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -32,23 +33,36 @@ func newReplicateSegmenter(model *dbmodels.Model) (Segmenter, error) {
 	if err := decodeConfig(model, &config); err != nil {
 		return nil, err
 	}
-	runner, err := newReplicateModel(model, replicatePredictionTimeout)
+	runner, err := newReplicateModel(model, replicateDefaultTimeout)
 	if err != nil {
 		return nil, err
 	}
 	return &replicateSegmenter{model: runner, config: config}, nil
 }
 
-func (s *replicateSegmenter) Segment(ctx context.Context, image Image, params map[string]any) (*Segmentation, error) {
-	output, input, err := s.model.runOnImage(ctx, image, params)
+func (s *replicateSegmenter) Segment(ctx context.Context, image Image, params map[string]any) (*Segmentation, CallInfo, error) {
+	output, input, info, err := s.model.runOnImage(ctx, image, params)
 	if err != nil {
-		return nil, err
+		return nil, info, err
 	}
+	segmentation, err := s.segmentation(ctx, output)
+	if err != nil {
+		if errors.As(err, new(*callError)) {
+			return nil, info, err
+		}
+		return nil, info, InvalidAnswer(err)
+	}
+	segmentation.Input = input
+	return segmentation, info, nil
+}
+
+// segmentation reads the model's output and downloads what it links to.
+func (s *replicateSegmenter) segmentation(ctx context.Context, output any) (*Segmentation, error) {
 	result, err := resolveSegmentationResult(ctx, output, s.config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve segmentation result: %w", err)
 	}
-	segmentation := &Segmentation{Input: input, Result: result}
+	segmentation := &Segmentation{Result: result}
 	if strings.TrimSpace(s.config.OutputImagePath) == "" {
 		return segmentation, nil
 	}
@@ -136,7 +150,16 @@ func resolveSegmentationResult(ctx context.Context, rawOutput any, cfg replicate
 	}
 }
 
+// downloadURL gets a part of the result that the model's output links to.
 func downloadURL(ctx context.Context, rawURL string, maxBytes int) ([]byte, string, error) {
+	body, contentType, err := download(ctx, rawURL, maxBytes)
+	if err != nil {
+		return nil, "", &callError{codeResultUnavailable, err}
+	}
+	return body, contentType, nil
+}
+
+func download(ctx context.Context, rawURL string, maxBytes int) ([]byte, string, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, segmentationDownloadTimeout)
 	defer cancel()
 

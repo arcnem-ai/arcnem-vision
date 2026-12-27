@@ -103,6 +103,15 @@ The MCP tools follow the same rule for image models. `models/mcp/inference` has 
 
 Each adapter belongs to one provider. An unknown adapter or a model of another provider fails before any image is sent.
 
+Each call of an image model leaves one row in `model_inference_calls`, whether it works or fails: the model, job, document, run and step, the host's request ID, the number of attempts, the time, and what the host bills if that is known. It never holds the image, a link, a key or the result. A call that got the stored result of an earlier one runs no model and leaves no row.
+
+Two optional keys in the model record's config apply to every adapter:
+
+- `timeout_seconds` (1 to 420) limits the whole call at the host, with its waits and repeats. The default is 180, and 90 for `replicate_clip`. Replicate gets the same limit, so it stops a job that nobody waits for any more.
+- `price`, such as `{ "usd": 0.001, "per": "second" }`, fills `cost_usd` with an estimate. Without it the column stays empty.
+
+A request to the host is tried up to three times. A job is only submitted again when the host surely did not take it: it could not be reached, or it answered 429, 500 or 503. After a lost connection, a 502 or a 504 the job may already run, so the call fails and is not paid for twice. Asking for the status of a running job is repeated after every short failure.
+
 State reducers can also be defined in the graph schema so keys append or overwrite predictably during execution.
 
 ## External Agents through OAuth MCP
@@ -144,6 +153,7 @@ The system persists both source documents and derived artifacts:
 - `document_description_embeddings`: text embeddings
 - `document_ocr_results`: OCR text plus metadata and raw result payloads
 - `document_segmentations`: segmentation metadata plus links to derived segmented documents
+- `model_inference_calls`: one row per call of an image model, with its time, attempts and status
 
 This matters because the platform is not just "run a model and throw away the result." It builds a persistent corpus that can be searched, inspected, and reused in later workflows.
 

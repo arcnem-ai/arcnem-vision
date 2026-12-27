@@ -61,7 +61,8 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 			if err != nil {
 				return nil, CreateDocumentSegmentationOutput{}, imageToolError("segmentation", input.DocumentID, model, startedAt, err)
 			}
-			segmentation, err := segmenter.Segment(ctx, image, input.InputParams)
+			segmentation, info, err := segmenter.Segment(ctx, image, input.InputParams)
+			recordModelCall(ctx, db, req, model, input.DocumentID, info, err)
 			if err != nil {
 				return nil, CreateDocumentSegmentationOutput{}, imageToolError("segmentation", input.DocumentID, model, startedAt, err)
 			}

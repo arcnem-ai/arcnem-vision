@@ -33,6 +33,12 @@ func RemoveLinks(text string) string {
 	})
 }
 
+// RemoveAllLinks takes out every link. Use it for text that another service
+// wrote about a request, such as an error.
+func RemoveAllLinks(text string) string {
+	return linkPattern.ReplaceAllString(text, RemovedLink)
+}
+
 // UnsignLinks takes the query with the signature off every signed storage link, so
 // the link still names its object but does not open it. JSON stays valid JSON.
 func UnsignLinks(text string) string {
@@ -63,7 +69,7 @@ func DownloadError(rawURL string, err error) error {
 	for urlErr := (*url.Error)(nil); errors.As(cause, &urlErr); {
 		cause = urlErr.Err
 	}
-	text := linkPattern.ReplaceAllString(fmt.Sprint(cause), RemovedLink)
+	text := RemoveAllLinks(fmt.Sprint(cause))
 	if parsed, parseErr := url.Parse(strings.TrimSpace(rawURL)); parseErr == nil && parsed.Host != "" {
 		text = "from " + parsed.Host + ": " + text
 	}

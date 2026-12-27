@@ -17,24 +17,24 @@ type replicateTextReader struct {
 }
 
 func newReplicateTextReader(model *dbmodels.Model, adapter string) (TextReader, error) {
-	runner, err := newReplicateModel(model, replicatePredictionTimeout)
+	runner, err := newReplicateModel(model, replicateDefaultTimeout)
 	if err != nil {
 		return nil, err
 	}
 	return &replicateTextReader{model: runner, adapter: adapter}, nil
 }
 
-func (r *replicateTextReader) ReadText(ctx context.Context, image Image, params map[string]any) (*TextReading, error) {
-	output, input, err := r.model.runOnImage(ctx, image, params)
+func (r *replicateTextReader) ReadText(ctx context.Context, image Image, params map[string]any) (*TextReading, CallInfo, error) {
+	output, input, info, err := r.model.runOnImage(ctx, image, params)
 	if err != nil {
-		return nil, err
+		return nil, info, err
 	}
 	reading, err := normalizeOCROutput(output, r.adapter)
 	if err != nil {
-		return nil, err
+		return nil, info, InvalidAnswer(err)
 	}
 	reading.Input = input
-	return reading, nil
+	return reading, info, nil
 }
 
 func normalizeOCROutput(output any, adapter string) (*TextReading, error) {

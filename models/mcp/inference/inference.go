@@ -8,22 +8,25 @@ import (
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 )
 
+// Every contract returns a CallInfo, also with an error, so a failed call can be
+// recorded.
+
 // Segmenter finds the parts of an image. Params are the model's own inputs,
 // such as a text prompt; they win over the defaults in the model row.
 type Segmenter interface {
-	Segment(ctx context.Context, image Image, params map[string]any) (*Segmentation, error)
+	Segment(ctx context.Context, image Image, params map[string]any) (*Segmentation, CallInfo, error)
 }
 
 // TextReader reads the text in an image.
 type TextReader interface {
-	ReadText(ctx context.Context, image Image, params map[string]any) (*TextReading, error)
+	ReadText(ctx context.Context, image Image, params map[string]any) (*TextReading, CallInfo, error)
 }
 
 // Embedder turns images and text into vectors of one space. The caller checks
 // the length against the model row's embedding_dim.
 type Embedder interface {
-	EmbedImage(ctx context.Context, image Image) ([]float64, error)
-	EmbedText(ctx context.Context, text string) ([]float64, error)
+	EmbedImage(ctx context.Context, image Image) ([]float64, CallInfo, error)
+	EmbedText(ctx context.Context, text string) ([]float64, CallInfo, error)
 }
 
 type Segmentation struct {
