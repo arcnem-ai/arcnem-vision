@@ -2,34 +2,30 @@ package tools
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log"
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
-	"gorm.io/gorm"
 )
 
 func publishDashboardDescriptionEvent(
 	ctx context.Context,
-	db *gorm.DB,
-	documentID string,
+	document dbmodels.Document,
+	sourceDocumentID *string,
 ) {
-	event, err := buildDashboardDescriptionEvent(db, documentID)
-	if err != nil {
-		log.Printf(
-			"dashboard realtime description_event_build_failed document_id=%s err=%v",
-			documentID,
-			err,
-		)
-		return
+	event := realtime.NewDashboardEvent(
+		realtime.DashboardReasonDescriptionUpserted,
+		document.OrganizationID,
+	)
+	event.DocumentID = document.ID
+	if sourceDocumentID != nil {
+		event.SourceDocumentID = *sourceDocumentID
 	}
 
 	if err := realtime.PublishDashboardEvent(ctx, event); err != nil {
 		log.Printf(
 			"dashboard realtime description_event_publish_failed document_id=%s err=%v",
-			documentID,
+			document.ID,
 			err,
 		)
 	}
@@ -74,41 +70,4 @@ func publishDashboardOCREvent(
 			err,
 		)
 	}
-}
-
-func buildDashboardDescriptionEvent(
-	db *gorm.DB,
-	documentID string,
-) (realtime.DashboardEvent, error) {
-	var document dbmodels.Document
-	if err := db.
-		Select("id", "organization_id").
-		Where("id = ?", documentID).
-		First(&document).Error; err != nil {
-		return realtime.DashboardEvent{}, fmt.Errorf("load document: %w", err)
-	}
-
-	event := realtime.NewDashboardEvent(
-		realtime.DashboardReasonDescriptionUpserted,
-		document.OrganizationID,
-	)
-	event.DocumentID = document.ID
-
-	var segmentation dbmodels.DocumentSegmentation
-	if err := db.
-		Select("source_document_id").
-		Where("segmented_document_id = ?", documentID).
-		Order("created_at desc").
-		First(&segmentation).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return event, nil
-		}
-		return realtime.DashboardEvent{}, fmt.Errorf(
-			"load segmentation source document: %w",
-			err,
-		)
-	}
-
-	event.SourceDocumentID = segmentation.SourceDocumentID
-	return event, nil
 }

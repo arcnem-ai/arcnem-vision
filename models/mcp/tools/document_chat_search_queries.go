@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"gorm.io/gorm"
 )
 
@@ -224,19 +223,22 @@ func buildLexicalQuery(filters string, useIndex bool) (string, int) {
 	return query, strings.Count(score+match, "?")
 }
 
-func runLexicalDocumentSearch(
-	ctx context.Context,
-	db *gorm.DB,
-	scope ChatDocumentScope,
-	normalizedQuery string,
-	limit int,
-) ([]documentSearchRow, error) {
+// searchStart is what a document search needs before its first query.
+type searchStart struct {
+	// UseIndex says that the scope is too large to read every document.
+	UseIndex bool
+	// TextModelID is the model of the text vectors, or nil when it has no row yet.
+	TextModelID *string
+}
+
+func loadSearchStart(ctx context.Context, db *gorm.DB, scope ChatDocumentScope) (searchStart, error) {
 	filters, args := buildDocumentScopeFilters("d", scope)
-	useIndex, err := isLargeSearchScope(db.WithContext(ctx), filters, args)
-	if err != nil {
-		return nil, err
+	query := fmt.Sprintf("SELECT %s AS use_index, %s AS text_model_id", largeSearchScope(filters), selectTextModelID)
+	var start searchStart
+	if err := db.WithContext(ctx).Raw(query, args...).Scan(&start).Error; err != nil {
+		return searchStart{}, fmt.Errorf("search scope query failed: %w", err)
 	}
-	return runLexicalQuery(ctx, db, scope, normalizedQuery, limit, useIndex)
+	return start, nil
 }
 
 func runLexicalQuery(
@@ -322,14 +324,15 @@ func runDescriptionSemanticSearch(
 	db *gorm.DB,
 	scope ChatDocumentScope,
 	queryEmbedding string,
-	model *dbmodels.Model,
+	modelID string,
 	limit int,
+	useIndex bool,
 ) ([]documentSearchRow, error) {
 	filters, args := buildDocumentScopeFilters("d", scope)
-	queryArgs := append([]any{queryEmbedding, model.ID}, args...)
+	queryArgs := append([]any{queryEmbedding, modelID}, args...)
 	queryArgs = append(queryArgs, limit)
 
-	return runVectorSearch(ctx, db, filters, args, limit, func(tx *gorm.DB, useIndex bool) ([]documentSearchRow, error) {
+	return runVectorQuery(ctx, db, useIndex, limit, func(tx *gorm.DB, useIndex bool) ([]documentSearchRow, error) {
 		var rows []documentSearchRow
 		if err := tx.Raw(buildDescriptionSemanticQuery(filters, useIndex), queryArgs...).Scan(&rows).Error; err != nil {
 			return nil, fmt.Errorf(

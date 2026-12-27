@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"gorm.io/gorm"
 )
 
 // A document and its description keep one vector of each model, and a vector of
@@ -16,6 +17,13 @@ func TestEmbeddingsOfTwoModelsPostgres(t *testing.T) {
 	w.exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', 'openai/clip', '', 'embedding', 768, ?::jsonb)", storedModels["clip"].config)
 	w.exec(`INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('GOOGLE', 'gemini-embedding-2', '', 'embedding', 768,
 		'{"embedding_adapter":"google_embedding","price":[{"usd":0.5,"per":"image_token"},{"usd":0.25,"per":"text_token"}]}')`)
+	// A write gives its row back, so no tool reads that row again.
+	reads := map[string]int{}
+	queries := w.db.Callback().Query()
+	if err := queries.Before("gorm:query").Register("test:reads", func(tx *gorm.DB) { reads[tx.Statement.Table]++ }); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = queries.Remove("test:reads") })
 	vector := "[" + strings.TrimSuffix(strings.Repeat("0.25,", 768), ",") + "]"
 
 	gemini := map[string]any{"model_provider": "GOOGLE", "model_name": "gemini-embedding-2", "model_version": ""}
@@ -65,9 +73,24 @@ func TestEmbeddingsOfTwoModelsPostgres(t *testing.T) {
 		w.hosts.googleVector = vector
 		// The second call for a model replaces its vector.
 		for _, model := range []map[string]any{nil, gemini, gemini, nil} {
-			if result, text := call(tool, model); result.IsError {
+			result, text := call(tool, model)
+			if result.IsError {
 				t.Fatalf("%s failed: %s", tool, text)
 			}
+			provider := "REPLICATE"
+			if model != nil {
+				provider = "GOOGLE"
+			}
+			var id string
+			if err := w.db.Raw(`SELECT e.id FROM `+table+` e JOIN models m ON m.id = e.model_id WHERE m.provider = ?`, provider).Scan(&id).Error; err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(text, `"embedding_id":"`+id+`"`) {
+				t.Errorf("%s did not name the stored row %s: %s", tool, id, text)
+			}
+		}
+		if reads[table] != 0 {
+			t.Errorf("%s read %s %d times", tool, table, reads[table])
 		}
 		var rows []string
 		if err := w.db.Raw(`SELECT concat_ws(' ', m.provider, e.embedding_dim, left(e.embedding, 6)) FROM ` + table + ` e

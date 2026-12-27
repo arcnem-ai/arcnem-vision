@@ -56,6 +56,29 @@ func ensureOpenAITextEmbeddingModel(db *gorm.DB) (*dbmodels.Model, error) {
 	)
 }
 
+// selectTextModelID reads the ID of the model of ensureOpenAITextEmbeddingModel
+// as a part of another query.
+const selectTextModelID = `(
+	SELECT id FROM models
+	WHERE provider = '` + openAITextEmbeddingProvider + `'
+		AND name = '` + openAITextEmbeddingModelName + `'
+		AND version = ''
+		AND type = 'embedding'
+)`
+
+// textModelID returns the ID that selectTextModelID found, or adds the model when
+// it found none.
+func textModelID(db *gorm.DB, found *string) (string, error) {
+	if found != nil {
+		return *found, nil
+	}
+	model, err := ensureOpenAITextEmbeddingModel(db)
+	if err != nil {
+		return "", err
+	}
+	return model.ID, nil
+}
+
 // embedMissingDescriptionsInScope embeds at most one batch of latest
 // descriptions that have no text vector, newest documents first. Descriptions
 // are embedded when they are written; this catches up on the ones that were not.
@@ -63,7 +86,7 @@ func embedMissingDescriptionsInScope(
 	ctx context.Context,
 	db *gorm.DB,
 	scope ChatDocumentScope,
-	model *dbmodels.Model,
+	modelID string,
 ) error {
 	filters, args := buildDocumentScopeFilters("d", scope)
 	// Usually nothing is missing. Materialized, so that the planner looks for the
@@ -100,7 +123,7 @@ func embedMissingDescriptionsInScope(
 	`, visibleDocumentFilter, filters)
 
 	var rows []missingDescriptionEmbeddingRow
-	queryArgs := append([]any{model.ID, openAITextEmbeddingDim}, args...)
+	queryArgs := append([]any{modelID, openAITextEmbeddingDim}, args...)
 	queryArgs = append(queryArgs, openAIEmbeddingBatchSize)
 	if err := db.WithContext(ctx).Raw(query, queryArgs...).Scan(&rows).Error; err != nil {
 		return fmt.Errorf(
@@ -108,21 +131,21 @@ func embedMissingDescriptionsInScope(
 			err,
 		)
 	}
-	return embedDescriptions(ctx, db, model, rows)
+	return embedDescriptions(ctx, db, modelID, rows)
 }
 
 // embedWrittenDescription replaces the text vector of a description that was
 // just written. The description is saved already, so a failure is only logged:
 // without a vector, a later search embeds it.
-func embedWrittenDescription(ctx context.Context, db *gorm.DB, descriptionID string, text string) {
+func embedWrittenDescription(ctx context.Context, db *gorm.DB, description savedDescription) {
 	mode, err := loadDocumentSearchMode()
 	if err != nil || mode != documentSearchModeHybrid {
 		return
 	}
-	model, err := ensureOpenAITextEmbeddingModel(db.WithContext(ctx))
+	modelID, err := textModelID(db.WithContext(ctx), description.TextModelID)
 	if err == nil {
-		err = embedDescriptions(ctx, db, model, []missingDescriptionEmbeddingRow{
-			{DocumentDescriptionID: descriptionID, Text: text},
+		err = embedDescriptions(ctx, db, modelID, []missingDescriptionEmbeddingRow{
+			{DocumentDescriptionID: description.ID, Text: description.Text},
 		})
 	}
 	if err != nil {
@@ -151,7 +174,7 @@ func embeddingFailureReason(err error) string {
 func embedDescriptions(
 	ctx context.Context,
 	db *gorm.DB,
-	model *dbmodels.Model,
+	modelID string,
 	rows []missingDescriptionEmbeddingRow,
 ) error {
 	pendingRows := make([]missingDescriptionEmbeddingRow, 0, len(rows))
@@ -167,7 +190,7 @@ func embedDescriptions(
 	ctx, cancel := context.WithTimeout(ctx, descriptionEmbeddingTimeout)
 	defer cancel()
 
-	err := embedDescriptionBatch(ctx, db, model, pendingRows)
+	err := embedDescriptionBatch(ctx, db, modelID, pendingRows)
 	if !isOpenAIRefusal(err) {
 		return err
 	}
@@ -175,7 +198,7 @@ func embedDescriptions(
 	// once, so the next search goes on from here if the time runs out.
 	for _, row := range pendingRows {
 		if len(pendingRows) > 1 {
-			err = embedDescriptionBatch(ctx, db, model, []missingDescriptionEmbeddingRow{row})
+			err = embedDescriptionBatch(ctx, db, modelID, []missingDescriptionEmbeddingRow{row})
 		}
 		if isOpenAIRefusal(err) {
 			log.Printf("description %s not embedded for document search: OpenAI refused its text", row.DocumentDescriptionID)
@@ -196,7 +219,7 @@ func isOpenAIRefusal(err error) bool {
 func embedDescriptionBatch(
 	ctx context.Context,
 	db *gorm.DB,
-	model *dbmodels.Model,
+	modelID string,
 	rows []missingDescriptionEmbeddingRow,
 ) error {
 	texts := make([]string, len(rows))
@@ -214,7 +237,7 @@ func embedDescriptionBatch(
 			len(embeddings),
 		)
 	}
-	return saveDescriptionEmbeddings(ctx, db, model, rows, embeddings)
+	return saveDescriptionEmbeddings(ctx, db, modelID, rows, embeddings)
 }
 
 // saveDescriptionEmbeddings skips a description that was rewritten while its
@@ -223,12 +246,12 @@ func embedDescriptionBatch(
 func saveDescriptionEmbeddings(
 	ctx context.Context,
 	db *gorm.DB,
-	model *dbmodels.Model,
+	modelID string,
 	rows []missingDescriptionEmbeddingRow,
 	embeddings []string,
 ) error {
 	values := strings.TrimSuffix(strings.Repeat("(?::uuid, ?, ?), ", len(rows)), ", ")
-	args := []any{model.ID, openAITextEmbeddingDim}
+	args := []any{modelID, openAITextEmbeddingDim}
 	for index, row := range rows {
 		args = append(args, row.DocumentDescriptionID, row.Text, embeddings[index])
 	}

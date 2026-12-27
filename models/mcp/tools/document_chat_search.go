@@ -24,12 +24,17 @@ func searchDocumentsInScope(ctx context.Context, db *gorm.DB, input SearchDocume
 		return nil, err
 	}
 
-	lexicalRows, err := runLexicalDocumentSearch(
+	start, err := loadSearchStart(ctx, db, input.Scope)
+	if err != nil {
+		return nil, err
+	}
+	lexicalRows, err := runLexicalQuery(
 		ctx,
 		db,
 		input.Scope,
 		normalizedQuery,
 		candidateLimit,
+		start.UseIndex,
 	)
 	if err != nil {
 		return nil, err
@@ -49,6 +54,7 @@ func searchDocumentsInScope(ctx context.Context, db *gorm.DB, input SearchDocume
 			input.Scope,
 			normalizedQuery,
 			candidateLimit,
+			start,
 		)
 		if errors.Is(semanticErr, errQueryNotEmbedded) && len(lexicalRows) > 0 {
 			// Without text matches the error stays: an empty answer would say that
@@ -102,6 +108,7 @@ func buildDescriptionSemanticSignalSet(
 	scope ChatDocumentScope,
 	normalizedQuery string,
 	candidateLimit int,
+	start searchStart,
 ) (*documentSearchSignalSet, error) {
 	queryEmbedding, err := buildSemanticQueryEmbedding(ctx, normalizedQuery)
 	if err != nil {
@@ -111,11 +118,11 @@ func buildDescriptionSemanticSignalSet(
 		return nil, nil
 	}
 
-	model, err := ensureOpenAITextEmbeddingModel(db)
+	modelID, err := textModelID(db.WithContext(ctx), start.TextModelID)
 	if err != nil {
 		return nil, err
 	}
-	if err := embedMissingDescriptionsInScope(ctx, db, scope, model); err != nil {
+	if err := embedMissingDescriptionsInScope(ctx, db, scope, modelID); err != nil {
 		logDescriptionEmbeddingFailure(err)
 	}
 
@@ -124,8 +131,9 @@ func buildDescriptionSemanticSignalSet(
 		db,
 		scope,
 		queryEmbedding,
-		model,
+		modelID,
 		candidateLimit,
+		start.UseIndex,
 	)
 	if err != nil {
 		return nil, err

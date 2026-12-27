@@ -27,19 +27,16 @@ const (
 		set_config('hnsw.max_scan_tuples', '4000', true)`
 )
 
-// isLargeSearchScope says whether a search goes through the index instead of
-// through every document in scope. scopeFilters are conditions on documents d.
-func isLargeSearchScope(db *gorm.DB, scopeFilters string, scopeArgs []any) (bool, error) {
-	var documents int
-	countQuery := fmt.Sprintf(
-		"SELECT count(*) FROM (SELECT 1 FROM documents d WHERE %s LIMIT %d) scoped",
+// largeSearchScope is an expression that says whether a search goes through the
+// index instead of through every document in scope. scopeFilters are conditions on
+// documents d.
+func largeSearchScope(scopeFilters string) string {
+	return fmt.Sprintf(
+		"(SELECT count(*) > %d FROM (SELECT 1 FROM documents d WHERE %s LIMIT %d) scoped)",
+		exactSearchMaxDocuments,
 		scopeFilters,
 		exactSearchMaxDocuments+1,
 	)
-	if err := db.Raw(countQuery, scopeArgs...).Scan(&documents).Error; err != nil {
-		return false, fmt.Errorf("search scope query failed: %w", err)
-	}
-	return documents > exactSearchMaxDocuments, nil
 }
 
 // runVectorSearch runs query with the vector index, or exactly when the scope is
@@ -52,12 +49,23 @@ func runVectorSearch[T any](
 	limit int,
 	query func(tx *gorm.DB, useIndex bool) ([]T, error),
 ) ([]T, error) {
+	var useIndex bool
+	if err := db.WithContext(ctx).Raw("SELECT "+largeSearchScope(scopeFilters), scopeArgs...).Scan(&useIndex).Error; err != nil {
+		return nil, fmt.Errorf("search scope query failed: %w", err)
+	}
+	return runVectorQuery(ctx, db, useIndex, limit, query)
+}
+
+// runVectorQuery is runVectorSearch for a scope whose size is known.
+func runVectorQuery[T any](
+	ctx context.Context,
+	db *gorm.DB,
+	useIndex bool,
+	limit int,
+	query func(tx *gorm.DB, useIndex bool) ([]T, error),
+) ([]T, error) {
 	db = db.WithContext(ctx)
 
-	useIndex, err := isLargeSearchScope(db, scopeFilters, scopeArgs)
-	if err != nil {
-		return nil, err
-	}
 	if useIndex {
 		var rows []T
 		err := db.Transaction(func(tx *gorm.DB) error {
