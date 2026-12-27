@@ -12,6 +12,7 @@ import { serve } from "inngest/hono";
 import { auth } from "@/lib/auth";
 import { requireAuthEmailDelivery } from "@/lib/auth-email";
 import { isTrustedOrigin } from "@/lib/auth-origins";
+import { handleUnexpectedError } from "@/lib/unexpected-error";
 import { createWebhookDeliveryFunction } from "@/lib/webhooks/deliver";
 import { requireWebhookSecretEncryptionKey } from "@/lib/webhooks/signing";
 import { ackUploadRouter } from "@/routes/ackUpload";
@@ -37,6 +38,7 @@ import type { HonoServerContext } from "./types/serverContext";
 const app = new Hono<HonoServerContext>({
 	strict: false,
 });
+app.onError(handleUnexpectedError);
 assertLocalOnlySettings();
 const isDebugMode = isAPIDebugModeEnabled();
 requireWebhookSecretEncryptionKey();

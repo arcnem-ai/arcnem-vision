@@ -1,3 +1,4 @@
+import { idInput } from "@arcnem-vision/shared";
 import type { Context } from "hono";
 import type { HonoServerContext } from "@/types/serverContext";
 
@@ -53,4 +54,19 @@ export function readValidatedInput<T>(schema: Schema<T>, payload: unknown) {
 		ok: true as const,
 		data: parsed.data,
 	};
+}
+
+// Reads an id from the path or the query, where no body schema checks it.
+export function readId(
+	c: Context<HonoServerContext>,
+	name: string,
+	value: string | undefined,
+) {
+	const parsed = readValidatedInput(idInput(name), value?.trim());
+	return parsed.ok
+		? { ok: true as const, id: parsed.data }
+		: {
+				ok: false as const,
+				response: c.json({ message: parsed.message }, 400),
+			};
 }

@@ -3,6 +3,7 @@ import {
 	workflowNodeConfigSchema,
 	workflowTemplateVisibilitySchema,
 } from "./dashboard-shapes";
+import { idInput } from "./ids";
 
 const workflowNodeInputSchema = z.object({
 	id: z.string().optional(),
@@ -65,47 +66,47 @@ export const createProjectInputSchema = z.object({
 });
 
 export const createWorkflowApiKeyInputSchema = z.object({
-	projectId: z.string().min(1),
+	projectId: idInput("projectId"),
 	name: z.string().min(1),
-	agentGraphId: z.string().min(1),
+	agentGraphId: idInput("agentGraphId"),
 });
 
 export const updateWorkflowApiKeyInputSchema = z.object({
-	apiKeyId: z.string().min(1),
+	apiKeyId: idInput("apiKeyId"),
 	name: z.string().min(1),
 	enabled: z.boolean(),
-	agentGraphId: z.string().min(1),
+	agentGraphId: idInput("agentGraphId"),
 });
 
 export const createServiceApiKeyInputSchema = z.object({
-	projectId: z.string().min(1),
+	projectId: idInput("projectId"),
 	name: z.string().min(1),
 });
 
 export const updateServiceApiKeyInputSchema = z.object({
-	apiKeyId: z.string().min(1),
+	apiKeyId: idInput("apiKeyId"),
 	name: z.string().min(1),
 	enabled: z.boolean(),
 });
 
 export const setProjectArchivedInputSchema = z.object({
-	projectId: z.string().min(1),
+	projectId: idInput("projectId"),
 	archived: z.boolean(),
 });
 
 export const setWorkflowArchivedInputSchema = z.object({
-	workflowId: z.string().min(1),
+	workflowId: idInput("workflowId"),
 	archived: z.boolean(),
 });
 
 export const setWorkflowTemplateArchivedInputSchema = z.object({
-	templateId: z.string().min(1),
+	templateId: idInput("templateId"),
 	archived: z.boolean(),
 });
 
 export const createWorkflowInputSchema = workflowDraftSchema;
 export const updateWorkflowInputSchema = workflowDraftSchema.extend({
-	workflowId: z.string().min(1),
+	workflowId: idInput("workflowId"),
 	expectedRevision: z.string().min(1).max(100).optional(),
 });
 
@@ -125,11 +126,11 @@ export const generateWorkflowDraftInputSchema = z.object({
 });
 
 export const createWorkflowFromTemplateInputSchema = z.object({
-	templateId: z.string().min(1),
+	templateId: idInput("templateId"),
 });
 
 export const createWorkflowTemplateFromWorkflowInputSchema = z.object({
-	workflowId: z.string().min(1),
+	workflowId: idInput("workflowId"),
 	name: z.string().min(1),
 	description: z.string().nullable().optional(),
 	visibility: workflowTemplateVisibilitySchema,
@@ -137,7 +138,7 @@ export const createWorkflowTemplateFromWorkflowInputSchema = z.object({
 
 export const updateWorkflowTemplateInputSchema =
 	workflowTemplateDraftSchema.extend({
-		templateId: z.string().min(1),
+		templateId: idInput("templateId"),
 	});
 
 export const createOrganizationInputSchema = z.object({
@@ -145,7 +146,7 @@ export const createOrganizationInputSchema = z.object({
 });
 
 export const switchOrganizationInputSchema = z.object({
-	organizationId: z.string().min(1),
+	organizationId: idInput("organizationId"),
 });
 
 export const getDashboardStateQuerySchema = z.object({

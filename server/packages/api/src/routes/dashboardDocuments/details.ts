@@ -13,24 +13,20 @@ import {
 	buildDocumentProcessUploadEventData,
 	DOCUMENT_PROCESS_UPLOAD_EVENT,
 } from "@/lib/document-uploads/processing-event";
+import { readId } from "@/lib/request-validation";
 import { findActiveWorkflowById } from "@/lib/workflow-run-availability";
 import { requireSession } from "@/middleware/requireSession";
 import type { HonoServerContext } from "@/types/serverContext";
 
 const { documentOCRResults, models } = schema;
 
-function readDashboardDocumentId(value: string | undefined) {
-	return value?.trim() ?? "";
-}
-
 export function registerDashboardDocumentDetailRoutes(
 	router: Hono<HonoServerContext>,
 ) {
 	router.get("/dashboard/documents/:id", requireSession, async (c) => {
-		const documentId = readDashboardDocumentId(c.req.param("id"));
-		if (!documentId) {
-			return c.json({ message: "documentId is required" }, 400);
-		}
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+		const documentId = requested.id;
 
 		const documentAccess = await resolveAccessibleDashboardDocument(
 			c,
@@ -49,10 +45,9 @@ export function registerDashboardDocumentDetailRoutes(
 	});
 
 	router.post("/dashboard/documents/:id/run", requireSession, async (c) => {
-		const documentId = readDashboardDocumentId(c.req.param("id"));
-		if (!documentId) {
-			return c.json({ message: "documentId is required" }, 400);
-		}
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+		const documentId = requested.id;
 
 		let body: unknown;
 		try {
@@ -71,6 +66,8 @@ export function registerDashboardDocumentDetailRoutes(
 		if (typeof workflowId !== "string" || workflowId.trim().length === 0) {
 			return c.json({ message: "workflowId is required" }, 400);
 		}
+		const requestedWorkflow = readId(c, "workflowId", workflowId);
+		if (!requestedWorkflow.ok) return requestedWorkflow.response;
 
 		const dbClient = c.get("dbClient");
 		const inngestClient = c.get("inngestClient");
@@ -86,7 +83,7 @@ export function registerDashboardDocumentDetailRoutes(
 		const workflow = await findActiveWorkflowById(
 			dbClient,
 			targetDocument.organizationId,
-			workflowId.trim(),
+			requestedWorkflow.id,
 		);
 		if (!workflow) {
 			return c.json({ message: "Workflow not found" }, 404);
@@ -114,10 +111,9 @@ export function registerDashboardDocumentDetailRoutes(
 	});
 
 	router.get("/dashboard/documents/:id/ocr", requireSession, async (c) => {
-		const documentId = readDashboardDocumentId(c.req.param("id"));
-		if (!documentId) {
-			return c.json({ message: "documentId is required" }, 400);
-		}
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+		const documentId = requested.id;
 
 		const dbClient = c.get("dbClient");
 		const documentAccess = await resolveAccessibleDashboardDocument(
@@ -151,10 +147,9 @@ export function registerDashboardDocumentDetailRoutes(
 		"/dashboard/documents/:id/segmentations",
 		requireSession,
 		async (c) => {
-			const documentId = readDashboardDocumentId(c.req.param("id"));
-			if (!documentId) {
-				return c.json({ message: "documentId is required" }, 400);
-			}
+			const requested = readId(c, "documentId", c.req.param("id"));
+			if (!requested.ok) return requested.response;
+			const documentId = requested.id;
 
 			const dbClient = c.get("dbClient");
 			const documentAccess = await resolveAccessibleDashboardDocument(

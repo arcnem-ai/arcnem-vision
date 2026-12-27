@@ -55,21 +55,25 @@ describe("service route helpers", () => {
 		expect(
 			parseServiceDocumentListQuery({
 				limit: "25",
-				documentIds: "doc-1, doc-2",
+				documentIds:
+					"019f0000-0000-7000-8000-000000000003, 019f0000-0000-7000-8000-000000000004",
 				apiKeyBound: "false",
 			}),
 		).toEqual({
 			ok: true,
 			data: {
 				limit: 25,
-				documentIds: ["doc-1", "doc-2"],
+				documentIds: [
+					"019f0000-0000-7000-8000-000000000003",
+					"019f0000-0000-7000-8000-000000000004",
+				],
 				apiKeyBound: false,
 			},
 		});
 
 		expect(
 			parseServiceDocumentListQuery({
-				apiKeyIds: "key-1",
+				apiKeyIds: "019f0000-0000-7000-8000-000000000001",
 				apiKeyBound: "false",
 			}),
 		).toEqual({

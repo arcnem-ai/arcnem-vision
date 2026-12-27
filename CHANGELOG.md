@@ -70,6 +70,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **One model per similarity ranking.** Similar descriptions, and a workflow key's similar documents, no longer mix the distances of two embedding models.
 - **Workflows with parallel nodes.** Nodes that start at the same moment can no longer end the agents process.
 - **OCR and segmentation write once.** A repeated step gets the result that is already stored. A failure while a segmentation is saved no longer leaves a mask that looks like an uploaded document.
+- **Lists without repeats.** A document with several descriptions appears once in every list, and the pages of the run list no longer skip or repeat a run.
+- **Clear answer to a wrong ID.** A malformed ID gets a 400 that names the field, instead of a 500. Unexpected errors answer in plain words, and the detail goes to the log.
 
 ## 0.3.0 (2026-12-19)
 

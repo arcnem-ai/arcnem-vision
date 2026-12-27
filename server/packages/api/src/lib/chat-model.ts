@@ -112,8 +112,11 @@ const PROVIDERS: Record<ChatModelProvider, ProviderDefinition> = {
 	},
 };
 
+/** A failure of the chat model whose message is ours, so a person may read it. */
+export class ChatModelError extends Error {}
+
 /** A chat model that cannot run until someone corrects the API's settings. */
-export class ChatModelConfigurationError extends Error {
+export class ChatModelConfigurationError extends ChatModelError {
 	constructor(message: string) {
 		super(message);
 		this.name = "ChatModelConfigurationError";
@@ -121,7 +124,7 @@ export class ChatModelConfigurationError extends Error {
 }
 
 /** A provider that did not answer after the retries. Its message is ours. */
-export class ChatModelUnavailableError extends Error {
+export class ChatModelUnavailableError extends ChatModelError {
 	constructor(message: string) {
 		super(message);
 		this.name = "ChatModelUnavailableError";
@@ -199,7 +202,7 @@ export function describeChatModelError(
 				return new ChatModelConfigurationError(error.message);
 			return status === 429 || status >= 500
 				? new ChatModelUnavailableError(error.message)
-				: Object.assign(new Error(error.message), { status });
+				: Object.assign(new ChatModelError(error.message), { status });
 		}
 	}
 	if (

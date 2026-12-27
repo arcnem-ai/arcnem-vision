@@ -1,8 +1,9 @@
 import type { ChatScope } from "@arcnem-vision/shared";
 import type { BaseMessageLike } from "@langchain/core/messages";
 import { EventType, type StreamChunk } from "@tanstack/ai";
-import { describeChatModelError } from "../chat-model";
+import { ChatModelError, describeChatModelError } from "../chat-model";
 import { assertModelResponseComplete } from "../chat-model-response";
+import { describeErrorForLog } from "../unexpected-error";
 import {
 	createCitationSink,
 	type DocumentChat,
@@ -25,6 +26,13 @@ type DocumentChatStreamOptions = {
 };
 
 const HEARTBEAT_INTERVAL_MS = 5_000;
+
+// Only the model's errors are written for people. The rest goes to the log.
+function chatErrorMessage(error: unknown) {
+	if (error instanceof ChatModelError) return error.message;
+	console.error("Document chat failed", describeErrorForLog(error));
+	return "Document chat failed. Please try again.";
+}
 
 export function createDocumentChatResponse(options: DocumentChatStreamOptions) {
 	const encoder = new TextEncoder();
@@ -58,14 +66,10 @@ export function createDocumentChatResponse(options: DocumentChatStreamOptions) {
 						writeChunk(chunk);
 					}
 				} catch (error) {
-					const message =
-						error instanceof Error
-							? error.message
-							: "Document chat failed unexpectedly.";
 					writeChunk({
 						type: EventType.RUN_ERROR,
 						runId: options.conversationId,
-						message,
+						message: chatErrorMessage(error),
 						timestamp: Date.now(),
 					});
 				} finally {
@@ -181,14 +185,10 @@ async function* streamDocumentChatResponse(
 		};
 	} catch (cause) {
 		const error = chat ? describeChatModelError(cause, chat.provider) : cause;
-		const message =
-			error instanceof Error
-				? error.message
-				: "Document chat failed unexpectedly.";
 		yield {
 			type: EventType.RUN_ERROR,
 			runId,
-			message,
+			message: chatErrorMessage(error),
 			timestamp: timestamp(),
 		};
 	}

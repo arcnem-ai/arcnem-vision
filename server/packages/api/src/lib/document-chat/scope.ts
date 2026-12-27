@@ -2,6 +2,7 @@ import { apikeys, documents, projects } from "@arcnem-vision/db/schema";
 import type { PGDB } from "@arcnem-vision/db/server";
 import type { ChatScope } from "@arcnem-vision/shared";
 import { and, count, eq, inArray } from "drizzle-orm";
+import { ServiceError } from "@/lib/service-error";
 
 async function assertScopeIdsBelongToOrganization(
 	ids: string[] | undefined,
@@ -14,7 +15,10 @@ async function assertScopeIdsBelongToOrganization(
 
 	const total = await countScopedRecords(ids);
 	if (total !== ids.length) {
-		throw new Error(`Requested ${label} are outside the active organization.`);
+		throw new ServiceError(
+			400,
+			`Requested ${label} are outside the active organization.`,
+		);
 	}
 }
 
@@ -40,7 +44,10 @@ export async function resolveRequestedChatScope(
 	};
 
 	if (scope.organizationId !== authOrganizationId) {
-		throw new Error("Requested scope does not match the active organization.");
+		throw new ServiceError(
+			400,
+			"Requested scope does not match the active organization.",
+		);
 	}
 
 	const normalizedScope: ChatScope = {

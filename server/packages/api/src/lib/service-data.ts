@@ -20,26 +20,20 @@ import {
 } from "drizzle-orm";
 import { getApiMcpClient } from "@/clients/apiMcpClient";
 import { toAPIDocumentItem } from "./document-api";
+import { latestDocumentDescription } from "./document-descriptions";
 import { ServiceError } from "./service-error";
 import {
 	type ProjectScope,
 	resolveScopedDocumentIds,
 } from "./service-workflows";
 
-const {
-	documents,
-	documentDescriptions,
-	agentGraphRuns,
-	agentGraphs,
-	agentGraphRunSteps,
-} = schema;
+const { documents, agentGraphRuns, agentGraphs, agentGraphRunSteps } = schema;
 const documentColumns = {
 	id: documents.id,
 	objectKey: documents.objectKey,
 	contentType: documents.contentType,
 	sizeBytes: documents.sizeBytes,
 	createdAt: documents.createdAt,
-	description: documentDescriptions.text,
 	visibility: documents.visibility,
 	apiKeyId: documents.apiKeyId,
 };
@@ -51,13 +45,11 @@ export async function listServiceDocuments(
 	input: ServiceDocumentListQuery,
 ) {
 	const limit = input.limit ?? 20;
+	const latestDescription = latestDocumentDescription(db);
 	const rows = await db
-		.select(documentColumns)
+		.select({ ...documentColumns, description: latestDescription.text })
 		.from(documents)
-		.leftJoin(
-			documentDescriptions,
-			eq(documents.id, documentDescriptions.documentId),
-		)
+		.leftJoinLateral(latestDescription, sql`true`)
 		.where(
 			and(
 				eq(documents.organizationId, scope.organizationId),
@@ -91,13 +83,11 @@ export async function getServiceDocument(
 	scope: ProjectScope,
 	documentId: string,
 ) {
+	const latestDescription = latestDocumentDescription(db);
 	const [row] = await db
-		.select(documentColumns)
+		.select({ ...documentColumns, description: latestDescription.text })
 		.from(documents)
-		.leftJoin(
-			documentDescriptions,
-			eq(documents.id, documentDescriptions.documentId),
-		)
+		.leftJoinLateral(latestDescription, sql`true`)
 		.where(
 			and(
 				eq(documents.id, documentId),
