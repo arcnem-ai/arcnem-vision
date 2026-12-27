@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
-	"github.com/smallnest/langgraphgo/graph"
 	"github.com/smallnest/langgraphgo/prebuilt"
 	"github.com/tmc/langchaingo/llms"
 	"github.com/tmc/langchaingo/tools"
@@ -144,7 +143,16 @@ func buildWorkerAgentOptions(config workerAgentConfig) (int, []prebuilt.CreateAg
 	return maxIterations, opts
 }
 
-// buildAgentMap creates a ReAct agent StateRunnable via the prebuilt package.
-func buildAgentMap(model llms.Model, graphTools []tools.Tool, maxIterations int, opts ...prebuilt.CreateAgentOption) (*graph.StateRunnable[map[string]any], error) {
-	return prebuilt.CreateAgentMap(model, graphTools, maxIterations, opts...)
+// buildAgentMap creates a ReAct agent via the prebuilt package.
+func buildAgentMap(model llms.Model, graphTools []tools.Tool, maxIterations int, opts ...prebuilt.CreateAgentOption) (workerAgent, error) {
+	loggedTools := make([]tools.Tool, len(graphTools))
+	for i, tool := range graphTools {
+		loggedTools[i] = tool
+		// The agent offers a tool without a schema to its model in another way.
+		if withSchema, ok := tool.(prebuilt.ToolWithSchema); ok {
+			loggedTools[i] = panicLoggedTool{tool, withSchema}
+		}
+	}
+	agent, err := prebuilt.CreateAgentMap(panicLoggedModel{model}, loggedTools, maxIterations, opts...)
+	return workerAgent{agent}, err
 }
