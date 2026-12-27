@@ -49,6 +49,7 @@ Use the Bun version pinned in `server/package.json` and the Go version in `model
 | Apply migrations | `cd server/packages/db && bun run db:migrate` |
 | Seed disposable local data | `cd server/packages/db && bun run db:seed` |
 | Regenerate Go bindings | `cd models/db && go run ./cmd/introspect` |
+| Check before a hand-in | `scripts/check` |
 | Go services individually | `cd models/agents && go run .` or `cd models/mcp && go run .` |
 
 Default host ports are Postgres `5480`, Redis `6381`, storage `9000`, API `3000`, dashboard `3001`, agents `3020`, and MCP `3021`. Tilt's UI is normally on `10350`. Keep examples and callers aligned when changing these defaults.
@@ -57,6 +58,7 @@ Each API, dashboard, database, agents, MCP, and introspection service reads its 
 
 ## Style and verification
 
+- Run `scripts/check` before a hand-in. It runs what `.github/workflows/tests.yml` runs, needs only Docker, Bun and Go, and starts and removes its own Postgres and Redis. The workflow calls the same parts by name (`scripts/check lint`), so change a check in the script; a new part or another service image goes in both, and `server/scripts/repository.test.ts` fails when they differ.
 - TypeScript uses `server/biome.json`: tabs, double quotes, and organized imports. Run `cd server && bun run lint` and `bun run typecheck`.
 - Prefer canonical Tailwind utilities, including v4 variable syntax such as `text-(--ink)`.
 - Go uses `gofmt`, lowercase package names, and feature-oriented packages.

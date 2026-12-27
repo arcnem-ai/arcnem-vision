@@ -109,9 +109,18 @@ describe("CI", () => {
 	// The Go tests read the migrations, which are outside their modules, so a
 	// cached result would hide a change to them.
 	test("never takes a Go test result from the cache", () => {
-		expect(read(".github/workflows/tests.yml")).toContain(
-			"go test -count=1 ./...",
-		);
+		expect(read("scripts/check")).toContain("go test -count=1 ./...");
+	});
+
+	test("runs the parts and the images of scripts/check", () => {
+		const check = read("scripts/check");
+		const workflow = read(".github/workflows/tests.yml");
+		const parts = check.match(/^parts="(.+)"$/m)?.[1]?.split(" ");
+		const called = [...workflow.matchAll(/run: scripts\/check (\S+)$/gm)];
+		expect(called.map(([, part]) => part).sort()).toEqual(parts?.sort());
+		const images = [...workflow.matchAll(/^ +image: (\S+)$/gm)];
+		expect(images.length).toBeGreaterThan(0);
+		for (const [, image] of images) expect(check).toContain(image);
 	});
 });
 

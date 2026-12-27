@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Checks a change as GitHub does, on one machine. Needs Docker, Bun and Go.
+#
+#   scripts/check           every part, with containers of its own
+#   scripts/check <part>    one part, with the TEST_DATABASE_URL and
+#                           TEST_REDIS_URL of the shell
+#
+# .github/workflows/tests.yml calls the same parts. A new part belongs in
+# run_part, in parts and in the workflow. Only the workflow asks the registry for
+# the Compose images: Docker Hub limits how often one address may ask.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+parts="install lint typecheck migrate models bun-test dashboard site go-agents go-db go-mcp go-shared"
+
+run_part() {
+	case "$1" in
+	install) cd server && bun install --frozen-lockfile ;;
+	lint) cd server && bun run lint ;;
+	# --bun, here and for the site: the version of Bun is pinned, and tsc and Astro
+	# refuse the old Node that a machine can have.
+	typecheck) cd server && bun --bun run typecheck ;;
+	migrate) cd server/packages/db && DATABASE_URL="$TEST_DATABASE_URL" bun run db:migrate ;;
+	models) check_models ;;
+	# The usual limit of 5 seconds is too short for some tests on a busy machine.
+	bun-test) need_services && cd server && bun test --timeout 30000 ;;
+	dashboard) cd server/packages/dashboard && API_URL=http://localhost:3000 bun run build ;;
+	site) cd server/packages/site && bun --bun run build ;;
+	go-agents | go-db | go-mcp | go-shared) check_go "${1#go-}" ;;
+	*)
+		echo "Unknown part: $1. The parts are: $parts" >&2
+		exit 2
+		;;
+	esac
+}
+
+# Without these, the tests that need them are skipped and the part still passes.
+need_services() {
+	: "${TEST_DATABASE_URL:?is not set}" "${TEST_REDIS_URL:?is not set}"
+}
+
+# Writes the models to a directory of its own, because other parts compile the
+# ones in the repository at the same time.
+check_models() {
+	local out
+	out="$(mktemp -d)"
+	# shellcheck disable=SC2064 # out is local, so it must expand now
+	trap "rm -rf '$out'" EXIT
+	(cd models/db && go build -o "$out/introspect" ./cmd/introspect)
+	(cd "$out" && DATABASE_URL="$TEST_DATABASE_URL" ENVIRONMENT=ci ./introspect)
+	diff -ru models/db/gen "$out/gen" || {
+		echo "The generated Go models do not match the migrations."
+		return 1
+	}
+}
+
+# -count=1: some tests read the migrations outside their module, which the test
+# cache does not notice.
+check_go() {
+	need_services
+	cd "models/$1"
+	local unformatted
+	unformatted="$(gofmt -l .)"
+	test -z "$unformatted" || {
+		echo "Not formatted with gofmt:"
+		echo "$unformatted"
+		return 1
+	}
+	go mod tidy -diff
+	go vet ./...
+	go test -count=1 ./...
+}
+
+# An old Go that no longer starts can come first on the PATH. Take one that does.
+if ! go version >/dev/null 2>&1; then
+	while read -r candidate; do
+		if "$candidate" version >/dev/null 2>&1; then
+			PATH="$(dirname "$candidate"):$PATH"
+			break
+		fi
+	done < <(type -ap go)
+fi
+
+if [ $# -gt 0 ]; then
+	run_part "$1"
+	exit
+fi
+
+# The whole check, from here on.
+
+# A key in the shell would hide a test that needs one, or pay for a real call.
+for name in $(compgen -e | grep -E '^TEST_|_KEY$|_API_TOKEN$' || true); do
+	unset "$name"
+done
+
+logs="$(mktemp -d)"
+containers=()
+jobs=()
+
+cleanup() {
+	trap '' INT TERM HUP
+	# Each job is a process group, so this also ends what the job started.
+	for job in ${jobs[@]+"${jobs[@]}"}; do
+		kill -- "-$job" 2>/dev/null || true
+	done
+	wait 2>/dev/null || true
+	if [ ${#containers[@]} -gt 0 ]; then
+		docker rm -fv "${containers[@]}" >/dev/null || true
+	fi
+	rm -rf "$logs"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+# start <name> <port> <docker run arguments>: on a free port that Docker chooses.
+start() {
+	local container="arcnem-check-$$-$1" port="$2" end=$((SECONDS + 30))
+	shift 2
+	containers+=("$container")
+	docker run -d --name "$container" -p "127.0.0.1::$port" "$@" >/dev/null
+	# Docker can need a moment to publish the port. Never go on without it: a
+	# client with an empty address takes the default port, which can be the
+	# database of somebody else.
+	address=""
+	until [ -n "$address" ]; do
+		if [ $SECONDS -ge $end ]; then
+			echo "Docker gives no port for $container" >&2
+			exit 1
+		fi
+		address="$(docker port "$container" "$port" 2>/dev/null | head -n1)" || true
+		[ -n "$address" ] || sleep 0.2
+	done
+}
+
+# ready <name> <command>: waits until the command succeeds in the container.
+ready() {
+	local container="arcnem-check-$$-$1" end=$((SECONDS + 60))
+	shift
+	until docker exec "$container" "$@" >/dev/null 2>&1; do
+		if [ $SECONDS -ge $end ]; then
+			echo "$container is not ready after 60 seconds:" >&2
+			docker logs "$container" >&2
+			exit 1
+		fi
+		sleep 0.5
+	done
+}
+
+# run <part>: one line for the part, and its output in a file for the end.
+run() {
+	local began=$SECONDS
+	if "$BASH" scripts/check "$1" >"$logs/$1.log" 2>&1; then
+		touch "$logs/$1.ok"
+		echo "ok      $1 ($((SECONDS - began))s)"
+	else
+		echo "FAILED  $1 ($((SECONDS - began))s)"
+		return 1
+	fi
+}
+
+# skip <reason> <parts>
+skip() {
+	local reason="$1" part
+	shift
+	for part in "$@"; do echo "skipped $part ($reason failed)"; done
+}
+
+run_server() {
+	run install || {
+		skip install lint typecheck dashboard site migrate models bun-test
+		return
+	}
+	run lint &
+	run typecheck &
+	run dashboard &
+	run site &
+	if run migrate; then
+		run models &
+		run bun-test &
+	else
+		# drizzle-kit does not print the error of the database.
+		docker logs "arcnem-check-$$-bun-postgres" >>"$logs/migrate.log" 2>&1
+		skip migrate models bun-test
+	fi
+	wait
+}
+
+postgres="pgvector/pgvector:0.8.6-pg18"
+start bun-postgres 5432 -e POSTGRES_PASSWORD=postgres "$postgres"
+bun_database="postgres://postgres:postgres@$address/postgres"
+start go-postgres 5432 -e POSTGRES_PASSWORD=postgres "$postgres"
+go_database="postgres://postgres:postgres@$address/postgres"
+start redis 6379 redis:8.10.2-alpine
+export TEST_REDIS_URL="redis://$address"
+# Over TCP: while Postgres prepares its data, it answers on the socket only.
+ready bun-postgres pg_isready -h 127.0.0.1 -U postgres
+ready go-postgres pg_isready -h 127.0.0.1 -U postgres
+ready redis redis-cli ping
+
+set -m # gives each job a process group
+export TEST_DATABASE_URL="$bun_database"
+run_server &
+jobs+=($!)
+export TEST_DATABASE_URL="$go_database"
+for part in go-agents go-db go-mcp go-shared; do
+	run "$part" &
+	jobs+=($!)
+done
+wait
+jobs=()
+
+failed=""
+for part in $parts; do
+	if [ -e "$logs/$part.ok" ]; then continue; fi
+	failed="$failed $part"
+	if [ -e "$logs/$part.log" ]; then
+		printf '\n===== %s =====\n' "$part"
+		cat "$logs/$part.log"
+	fi
+done
+if [ -n "$failed" ]; then
+	printf '\nFailed or skipped:%s\n' "$failed"
+	exit 1
+fi
+echo "All parts passed in ${SECONDS}s"
