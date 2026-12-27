@@ -370,7 +370,7 @@ describe("workflow operations", () => {
 		);
 		expect(catalog.nodeTypes[0]?.configSchema).toHaveProperty(
 			"properties.output_schema.description",
-			"Validate the worker's final JSON output against this schema.",
+			expect.stringContaining("Validate the worker's final JSON output"),
 		);
 	});
 

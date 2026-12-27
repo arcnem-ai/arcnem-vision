@@ -27,7 +27,7 @@ function readOpenRouterRecord(config: unknown) {
 	return openRouterConfigSchema.safeParse(config).data?.openrouter;
 }
 
-export async function loadDashboardCatalog(db: PGDB) {
+export async function loadDashboardCatalog(db: Pick<PGDB, "query">) {
 	const modelRows = await db.query.models.findMany({
 		columns: {
 			id: true,

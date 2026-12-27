@@ -20,7 +20,10 @@ func BuildWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *cli
 		return nil, fmt.Errorf("worker node %q: mcp client is required when tools are assigned", snapshotNode.Node.NodeKey)
 	}
 
-	graphTools := agenttools.DBToolsToLangGraphTools(snapshotNode.Tools, mcpClient)
+	graphTools, err := agenttools.DBToolsToLangGraphTools(snapshotNode.Tools, mcpClient)
+	if err != nil {
+		return nil, fmt.Errorf("worker node %q: %w", snapshotNode.Node.NodeKey, err)
+	}
 	workerConfig, maxIterations, opts, err := parseWorkerConfig(snapshotNode)
 	if err != nil {
 		return nil, err
@@ -143,7 +146,10 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 		return nil, fmt.Errorf("member worker %q: mcp client is required when tools are assigned", snapshotNode.Node.NodeKey)
 	}
 
-	graphTools := agenttools.DBToolsToLangGraphTools(snapshotNode.Tools, mcpClient)
+	graphTools, err := agenttools.DBToolsToLangGraphTools(snapshotNode.Tools, mcpClient)
+	if err != nil {
+		return nil, fmt.Errorf("member worker %q: %w", snapshotNode.Node.NodeKey, err)
+	}
 	workerConfig, maxIterations, opts, err := parseWorkerConfig(snapshotNode)
 	if err != nil {
 		return nil, err

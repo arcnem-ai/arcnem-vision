@@ -22,6 +22,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - To use Gemini models, set `GEMINI_API_KEY` on the agents, and on the API if chat or drafting uses them. The catalog gains four `GOOGLE` chat models and the `GOOGLE` / `gemini-decision-2` decision model.
 - **The dashboard no longer forwards `/api/dashboard/*` (breaking).** Nothing in the dashboard used it. A script that called the dashboard's address for these requests must call the API. Sign-in, chat and live updates work as before.
 - Migration `0022` adds `idempotency_key` to `document_ocr_results` and `document_segmentations`, and drops 19 repeated indexes. It deletes no rows and locks the affected tables for a short time. The agents and the MCP service can start in either order after it.
+- A stored workflow that breaks one of the new save rules keeps running as before, but has to be corrected the next time someone saves it. `server/packages/db/queries/workflows-refused-by-save.sql` lists them; it is one `SELECT` that writes nothing.
 
 ### Added
 
@@ -51,6 +52,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **One contract per image job.** The MCP tools call segmentation, OCR and embedding models through one interface each, and the model record names the adapter. An unknown adapter or the wrong provider fails before an image is sent. An embedding whose length is not the model's `embedding_dim` is refused. Stored results do not change.
 - **Fast document search.** Semantic search and similar documents use the vector indexes, and text search no longer parses every text for each question. A description is embedded when it is saved; a search catches up on at most 64 and still answers when the embedding fails.
 - **Signed links.** Logs, stored runs and error messages hold storage links without their signature. A run that continues signs the links to its own documents again.
+- **Clear answers when you save.** Saving a workflow or a template refuses what the agents would refuse when it runs: an `output_schema` that a worker cannot read, a strict schema that the provider cannot enforce, and a worker in two supervisors.
 
 ### Removed
 

@@ -1,3 +1,4 @@
+import { validateAgentRules } from "./workflow-agent-rules";
 import {
 	appendAdjacency,
 	CONDITION_OPERATORS,
@@ -17,11 +18,24 @@ import {
 	type WorkflowNodeInput,
 } from "./workflow-normalization-shared";
 
-export function normalizeGraphData(input: {
+type GraphInput = {
 	entryNode: string;
 	nodes: WorkflowNodeInput[];
 	edges: WorkflowEdgeInput[];
-}) {
+};
+
+/** Validates and normalizes a graph before it is saved. */
+export function normalizeGraphData(input: GraphInput) {
+	const graph = normalizeStoredGraphData(input);
+	validateAgentRules(graph.nodes);
+	return graph;
+}
+
+/**
+ * Normalizes a graph that is already stored. It leaves out the agent rules, so
+ * a template saved before those rules stays visible and can be repaired.
+ */
+export function normalizeStoredGraphData(input: GraphInput) {
 	if (input.nodes.length === 0) {
 		throw new Error("Add at least one node to the workflow canvas.");
 	}

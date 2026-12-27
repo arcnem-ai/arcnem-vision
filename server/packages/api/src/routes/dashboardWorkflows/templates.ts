@@ -1,7 +1,6 @@
 import { schema } from "@arcnem-vision/db";
 import {
 	createWorkflowTemplateFromWorkflowInputSchema,
-	createWorkflowTemplateSnapshot,
 	normalizePersistedWorkflowNodeConfig,
 	normalizeWorkflowTemplateVisibility,
 	parseCanvasPosition,
@@ -14,6 +13,7 @@ import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
 import { readValidatedBody } from "@/lib/request-validation";
 import { ServiceError } from "@/lib/service-error";
+import { validateTemplateSnapshot } from "@/lib/workflow-operations";
 import type { HonoServerContext } from "@/types/serverContext";
 import { handleDashboardWorkflowError } from "./errors";
 
@@ -148,7 +148,7 @@ dashboardWorkflowTemplatesRouter.post(
 				throw new ServiceError(404, "Workflow not found in your organization.");
 			}
 
-			const snapshot = createWorkflowTemplateSnapshot({
+			const snapshot = await validateTemplateSnapshot(tx, {
 				name: parsed.data.name,
 				description: parsed.data.description,
 				entryNode: sourceWorkflow.entryNode,
@@ -282,7 +282,7 @@ dashboardWorkflowTemplatesRouter.post(
 				},
 			);
 			const nextVersion = (latestVersion?.version ?? 0) + 1;
-			const snapshot = createWorkflowTemplateSnapshot({
+			const snapshot = await validateTemplateSnapshot(tx, {
 				name: parsed.data.name,
 				description: parsed.data.description,
 				entryNode: parsed.data.entryNode,
