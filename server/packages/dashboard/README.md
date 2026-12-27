@@ -8,7 +8,8 @@ Each section has its own address in the top bar. `/` is the overview, which open
 
 - **Keys** (`/keys`): create projects, issue workflow keys bound to default workflows, and manage service keys for broader orchestration.
 - **Workflows** (`/workflows`): create/edit graph workflows with a visual canvas, browse reusable templates, generate draft graphs from a natural-language brief, and start a new workflow from any template.
-- **Pictures** (`/pictures`): browse uploads, run semantic search from the top bar (`?q=`), ask grounded questions across the current collection, upload directly from the dashboard, inspect related OCR and segmented outputs, and queue workflows against any document.
+- **Pictures** (`/pictures`): browse uploads, run semantic search from the top bar (`?q=`), ask grounded questions across the current collection, and upload directly from the dashboard.
+- **One picture** (`/pictures/<id>`): the answer with its reason, the text read and the things found with their outlines, earlier answers, full text and segments. Run a workflow, publish the picture, or go to the next one.
 - **Runs** (`/runs`): inspect execution history and per-step state changes with realtime refresh.
 
 The dashboard runs as a TanStack Start app and talks to the API server for data and mutations.
@@ -62,8 +63,8 @@ Dashboard chat, realtime, auth, and AI workflow draft generation all proxy throu
 - The current chat launcher is organization-scoped and grounds answers in descriptions, OCR text, and related segmentation context
 - Chat responses stream over Server-Sent Events and can attach source cards with project/API-key badges plus matched excerpts
 - Dashboard uploads use `/api/dashboard/documents/uploads/presign` and `/api/dashboard/documents/uploads/ack`
-- Related segmentation outputs are fetched from `/api/dashboard/documents/:id/segmentations`
-- Selecting a document lets operators queue any saved workflow against it with `/api/dashboard/documents/:id/run`
+- The page of a picture reads `/results`, `/findings`, `/ocr`, `/segmentations`, `/publication` and `/neighbors` below `/api/dashboard/documents/:id`; the gallery stays mounted behind it, so going back keeps its place
+- The page of a picture queues any saved workflow with `/api/dashboard/documents/:id/run`
 
 ## Realtime notes
 

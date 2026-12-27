@@ -19,6 +19,11 @@
 	--here: #ff1a1a;
 	--overlay: rgb(10 12 16 / 0.42);
 	--float: 0 8px 24px rgb(10 12 16 / 0.12);
+	/* On a picture the theme does not matter, so dark does not change these. */
+	--outline: #ffffff;
+	--outline-edge: rgb(10 12 16 / 0.8);
+	--outline-glow: rgb(10 12 16 / 0.3);
+	--dim: rgb(10 12 16 / 0.42);
 }
 
 :root[data-theme="dark"] {
@@ -110,6 +115,22 @@
 		flex: none;
 		stroke-width: 1.5;
 	}
+}
+
+/* The outline of a finding: a white line for dark pictures, with a thin dark edge
+   that carries it on white ones. */
+@utility finding-outline {
+	border: 1.5px solid var(--outline);
+	border-radius: 2px;
+	box-shadow:
+		0 0 0 1px var(--outline-edge),
+		0 0 3px 1px var(--outline-glow);
+}
+
+/* Dims the picture around the finding; the frame cuts it off. */
+@utility finding-spotlight {
+	border-radius: 2px;
+	box-shadow: 0 0 0 200vmax var(--dim);
 }
 
 @media (prefers-reduced-motion: reduce) {

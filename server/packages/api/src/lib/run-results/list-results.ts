@@ -16,7 +16,12 @@ import { getImageLink } from "@/lib/dashboard-documents";
 import { latestDocumentDescription } from "@/lib/document-descriptions";
 import { describeFailure } from "./failure";
 import { fileName, shorten } from "./labels";
-import { describeReview, findAnswer, type ResultNode } from "./line";
+import {
+	describeReview,
+	type FoundAnswer,
+	findAnswer,
+	type ResultNode,
+} from "./line";
 import {
 	CONDITION_NEXT_PREFIX,
 	currentRuns,
@@ -27,7 +32,7 @@ import {
 const { agentGraphNodes, agentGraphRunSteps, agentGraphRuns, documents } =
 	schema;
 
-type CurrentRun = {
+export type CurrentRun = {
 	id: string;
 	workflow_id: string;
 	workflow_name: string;
@@ -52,13 +57,16 @@ const fromUTC = (time: string) => sql`${time}::timestamptz AT TIME ZONE 'UTC'`;
 
 // The times are text with microseconds, as exact as the database, so that they
 // sort and compare as the times do.
-const runAsJSON = sql`to_jsonb(run) || jsonb_build_object(
+export const runAsJSON = sql`to_jsonb(run) || jsonb_build_object(
 	'started_at', ${inUTC(sql`run.started_at`)},
 	'finished_at', ${inUTC(sql`run.finished_at`)}
 )`;
 
 // Compiling these queries takes longer than it saves.
-function queryRows<Row extends Record<string, unknown>>(db: PGDB, query: SQL) {
+export function queryRows<Row extends Record<string, unknown>>(
+	db: PGDB,
+	query: SQL,
+) {
 	return db.transaction(async (tx) => {
 		await tx.execute(sql`SET LOCAL jit = off`);
 		return (await tx.execute<Row>(query)).rows;
@@ -183,7 +191,7 @@ async function findReadPage(
 
 // Only the parts of the final states that a line can show. A whole state can
 // hold megabytes of OCR and segmentation results.
-function findOutputs(db: PGDB, runIds: string[]) {
+export function findOutputs(db: PGDB, runIds: string[]) {
 	return db
 		.select({
 			runId: agentGraphRuns.id,
@@ -204,25 +212,34 @@ function findOutputs(db: PGDB, runIds: string[]) {
 		.where(inArray(agentGraphRuns.id, runIds));
 }
 
-function findSteps(db: PGDB, runIds: string[]) {
+export function findSteps(db: PGDB, runIds: string[]) {
 	return db
 		.select({
 			runId: agentGraphRunSteps.runId,
 			nodeKey: agentGraphRunSteps.nodeKey,
+			startedAt: agentGraphRunSteps.startedAt,
+			finishedAt: agentGraphRunSteps.finishedAt,
 		})
 		.from(agentGraphRunSteps)
 		.where(inArray(agentGraphRunSteps.runId, runIds))
 		.orderBy(asc(agentGraphRunSteps.stepOrder));
 }
 
-function findNodes(db: PGDB, workflowIds: string[]) {
+export function findNodes(db: PGDB, workflowIds: string[]) {
 	return db
 		.select({
 			workflowId: agentGraphNodes.agentGraphId,
 			nodeKey: agentGraphNodes.nodeKey,
 			nodeType: agentGraphNodes.nodeType,
+			inputKey: agentGraphNodes.inputKey,
 			outputKey: agentGraphNodes.outputKey,
 			config: agentGraphNodes.config,
+			// The names are written out, because Drizzle leaves the table out of them.
+			toolNames: sql<string[]>`ARRAY(
+				SELECT tool.name FROM agent_graph_node_tools link
+				JOIN tools tool ON tool.id = link.tool_id
+				WHERE link.agent_graph_node_id = agent_graph_nodes.id
+			)`,
 		})
 		.from(agentGraphNodes)
 		.where(inArray(agentGraphNodes.agentGraphId, workflowIds))
@@ -256,7 +273,7 @@ function documentIdsOf(run: CurrentRun) {
 	return Array.isArray(run.document_ids) ? run.document_ids.filter(isId) : [];
 }
 
-function groupBy<Row>(rows: Row[], keyOf: (row: Row) => string) {
+export function groupBy<Row>(rows: Row[], keyOf: (row: Row) => string) {
 	const groups = new Map<string, Row[]>();
 	for (const row of rows) {
 		const group = groups.get(keyOf(row));
@@ -328,18 +345,23 @@ async function describeLines(
 	return lines.map(({ run, runIds }): ResultLine => {
 		const documentIds = documentIdsOf(run);
 		const document = documentsById.get((documentIds[0] ?? "").toLowerCase());
+		const { found, reason, failedNodeKey } = describeRun(
+			run,
+			nodesByWorkflow.get(run.workflow_id) ?? [],
+			outputsByRun.get(run.id) ?? {},
+			(stepsByRun.get(run.id) ?? []).map((step) => step.nodeKey),
+		);
 		return {
 			runId: run.id,
 			runCount: runIds.length,
 			workflowId: run.workflow_id,
 			workflowName: run.workflow_name,
 			state: run.state,
-			...describeRun(
-				run,
-				nodesByWorkflow.get(run.workflow_id) ?? [],
-				outputsByRun.get(run.id) ?? {},
-				(stepsByRun.get(run.id) ?? []).map((step) => step.nodeKey),
-			),
+			answer: found?.answer ?? null,
+			question: found?.question ?? null,
+			confidence: found?.confidence ?? null,
+			reason,
+			failedNodeKey,
 			startedAt: new Date(run.started_at).toISOString(),
 			finishedAt: run.finished_at && new Date(run.finished_at).toISOString(),
 			document: document
@@ -357,22 +379,17 @@ async function describeLines(
 	});
 }
 
-function describeRun(
+export function describeRun(
 	run: CurrentRun,
 	nodes: ResultNode[],
 	outputs: Record<string, unknown>,
 	ran: string[],
-): Pick<
-	ResultLine,
-	"answer" | "question" | "confidence" | "reason" | "failedNodeKey"
-> {
-	const nothing = {
-		answer: null,
-		question: null,
-		confidence: null,
-		reason: null,
-		failedNodeKey: null,
-	};
+): {
+	found: FoundAnswer | null;
+	reason: string | null;
+	failedNodeKey: string | null;
+} {
+	const nothing = { found: null, reason: null, failedNodeKey: null };
 	if (run.state === "running") return nothing;
 	if (run.state === "failed") {
 		const failure = describeFailure(run.error, run.stopped_node_key);
@@ -390,7 +407,7 @@ function describeRun(
 			outputs,
 			ran,
 		);
-		return { ...nothing, ...review.answer, reason: review.reason };
+		return { ...nothing, found: review.answer, reason: review.reason };
 	}
-	return { ...nothing, ...findAnswer(nodes, outputs, ran) };
+	return { ...nothing, found: findAnswer(nodes, outputs, ran) };
 }

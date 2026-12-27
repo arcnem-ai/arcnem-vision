@@ -35,6 +35,19 @@ export function exactTime(iso: string) {
 		: `${day.format(date)}, ${time.format(date)}`;
 }
 
+/** "Today 09:42", or "23 Dec, 09:42" for another day. */
+export function dayAndTime(iso: string) {
+	return isToday(iso) ? `Today ${exactTime(iso)}` : exactTime(iso);
+}
+
+/** "24 Dec 2026, 09:42" */
+export function fullTime(iso: string) {
+	return new Date(iso).toLocaleString("en-GB", {
+		dateStyle: "medium",
+		timeStyle: "short",
+	});
+}
+
 /** "Thursday 24 December" */
 export function today() {
 	return longDay.format(new Date()).replace(",", "");

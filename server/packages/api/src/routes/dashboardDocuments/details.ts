@@ -1,5 +1,10 @@
 import { schema } from "@arcnem-vision/db";
-import type { DocumentFindingsResponse } from "@arcnem-vision/shared";
+import {
+	type DocumentFindingsResponse,
+	type DocumentPublication,
+	type DocumentResultsResponse,
+	documentPublicationInputSchema,
+} from "@arcnem-vision/shared";
 import { desc, eq, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import {
@@ -11,16 +16,28 @@ import {
 	toOCRResultItem,
 	toSegmentedResultItem,
 } from "@/lib/dashboard-documents";
+import { getPublicDocumentURL } from "@/lib/document-api";
 import {
 	buildDocumentProcessUploadEventData,
 	DOCUMENT_PROCESS_UPLOAD_EVENT,
 } from "@/lib/document-uploads/processing-event";
-import { readId } from "@/lib/request-validation";
+import { readId, readValidatedBody } from "@/lib/request-validation";
+import { listDocumentResults } from "@/lib/run-results/document-results";
 import { findActiveWorkflowById } from "@/lib/workflow-run-availability";
 import { requireSession } from "@/middleware/requireSession";
 import type { HonoServerContext } from "@/types/serverContext";
 
-const { documentOCRResults, models } = schema;
+const { documentOCRResults, documents, models } = schema;
+
+function toPublication(document: {
+	objectKey: string;
+	visibility: string;
+}): DocumentPublication {
+	return {
+		isPublished: document.visibility === "public",
+		publicUrl: getPublicDocumentURL(document),
+	};
+}
 
 export function registerDashboardDocumentDetailRoutes(
 	router: Hono<HonoServerContext>,
@@ -44,6 +61,83 @@ export function registerDashboardDocumentDetailRoutes(
 		}
 
 		return c.json(document);
+	});
+
+	router.get(
+		"/dashboard/documents/:id/publication",
+		requireSession,
+		async (c) => {
+			const requested = readId(c, "documentId", c.req.param("id"));
+			if (!requested.ok) return requested.response;
+			const access = await resolveAccessibleDashboardDocument(c, requested.id);
+			if ("message" in access) {
+				return c.json({ message: access.message }, access.status);
+			}
+
+			const [document] = await c
+				.get("dbClient")
+				.select({
+					objectKey: documents.objectKey,
+					visibility: documents.visibility,
+				})
+				.from(documents)
+				.where(eq(documents.id, requested.id));
+			return document
+				? c.json(toPublication(document))
+				: c.json({ message: "Document not found" }, 404);
+		},
+	);
+
+	// Published is the visibility "public" of the service API. A picture that is
+	// taken back belongs to the organization again, like a dashboard upload. One that
+	// was not published keeps its visibility: "private" must not become wider.
+	router.put(
+		"/dashboard/documents/:id/publication",
+		requireSession,
+		async (c) => {
+			const requested = readId(c, "documentId", c.req.param("id"));
+			if (!requested.ok) return requested.response;
+			const parsed = await readValidatedBody(c, documentPublicationInputSchema);
+			if (!parsed.ok) return parsed.response;
+			const access = await resolveAccessibleDashboardDocument(c, requested.id);
+			if ("message" in access) {
+				return c.json({ message: access.message }, access.status);
+			}
+
+			const [document] = await c
+				.get("dbClient")
+				.update(documents)
+				.set({
+					visibility: parsed.data.isPublished
+						? "public"
+						: sql`CASE WHEN ${documents.visibility} = 'public' THEN 'org' ELSE ${documents.visibility} END`,
+				})
+				.where(eq(documents.id, requested.id))
+				.returning({
+					objectKey: documents.objectKey,
+					visibility: documents.visibility,
+				});
+			return document
+				? c.json(toPublication(document))
+				: c.json({ message: "Document not found" }, 404);
+		},
+	);
+
+	router.get("/dashboard/documents/:id/results", requireSession, async (c) => {
+		const requested = readId(c, "documentId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+		const access = await resolveAccessibleDashboardDocument(c, requested.id);
+		if ("message" in access) {
+			return c.json({ message: access.message }, access.status);
+		}
+
+		return c.json({
+			results: await listDocumentResults(c.get("dbClient"), {
+				// The runs keep the ID as text, in lower case.
+				documentId: requested.id.toLowerCase(),
+				organizationId: access.document.organizationId,
+			}),
+		} satisfies DocumentResultsResponse);
 	});
 
 	router.post("/dashboard/documents/:id/run", requireSession, async (c) => {

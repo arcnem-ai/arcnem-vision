@@ -14,8 +14,10 @@ export type DashboardSearch = {
 export type PicturesSearch = {
 	/** What the person searched for. */
 	q?: string;
-	/** The picture that is open. */
-	picture?: string;
+	/** The project whose pictures are shown; all without it. */
+	project?: string;
+	/** The API key that sent the pictures, or `dashboard-uploads`. */
+	source?: string;
 };
 
 /** Both together name one line of equal failures on the overview. */
@@ -44,9 +46,12 @@ function readText(value: unknown) {
 export function parsePicturesSearch(
 	search: Record<string, unknown>,
 ): PicturesSearch {
-	const q = readText(search.q);
-	const picture = readText(search.picture);
-	return { ...(q ? { q } : {}), ...(picture ? { picture } : {}) };
+	const found = {
+		q: readText(search.q),
+		project: readText(search.project),
+		source: readText(search.source),
+	};
+	return Object.fromEntries(Object.entries(found).filter(([, text]) => text));
 }
 
 export function parseRunsSearch(search: Record<string, unknown>): RunsSearch {

@@ -10,8 +10,10 @@ import {
 export type ResultNode = {
 	nodeKey: string;
 	nodeType: string;
+	inputKey: string | null;
 	outputKey: string | null;
 	config: unknown;
+	toolNames: string[];
 };
 
 type JSONObject = Record<string, unknown>;
@@ -20,7 +22,12 @@ export type Answer = {
 	answer: string;
 	question: string;
 	confidence: ResultConfidence | null;
+	// Why, in the words of the model.
+	explanation: string | null;
 };
+
+// An answer and the node that gave it.
+export type FoundAnswer = Answer & { nodeKey: string };
 
 const isObject = (value: unknown): value is JSONObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -28,7 +35,9 @@ const isObject = (value: unknown): value is JSONObject =>
 const isText = (value: unknown): value is string =>
 	typeof value === "string" && value.trim() !== "";
 
-const configOf = (node: ResultNode) =>
+const textOrNull = (value: unknown) => (isText(value) ? value.trim() : null);
+
+export const configOf = (node: ResultNode) =>
 	isObject(node.config) ? node.config : {};
 
 const percent = (confidence: number) => `${Math.round(confidence * 100)}%`;
@@ -59,7 +68,12 @@ function decisionAnswer(name: string, value: unknown): Answer | null {
 	} else {
 		return null;
 	}
-	return { answer, question: humanize(name), confidence: sureness(value) };
+	return {
+		answer,
+		question: humanize(name),
+		confidence: sureness(value),
+		explanation: textOrNull(value.reason),
+	};
 }
 
 // A decision node can ask many questions. The first one is the line's answer.
@@ -94,12 +108,14 @@ function structuredAnswer(output: JSONObject): Answer | null {
 	const level = output.confidence;
 	const confidence =
 		level === "low" || level === "medium" || level === "high" ? level : null;
+	const explanation = textOrNull(output.observation_text);
 	const verdict = VERDICT_FIELDS.find((field) => asksForReview(output[field]));
 	if (verdict) {
 		return {
 			answer: humanize(String(output[verdict])),
 			question: humanize(verdict.replace("_type", "")),
 			confidence,
+			explanation,
 		};
 	}
 	if (isText(output.finding_type)) {
@@ -107,6 +123,7 @@ function structuredAnswer(output: JSONObject): Answer | null {
 			answer: humanize(output.finding_type),
 			question: "Finding",
 			confidence,
+			explanation,
 		};
 	}
 	const list = Object.entries(output).find(([, value]) => Array.isArray(value));
@@ -115,6 +132,7 @@ function structuredAnswer(output: JSONObject): Answer | null {
 			answer: String((list[1] as unknown[]).length),
 			question: humanize(list[0]),
 			confidence,
+			explanation,
 		};
 	}
 	for (const [key, value] of Object.entries(output)) {
@@ -124,6 +142,7 @@ function structuredAnswer(output: JSONObject): Answer | null {
 				answer: value ? "Yes" : "No",
 				question: humanize(key),
 				confidence,
+				explanation,
 			};
 		}
 		if (typeof value === "number" || isText(value)) {
@@ -131,6 +150,7 @@ function structuredAnswer(output: JSONObject): Answer | null {
 				answer: shorten(String(value)),
 				question: humanize(key),
 				confidence,
+				explanation,
 			};
 		}
 	}
@@ -144,7 +164,7 @@ export function findAnswer(
 	nodes: ResultNode[],
 	outputs: JSONObject,
 	ranNodeKeys: string[],
-): Answer | null {
+): FoundAnswer | null {
 	const lastRun = (node: ResultNode) => ranNodeKeys.lastIndexOf(node.nodeKey);
 	const latestFirst = [...nodes].sort((a, b) => lastRun(b) - lastRun(a));
 	const outputOf = (node: ResultNode) =>
@@ -155,7 +175,7 @@ export function findAnswer(
 	) => {
 		for (const node of latestFirst) {
 			const answer = types.includes(node.nodeType) ? read(node) : null;
-			if (answer) return answer;
+			if (answer) return { ...answer, nodeKey: node.nodeKey };
 		}
 		return null;
 	};
@@ -174,6 +194,7 @@ export function findAnswer(
 						answer: matched ? "Yes" : "No",
 						question: humanize(node.outputKey),
 						confidence: null,
+						explanation: null,
 					}
 				: null;
 		}) ??
@@ -188,6 +209,7 @@ export function findAnswer(
 						answer: memberLabel(chosen, members.map(String)),
 						question: "Route",
 						confidence: null,
+						explanation: null,
 					}
 				: null;
 		}) ??
@@ -198,6 +220,7 @@ export function findAnswer(
 						answer: shorten(text),
 						question: humanize(node.outputKey),
 						confidence: null,
+						explanation: null,
 					}
 				: null;
 		})
@@ -210,8 +233,12 @@ export function describeReview(
 	nodes: ResultNode[],
 	outputs: JSONObject,
 	ranNodeKeys: string[],
-): { answer: Answer | null; reason: string } {
+): { answer: FoundAnswer | null; reason: string } {
 	const usual = findAnswer(nodes, outputs, ranNodeKeys);
+	const from = (answer: Answer | null, outputKey: string) => {
+		const writer = nodes.find((node) => node.outputKey === outputKey);
+		return answer && { ...answer, nodeKey: writer?.nodeKey ?? "" };
+	};
 
 	if (review.cause === "gate") {
 		const nodeKey = review.key.slice(CONDITION_NEXT_PREFIX.length);
@@ -224,7 +251,7 @@ export function describeReview(
 			: null;
 		const stopped = `the run stopped at the ${nodeLabel(nodeKey)} step`;
 		return {
-			answer: read ?? usual,
+			answer: from(read, String(config.source_key)) ?? usual,
 			reason:
 				read && typeof read.confidence === "number"
 					? `${read.question}? ${read.answer}, ${percent(read.confidence)} sure, so ${stopped}`
@@ -239,7 +266,7 @@ export function describeReview(
 			? decisionAnswer(question, source[question])
 			: null;
 		return {
-			answer: read ?? usual,
+			answer: from(read, review.key) ?? usual,
 			reason:
 				read && typeof read.confidence === "number"
 					? `${read.question}? Not sure, ${percent(read.confidence)}`
@@ -257,7 +284,7 @@ export function describeReview(
 		(field) => output?.[field] === "needs_better_image",
 	);
 	return {
-		answer: output ? structuredAnswer(output) : usual,
+		answer: output ? from(structuredAnswer(output), review.key) : usual,
 		reason:
 			said?.trim() ??
 			(wantsPicture

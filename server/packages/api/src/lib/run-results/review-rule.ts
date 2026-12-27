@@ -128,8 +128,12 @@ type Since = ReturnType<typeof sql> | null;
 // The organization's runs with what the rule needs to know of their workflow: the
 // keys its nodes write, the answers that its conditions read, and whether any node
 // can cause a review at all. Opening the states is most of the work, so OFFSET 0
-// makes PostgreSQL apply the organization first.
-const organizationRuns = (organizationId: string, since: Since) => sql`
+// makes PostgreSQL apply the organization, the start and the document first. The
+// document is compared with the expression of agent_graph_runs_document_id_idx.
+const organizationRuns = (
+	organizationId: string,
+	{ since, documentId }: { since?: Since; documentId?: string },
+) => sql`
 	SELECT run.*, workflow.name AS workflow_name, workflow.output_keys,
 		workflow.gated_answers, workflow.can_need_review
 	FROM (
@@ -155,6 +159,14 @@ const organizationRuns = (organizationId: string, since: Since) => sql`
 	) workflow
 	JOIN agent_graph_runs run ON run.agent_graph_id = workflow.id
 		${since ? sql`AND run.started_at >= ${since}` : sql``}
+		${
+			documentId
+				? sql`AND coalesce(
+					run.initial_state #>> '{scope,documentIds,0}',
+					run.initial_state ->> 'document_id'
+				) = ${documentId}`
+				: sql``
+		}
 	OFFSET 0`;
 
 // Where a failed run stopped. One that was cut off has no failed step, only a
@@ -169,40 +181,50 @@ const stoppedNodeKey = sql`
 	ORDER BY coalesce(jsonb_exists(step.state_delta, 'error'), false) DESC, step.step_order DESC
 	LIMIT 1`;
 
+// The given runs, each with its state.
+const withStates = (runs: ReturnType<typeof sql>) => sql`
+	SELECT line.*, stopped.node_key AS stopped_node_key
+	FROM (
+		SELECT
+			run.id,
+			run.agent_graph_id AS workflow_id,
+			run.workflow_name,
+			run.started_at,
+			run.finished_at,
+			run.error,
+			run.document_ids,
+			review.cause,
+			review.key AS cause_key,
+			review.question AS cause_question,
+			CASE
+				WHEN run.status IN (${textList(ACTIVE_RUN_STATUSES)}) THEN 'running'
+				WHEN run.status = 'failed' THEN 'failed'
+				WHEN review.cause IS NOT NULL THEN 'needs_review'
+				ELSE 'done'
+			END AS state
+		FROM (${runs}) run
+		LEFT JOIN LATERAL (${reviewCause}) review ON true
+	) line
+	LEFT JOIN LATERAL (${stoppedNodeKey}) stopped ON true`;
+
 // The organization's runs that nothing newer replaces, each with its state.
-export function currentRuns(organizationId: string, since: Since) {
-	return sql`
-		SELECT line.*, stopped.node_key AS stopped_node_key
+export const currentRuns = (organizationId: string, since: Since) =>
+	withStates(sql`
+		SELECT run.*
 		FROM (
-			SELECT
-				run.id,
-				run.agent_graph_id AS workflow_id,
-				run.workflow_name,
-				run.started_at,
-				run.finished_at,
-				run.error,
-				run.document_ids,
-				review.cause,
-				review.key AS cause_key,
-				review.question AS cause_question,
-				CASE
-					WHEN run.status IN (${textList(ACTIVE_RUN_STATUSES)}) THEN 'running'
-					WHEN run.status = 'failed' THEN 'failed'
-					WHEN review.cause IS NOT NULL THEN 'needs_review'
-					ELSE 'done'
-				END AS state
+			SELECT run.*, run.document_ids ->> 0 IS NULL OR row_number() OVER (
+				PARTITION BY run.agent_graph_id, run.document_ids
+				ORDER BY run.started_at DESC, run.id DESC
+			) = 1 AS is_latest
 			FROM (
-				SELECT run.*, run.document_ids ->> 0 IS NULL OR row_number() OVER (
-					PARTITION BY run.agent_graph_id, run.document_ids
-					ORDER BY run.started_at DESC, run.id DESC
-				) = 1 AS is_latest
-				FROM (
-					SELECT run.*, ${documentIds} AS document_ids
-					FROM (${organizationRuns(organizationId, since)}) run
-				) run
+				SELECT run.*, ${documentIds} AS document_ids
+				FROM (${organizationRuns(organizationId, { since })}) run
 			) run
-			LEFT JOIN LATERAL (${reviewCause}) review ON true
-			WHERE run.is_latest
-		) line
-		LEFT JOIN LATERAL (${stoppedNodeKey}) stopped ON true`;
-}
+		) run
+		WHERE run.is_latest`);
+
+// Every run whose first document is the given one, each with its state.
+export const documentRuns = (organizationId: string, documentId: string) =>
+	withStates(sql`
+		SELECT run.*, ${documentIds} AS document_ids
+		FROM (${organizationRuns(organizationId, { documentId })}) run`);

@@ -1,4 +1,10 @@
-export type { JSONValue } from "@arcnem-vision/shared";
+export type {
+	DocumentFindings,
+	DocumentNeighbors,
+	DocumentPublication,
+	DocumentResult,
+	JSONValue,
+} from "@arcnem-vision/shared";
 
 export type DocumentItem = {
 	id: string;

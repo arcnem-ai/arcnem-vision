@@ -7,7 +7,12 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { Window } from "happy-dom";
 import type { ReactNode } from "react";
-import type { DocumentItem } from "@/features/documents/types";
+import type {
+	DocumentFindings,
+	DocumentItem,
+	DocumentResult,
+	OCRResultItem,
+} from "@/features/documents/types";
 import type { Overview, ResultLine } from "@/features/overview/types";
 import type { RunItem } from "@/features/runs/types";
 
@@ -106,6 +111,9 @@ const { ProjectAPIKeysPanel } = await import(
 );
 const { DocumentGalleryPanel } = await import(
 	"@/features/documents/components/document-gallery-panel"
+);
+const { PicturePage } = await import(
+	"@/features/documents/components/picture-page"
 );
 const { RunsPanel } = await import("@/features/runs/components/runs-panel");
 const documentsData = await import(
@@ -292,7 +300,7 @@ function gallery(
 	nextCursor: string | null = null,
 	searchQuery = "",
 	searchRun = 0,
-	openPictureId?: string,
+	openPicture: ReactNode = null,
 ) {
 	return (
 		<DocumentGalleryPanel
@@ -302,13 +310,14 @@ function gallery(
 			projects={dashboardData().projects}
 			workflowApiKeys={[]}
 			serviceApiKeys={[]}
-			workflows={[]}
 			showArchived={false}
 			searchQuery={searchQuery}
 			searchRun={searchRun}
 			onClearSearch={() => {}}
-			openPictureId={openPictureId}
-			onPictureClosed={() => {}}
+			filters={{}}
+			onFiltersChange={() => {}}
+			onAdded={() => {}}
+			openPicture={openPicture}
 		/>
 	);
 }
@@ -317,11 +326,61 @@ function shownDocuments(container: Element) {
 	return [...container.querySelectorAll("img")].map((image) => image.alt);
 }
 
-function answerDocumentDetails() {
+function picturePage(id: string) {
+	return (
+		<PicturePage
+			key={id}
+			pictureId={id}
+			filters={{}}
+			dashboard={dashboardData()}
+		/>
+	);
+}
+
+const RUN_ENDED_AT = "2026-12-01T00:00:09.000Z";
+
+const priceResult: DocumentResult = {
+	runId: "run-1",
+	workflowId: "workflow-1",
+	workflowName: "Price Sign Check",
+	state: "done",
+	question: "Prices readable",
+	answer: "Yes",
+	confidence: 0.97,
+	reason: null,
+	failedNodeKey: null,
+	explanation: "Each sign was read in full.",
+	decidedFrom: ["text"],
+	steps: [],
+	startedAt: CREATED_AT,
+	finishedAt: RUN_ENDED_AT,
+};
+
+function answerDocumentDetails({
+	results = [],
+	found = [],
+	ocrResults = [],
+}: {
+	results?: DocumentResult[];
+	found?: DocumentFindings[];
+	ocrResults?: OCRResultItem[];
+} = {}) {
+	answers.set(documentsData.getDocumentResults, () => ({ results }));
+	answers.set(documentsData.getDocumentFindings, () => ({ results: found }));
+	answers.set(documentsData.getDocumentPublication, () => ({
+		isPublished: false,
+		publicUrl: null,
+	}));
+	answers.set(documentsData.getDocumentNeighbors, () => ({
+		previousId: null,
+		nextId: "b",
+		position: 1,
+		total: 2,
+	}));
 	answers.set(documentsData.getDocument, ({ data }) =>
 		documentItem(data.documentId as string),
 	);
-	answers.set(documentsData.getDocumentOCRResults, () => ({ ocrResults: [] }));
+	answers.set(documentsData.getDocumentOCRResults, () => ({ ocrResults }));
 	answers.set(documentsData.getDocumentSegmentations, () => ({
 		segmentedResults: [],
 	}));
@@ -596,33 +655,163 @@ test("loaded pages survive a loader run, which still adds new documents", async 
 	expect(calls.at(-1)?.data).toEqual({ cursor: "after-c" });
 });
 
-test("opening and closing a document does not handle the last event again", async () => {
+test("opening and closing a picture does not handle the last event again", async () => {
 	answerDocumentDetails();
-	const { container } = await mount(() => gallery(["a", "b"]));
+	let isOpen = false;
+	const { container, render } = await mount(() =>
+		gallery(["a", "b"], null, "", 0, isOpen ? picturePage("b") : null),
+	);
 	await send({ reason: "description-upserted", documentId: "a" });
 	expect(countCalls(documentsData.getDocument)).toBe(1);
 
-	await click(container.querySelector('img[alt="about b"]')?.closest("button"));
-	await click(document.querySelector('button[aria-label="Close picture"]'));
+	isOpen = true;
+	await render();
+	expect(container.querySelector("h1")?.textContent).toBe("b.png");
+	isOpen = false;
+	await render();
 
-	expect(countCalls(documentsData.getDocument)).toBe(1);
+	// The page read its own picture, once.
+	expect(calls.map((call) => call.data.documentId).slice(1)).not.toContain("a");
+	expect(countCalls(documentsData.getDocument)).toBe(2);
 	expect(countCalls(documentsData.getDocumentOCRResults)).toBe(1);
+	expect(shownDocuments(container)).toEqual(["about a", "about b"]);
 });
 
-test("opening a document does not catch up again after a reconnect", async () => {
+test("opening a picture does not catch up again after a reconnect", async () => {
 	answerDocumentDetails();
 	answers.set(documentsData.getDocuments, () => ({
 		documents: [documentItem("a")],
 		nextCursor: null,
 	}));
-	const { container } = await mount(() => gallery(["a"]));
+	let isOpen = false;
+	const { render } = await mount(() =>
+		gallery(["a"], null, "", 0, isOpen ? picturePage("a") : null),
+	);
 	await reconnect();
 	await reconnect();
 	expect(countCalls(documentsData.getDocuments)).toBe(1);
 
-	await click(container.querySelector("img")?.closest("button"));
+	isOpen = true;
+	await render();
 
 	expect(countCalls(documentsData.getDocuments)).toBe(1);
+	expect(countCalls(documentsData.getDocumentResults)).toBe(1);
+});
+
+const rowNames = (container: Element) =>
+	[...container.querySelectorAll("[data-row]")].map((row) => row.textContent);
+
+async function press(key: string) {
+	await act(async () => {
+		document.activeElement?.dispatchEvent(
+			new page.KeyboardEvent("keydown", {
+				key,
+				bubbles: true,
+				cancelable: true,
+			}) as unknown as Event,
+		);
+	});
+}
+
+test("the arrow keys go through what was found, from one list to the next", async () => {
+	answerDocumentDetails({
+		results: [priceResult],
+		found: [
+			{
+				source: "ocr",
+				id: "ocr-1",
+				runId: "run-1",
+				createdAt: CREATED_AT,
+				modelLabel: null,
+				findings: [
+					{
+						kind: "text",
+						label: "Title",
+						text: "KIWI",
+						confidence: 0.9,
+						box: [0.1, 0.1, 0.2, 0.2],
+					},
+				],
+			},
+			{
+				source: "segmentation",
+				id: "segmentation-1",
+				runId: "run-1",
+				createdAt: CREATED_AT,
+				modelLabel: null,
+				findings: [
+					{
+						kind: "area",
+						label: "Oranges",
+						text: null,
+						confidence: 0.98,
+						box: [0.5, 0.5, 0.9, 0.9],
+					},
+				],
+			},
+		],
+	});
+	const { container } = await mount(() => picturePage("a"));
+	expect(rowNames(container)).toEqual(["KIWI90%", "Oranges98%"]);
+	const current = () =>
+		container.querySelector("[aria-current]")?.textContent ?? null;
+	// One press of Tab reaches the lists.
+	const stops = container.querySelectorAll<HTMLElement>(
+		'[data-row][tabindex="0"]',
+	);
+	expect(stops).toHaveLength(1);
+
+	await act(async () => stops[0]?.focus());
+	expect(current()).toBe("KIWI90%");
+	await press("ArrowDown");
+	expect(current()).toBe("Oranges98%");
+	await press("ArrowDown");
+	expect(current()).toBe("Oranges98%");
+	await press("Home");
+	expect(current()).toBe("KIWI90%");
+	await press("Escape");
+	expect(current()).toBeNull();
+});
+
+test("a result from before places shows its text and offers no outlines", async () => {
+	answerDocumentDetails({
+		results: [priceResult],
+		found: [
+			{
+				source: "ocr",
+				id: "ocr-1",
+				runId: null,
+				createdAt: CREATED_AT,
+				modelLabel: null,
+				findings: null,
+			},
+		],
+		ocrResults: [
+			{
+				ocrResultId: "ocr-1",
+				text: "USAID\nSAFETY FIRST",
+				createdAt: CREATED_AT,
+			} as unknown as OCRResultItem,
+		],
+	});
+	const { container } = await mount(() => picturePage("a"));
+	expect(container.textContent).toContain("SAFETY FIRST");
+	expect(rowNames(container)).toEqual([]);
+	expect(container.textContent).not.toContain("On the picture");
+});
+
+test("a failed run offers to run again and not to publish", async () => {
+	answerDocumentDetails({
+		results: [{ ...priceResult, state: "failed", answer: null }],
+	});
+	const { container } = await mount(() => picturePage("a"));
+	expect(container.textContent).toContain("Failed");
+	expect(buttonWith(container, "Publish")).toBeUndefined();
+
+	await unmount?.();
+	answerDocumentDetails({ results: [priceResult] });
+	const { container: done } = await mount(() => picturePage("a"));
+	expect(buttonWith(done, "Publish result")).toBeDefined();
 });
 
 test("the gallery catches up on what happened while another tab was open", async () => {
@@ -778,7 +967,7 @@ async function mountOverview(answer: () => Overview) {
 	});
 	const overviewRouter = createRouter({
 		routeTree: root.addChildren(
-			["/pictures", "/runs", "/keys"].map((path) =>
+			["/pictures", "/pictures/$pictureId", "/runs", "/keys"].map((path) =>
 				createRoute({ getParentRoute: () => root, path }),
 			),
 		),
@@ -964,14 +1153,9 @@ test("nothing that needs a person, no pictures, and a failed answer", async () =
 
 test("the address opens a picture that the gallery has not loaded", async () => {
 	answerDocumentDetails();
-	const { container } = await mount(() => gallery(["a"], null, "", 0, "old"));
-	expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-		"about old",
+	const { container } = await mount(() =>
+		gallery(["a"], null, "", 0, picturePage("old")),
 	);
-	expect(shownDocuments(container)).toEqual(["about a"]);
-
-	await click(document.querySelector('button[aria-label="Close picture"]'));
-	expect(document.querySelector('[role="dialog"]')).toBeNull();
-	// Radix gives the focus back in a timer.
-	await act(() => Bun.sleep(10));
+	expect(container.querySelector("h1")?.textContent).toBe("old.png");
+	expect(container.textContent).toContain("about old");
 });

@@ -14,6 +14,7 @@ export {
 	toSegmentedResultItem,
 } from "./presenters";
 export {
+	findDashboardDocumentNeighbors,
 	findDashboardProjectUploadTarget,
 	findIssuedDashboardUpload,
 	listDashboardDocumentPage,

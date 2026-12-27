@@ -52,11 +52,9 @@ function CitationCard({ citation }: { citation: DocumentChatCitation }) {
 export function DocumentCollectionChat({
 	organizationId,
 	organizationName,
-	isLauncherHidden,
 }: {
 	organizationId: string;
 	organizationName: string;
-	isLauncherHidden: boolean;
 }) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [draft, setDraft] = useState("");
@@ -100,12 +98,6 @@ export function DocumentCollectionChat({
 		},
 	});
 	const latestMessageId = messages[messages.length - 1]?.id;
-
-	useEffect(() => {
-		if (isLauncherHidden) {
-			setIsOpen(false);
-		}
-	}, [isLauncherHidden]);
 
 	useEffect(() => {
 		if (!isOpen) {
@@ -154,7 +146,7 @@ export function DocumentCollectionChat({
 
 	return (
 		<>
-			{!isLauncherHidden && !isOpen ? (
+			{!isOpen ? (
 				<Button
 					variant="outline"
 					onClick={() => setIsOpen(true)}
