@@ -179,7 +179,7 @@ func BuildDecisionNode(snapshotNode *SnapshotNode, decider clients.Decider) (*No
 			if err != nil {
 				return nil, fmt.Errorf("decision node %q: encode answers: %w", nodeKey, err)
 			}
-			provenance, err := plainJSONValue(map[string]any{
+			record := map[string]any{
 				"provider":   provider,
 				"model":      modelName,
 				"adapter":    adapter,
@@ -191,7 +191,11 @@ func BuildDecisionNode(snapshotNode *SnapshotNode, decider clients.Decider) (*No
 					"cache_write_tokens":  result.Usage.CacheWriteTokens,
 				},
 				"latency_ms": latency.Milliseconds(),
-			})
+			}
+			if result.Model != "" {
+				record["model_version"] = result.Model
+			}
+			provenance, err := plainJSONValue(record)
 			if err != nil {
 				return nil, fmt.Errorf("decision node %q: encode provenance: %w", nodeKey, err)
 			}

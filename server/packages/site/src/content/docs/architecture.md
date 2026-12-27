@@ -91,7 +91,7 @@ type Decider interface {
 }
 ```
 
-The model record's `config.decision_adapter` picks the adapter, and there is no fallback. The first adapter, `openai_decisions`, calls OpenAI's `POST /v1/decisions` with `gpt-6-luna`. Every adapter's result goes through the same checks before it reaches state. Worker and supervisor nodes need OpenAI or Anthropic chat models; decision nodes need a model whose adapter is known for its provider. See [Decision Nodes](/guides/decision-nodes/) for question types, routing, and adding an adapter.
+The model record's `config.decision_adapter` picks the adapter, and there is no fallback. `openai_decisions` calls OpenAI's `POST /v1/decisions` with `gpt-6-luna`, and `typesafe_systemone` calls TypeSafe's `POST /v1/systemone` with `jev-1.16.0`. Every adapter's result goes through the same checks before it reaches state. Worker and supervisor nodes need OpenAI or Anthropic chat models; decision nodes need a model whose adapter is known for its provider. See [Decision Nodes](/guides/decision-nodes/) for question types, routing, and adding an adapter.
 
 State reducers can also be defined in the graph schema so keys append or overwrite predictably during execution.
 

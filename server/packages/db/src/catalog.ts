@@ -194,6 +194,14 @@ export const CATALOG_MODELS = {
 		type: "decision",
 		config: { decision_adapter: "openai_decisions" },
 	},
+	jev116Decisions: {
+		provider: "TYPESAFE",
+		// Pinned: jev-latest moves between versions.
+		name: "jev-1.16.0",
+		version: "",
+		type: "decision",
+		config: { decision_adapter: "typesafe_systemone" },
+	},
 	semanticSegmentation: {
 		provider: "REPLICATE",
 		name: "cjwbw/semantic-segment-anything",

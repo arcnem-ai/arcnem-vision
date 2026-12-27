@@ -5,10 +5,12 @@ type DecisionAnswerRow = {
 	type: string;
 	answer: string;
 	confidence: string;
+	probabilities: string;
 };
 
 export type DecisionSummary = {
 	rows: DecisionAnswerRow[];
+	answeredBy: string | null;
 	inputTokens: number | null;
 	latencyMs: number | null;
 };
@@ -27,25 +29,59 @@ function readNumber(value: unknown) {
 	return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function describeAnswer(type: string, answer: Record<string, unknown>) {
+function readText(value: unknown) {
+	return typeof value === "string" && value ? value : null;
+}
+
+/** Stored JSON loses its key order, so the question's options give the order. */
+function formatProbabilities(value: unknown, options: unknown) {
+	if (!isRecord(value)) return "—";
+	const order = (Array.isArray(options) ? options : []).map((option) =>
+		isRecord(option) ? option.value : undefined,
+	);
+	const position = (name: string) => {
+		const index = order.indexOf(name);
+		return index === -1 ? order.length : index;
+	};
+	const names = Object.keys(value).sort((a, b) => position(a) - position(b));
+	return (
+		names.map((name) => `${name} ${formatNumber(value[name])}`).join(" · ") ||
+		"—"
+	);
+}
+
+function describeAnswer(
+	type: string,
+	answer: Record<string, unknown>,
+	question: Record<string, unknown>,
+) {
 	switch (type) {
 		case "predicate":
 			return {
 				answer: formatNumber(answer.probability),
-				confidence: formatNumber(answer.probability),
+				confidence: "—",
+				probabilities: formatProbabilities({ true: answer.probability }, []),
 			};
 		case "choice":
 			return {
 				answer: typeof answer.choice === "string" ? answer.choice : "—",
 				confidence: formatNumber(answer.confidence),
+				probabilities: formatProbabilities(
+					answer.probabilities,
+					question.choices,
+				),
 			};
 		case "score":
 			return {
 				answer: formatNumber(answer.score),
 				confidence: formatNumber(answer.confidence),
+				probabilities: formatProbabilities(
+					answer.probabilities,
+					question.levels,
+				),
 			};
 		default:
-			return { answer: "—", confidence: "—" };
+			return { answer: "—", confidence: "—", probabilities: "—" };
 	}
 }
 
@@ -70,8 +106,9 @@ export function extractDecisionSummary(
 		isRecord(question) && typeof question.name === "string"
 			? [
 					{
+						...question,
 						name: question.name,
-						type: typeof question.type === "string" ? question.type : "",
+						type: readText(question.type) ?? "",
 					},
 				]
 			: [],
@@ -95,8 +132,20 @@ export function extractDecisionSummary(
 				: {};
 			const type =
 				typeof answer.type === "string" ? answer.type : question.type;
-			return { name: question.name, type, ...describeAnswer(type, answer) };
+			return {
+				name: question.name,
+				type,
+				...describeAnswer(type, answer, question),
+			};
 		}),
+		// Runs from before model_version was recorded only have the model name.
+		answeredBy:
+			[
+				readText(provenance.provider),
+				readText(provenance.model_version) ?? readText(provenance.model),
+			]
+				.filter(Boolean)
+				.join(" / ") || null,
 		inputTokens: readNumber(usage.input_tokens),
 		latencyMs: readNumber(provenance.latency_ms),
 	};
@@ -112,9 +161,8 @@ export function DecisionAnswers({ summary }: { summary: DecisionSummary }) {
 							<th className="px-2 py-1 font-medium">Question</th>
 							<th className="px-2 py-1 font-medium">Type</th>
 							<th className="px-2 py-1 font-medium">Answer</th>
-							<th className="px-2 py-1 font-medium">
-								Probability / confidence
-							</th>
+							<th className="px-2 py-1 font-medium">Confidence</th>
+							<th className="px-2 py-1 font-medium">Probabilities</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -124,12 +172,14 @@ export function DecisionAnswers({ summary }: { summary: DecisionSummary }) {
 								<td className="px-2 py-1">{row.type}</td>
 								<td className="px-2 py-1 tabular-nums">{row.answer}</td>
 								<td className="px-2 py-1 tabular-nums">{row.confidence}</td>
+								<td className="px-2 py-1 tabular-nums">{row.probabilities}</td>
 							</tr>
 						))}
 					</tbody>
 				</table>
 			</div>
 			<p className="text-[11px] text-slate-400">
+				{summary.answeredBy ? `${summary.answeredBy} · ` : null}
 				{summary.inputTokens ?? "—"} input tokens ·{" "}
 				{summary.latencyMs === null ? "—" : `${summary.latencyMs}ms`}
 			</p>

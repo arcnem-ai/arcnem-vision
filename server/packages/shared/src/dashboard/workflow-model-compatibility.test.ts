@@ -4,6 +4,7 @@ import {
 	DECISION_ADAPTERS,
 	getCompatibleDecisionModels,
 	getCompatibleWorkerModels,
+	isJevDecisionModel,
 } from "./workflow-model-compatibility";
 
 function model(
@@ -29,6 +30,8 @@ const catalog = [
 	model("claude", "ANTHROPIC", "chat"),
 	model("other-chat", "REPLICATE", "chat"),
 	model("luna", "OPENAI", "decision", "openai_decisions"),
+	model("jev", "TYPESAFE", "decision", "typesafe_systemone"),
+	model("jev-wrong-provider", "OPENAI", "decision", "typesafe_systemone"),
 	model("wrong-provider", "ANTHROPIC", "decision", "openai_decisions"),
 	model("unknown-adapter", "OPENAI", "decision", "mystery"),
 	model("prototype-key", "OPENAI", "decision", "toString"),
@@ -44,9 +47,21 @@ describe("workflow model compatibility", () => {
 	});
 
 	test("decision models need a known adapter for their provider", () => {
-		expect(DECISION_ADAPTERS).toEqual({ openai_decisions: "OPENAI" });
+		expect(DECISION_ADAPTERS).toEqual({
+			openai_decisions: "OPENAI",
+			typesafe_systemone: "TYPESAFE",
+		});
 		expect(getCompatibleDecisionModels(catalog).map((row) => row.id)).toEqual([
 			"luna",
+			"jev",
 		]);
+	});
+
+	test("only TypeSafe decision models get the Jev guidance", () => {
+		expect(
+			getCompatibleDecisionModels(catalog)
+				.filter(isJevDecisionModel)
+				.map((row) => row.id),
+		).toEqual(["jev"]);
 	});
 });

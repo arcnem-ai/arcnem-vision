@@ -10,6 +10,10 @@ func TestDecisionAdapterSelection(t *testing.T) {
 	if err != nil || adapter != DecisionAdapterOpenAI {
 		t.Fatalf("expected openai_decisions, got %q, %v", adapter, err)
 	}
+	adapter, err = DecisionAdapter("TYPESAFE", `{"decision_adapter":"typesafe_systemone"}`)
+	if err != nil || adapter != DecisionAdapterTypeSafe {
+		t.Fatalf("expected typesafe_systemone, got %q, %v", adapter, err)
+	}
 	for label, tc := range map[string]struct{ provider, config string }{
 		"invalid json":   {"OPENAI", `{`},
 		"missing":        {"OPENAI", `{}`},
@@ -17,6 +21,7 @@ func TestDecisionAdapterSelection(t *testing.T) {
 		"not a string":   {"OPENAI", `{"decision_adapter":3}`},
 		"unknown":        {"OPENAI", `{"decision_adapter":"magic"}`},
 		"wrong provider": {"REPLICATE", `{"decision_adapter":"openai_decisions"}`},
+		"other adapter":  {"OPENAI", `{"decision_adapter":"typesafe_systemone"}`},
 	} {
 		if _, err := DecisionAdapter(tc.provider, tc.config); err == nil {
 			t.Fatalf("%s: DecisionAdapter expected an error", label)

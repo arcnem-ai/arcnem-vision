@@ -92,7 +92,7 @@ Literal input values can be passed with `_const:` (for example `_const:image/png
 
 Click **+ Decision node** in the canvas sidebar to place a `decision` node. In the inspector:
 
-1. Pick a model. The list only shows decision models, meaning models whose `config.decision_adapter` names a known adapter for their provider, such as `gpt-6-luna` with `openai_decisions`.
+1. Pick a model. The list only shows decision models, meaning models whose `config.decision_adapter` names a known adapter for their provider, such as `gpt-6-luna` with `openai_decisions` or `jev-1.16.0` with `typesafe_systemone`. A Jev model shows its known weak spots below the list, and a note that image decisions are experimental.
 2. Set `inputKey` to the state value to judge and choose the input mode: `image_url`, `text`, or `json`.
 3. Set `outputKey`, where the answers will be written.
 4. Add questions in the questions editor. Each question has a name, a type (`predicate`, `choice`, or `score`), and instructions. Choice questions need 2 to 255 unique values; score questions need 2 to 10 unique levels ordered from low to high.

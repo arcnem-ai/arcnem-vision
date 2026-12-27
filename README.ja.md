@@ -44,7 +44,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 - **workerノード**: モデル、プロンプト、入力モード、利用ツールを選べる
 - **toolノード**: 1つのMCPツールを入出力マッピング付きで呼び出せる
 - **supervisorノード**: 担当ワーカー、反復回数の上限、終了先を設定できる
-- **decisionノード**: 1つの状態値について型付きの質問（predicate / choice / score）を投げ、確率付きの回答を構造化された状態として受け取れる。詳しくは[decisionノードガイド](server/packages/site/src/content/docs/ja/guides/decision-nodes.md)を参照
+- **decisionノード**: 1つの状態値について型付きの質問（predicate / choice / score）を投げ、確率付きの回答を構造化された状態として受け取れる。OpenAIまたはTypeSafe AIのJevで動く（Jevでの画像の判定は実験的）。詳しくは[decisionノードガイド](server/packages/site/src/content/docs/ja/guides/decision-nodes.md)を参照
 - **conditionノード**: `contains` / `equals` で状態を判定するか、`gt` / `gte` / `lt` / `lte` で数値を比較して分岐先を明示できる。`source_path` を使うと `sharp.probability` のように構造化された値の中のフィールドを読める
 - **state reducer**: キーごとに追記するか上書きするかを制御できる
 - **テンプレートライブラリ**: 再利用可能な版付きワークフローを保存し、ダッシュボードから編集可能なコピーを起動できる
@@ -150,6 +150,7 @@ cp models/mcp/.env.example          models/mcp/.env
 - **[OpenAI APIキー](https://platform.openai.com/api-keys)** → `models/agents/.env` の `OPENAI_API_KEY`
 - **同じOpenAIキーを使う場合（推奨）** → ダッシュボードのコレクションチャットとAIワークフロー下書き生成用に `server/packages/api/.env` の `OPENAI_API_KEY`
 - **[Anthropic APIキー](https://platform.claude.com/docs/en/manage-claude/api-keys)（任意）** → ワークフローでClaudeを使うなら `models/agents/.env`、チャットや下書き生成をClaudeで動かすなら `server/packages/api/.env` の `ANTHROPIC_API_KEY`
+- **[TypeSafe APIキー](https://console.typesafe.ai)（任意）** → decisionノードでJevを使うなら `models/agents/.env` の `TYPESAFE_API_KEY`
 - **同じOpenAIキー** → 意味検索（MCP、サービスAPI、コレクションチャット）用に `models/mcp/.env` の `OPENAI_API_KEY`
 - **[Replicate APIトークン](https://replicate.com/account/api-tokens)** → `models/mcp/.env` の `REPLICATE_API_TOKEN`
 

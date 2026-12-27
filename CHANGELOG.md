@@ -4,21 +4,26 @@ Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, mi
 
 ## Unreleased
 
-Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider.
+Claude models run workflows, document chat and workflow drafting through the Anthropic API, beside OpenAI models or as the only provider. Decision nodes can also run on Jev from TypeSafe AI.
 
 ### Upgrading from 0.3.0
 
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
-- No migration. The catalog gains four `ANTHROPIC` chat models; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
+- To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
+- No migration. The catalog gains four `ANTHROPIC` chat models and a `TYPESAFE` / `jev-1.16.0` decision model; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
 
 ### Added
 
+- **Jev from TypeSafe AI in decision nodes.** Pick `TYPESAFE` / `jev-1.16.0` on a decision node to ask TypeSafe's System One API instead of OpenAI, with the same questions, output, errors and retry rules. Image decisions with Jev are experimental: TypeSafe does not call them ready for production. The agents fit a copy of the image to Jev's limits (280 to 1568 pixels per side, PNG or JPEG) and report an image that is too small. The editor and the guide list Jev's known weak spots.
+- **The version that answered.** A decision's provenance record has `model_version`, the model the provider says answered. Run details show it with the provider and the probability of every option.
 - **Claude models through the Anthropic API.** Worker and supervisor nodes accept `claude-fable-5-2`, `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`, with images, tool calls, structured output, token usage and the same retry rules as OpenAI models. `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` choose the chat and drafting models. No feature falls back to another provider.
 - **Anthropic as the only provider.** The MCP service starts without `REPLICATE_API_TOKEN`. Embeddings, OCR, segmentation and semantic search still need Replicate or OpenAI, and their errors say so. The new Model Providers guide lists what each provider runs.
 
 ### Changed
 
+- **Upright photos.** When the agents or the MCP tools re-encode a large photo for a model, they now apply its EXIF rotation. It was lost before, so the model saw the photo sideways. Transparent parts of an image become white in the new JPEG instead of black.
+- **Decision answers table.** A predicate no longer shows its probability as a confidence.
 - **Provider errors.** A missing or refused provider key is reported by the name of its setting, by the agents, document chat and drafting.
 - **Model compatibility.** Worker and supervisor nodes accept OpenAI or Anthropic chat models. Claude models are not available in decision nodes, because the Anthropic API returns no probabilities.
 

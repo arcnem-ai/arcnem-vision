@@ -44,7 +44,7 @@ That core service is the product: a control plane for defining workflows, attach
 - **Worker nodes**: choose a model, prompt, input mode, and optional MCP tools.
 - **Tool nodes**: call one MCP tool with configurable input/output mappings and literal constants.
 - **Supervisor nodes**: route between specialist workers, cap iterations, and choose explicit finish targets.
-- **Decision nodes**: ask typed questions about one state value (predicate, choice, or score) and get probabilities back as structured state. See the [decision nodes guide](server/packages/site/src/content/docs/guides/decision-nodes.md).
+- **Decision nodes**: ask typed questions about one state value (predicate, choice, or score) and get probabilities back as structured state. Runs on OpenAI or on Jev from TypeSafe AI (image decisions with Jev are experimental). See the [decision nodes guide](server/packages/site/src/content/docs/guides/decision-nodes.md).
 - **Condition nodes**: branch on extracted state with `contains` or `equals` rules, or compare a number with `gt`, `gte`, `lt`, or `lte`; `source_path` reads a field inside a structured value such as `sharp.probability`.
 - **State reducers**: configure append vs overwrite behavior per state key.
 - **Template library**: save reusable workflow versions, then start editable copies from them in the dashboard.
@@ -150,6 +150,7 @@ Add your provider keys:
 - **[OpenAI API key](https://platform.openai.com/api-keys)** → `OPENAI_API_KEY` in `models/agents/.env`
 - **Same OpenAI key (recommended)** → `OPENAI_API_KEY` in `server/packages/api/.env` for dashboard collection chat and AI workflow draft generation
 - **[Anthropic API key](https://platform.claude.com/docs/en/manage-claude/api-keys) (optional)** → `ANTHROPIC_API_KEY` in `models/agents/.env` for Claude models in workflows, and in `server/packages/api/.env` for chat or drafting on Claude
+- **[TypeSafe API key](https://console.typesafe.ai) (optional)** → `TYPESAFE_API_KEY` in `models/agents/.env` for Jev in decision nodes
 - **Same OpenAI key** → `OPENAI_API_KEY` in `models/mcp/.env` for semantic document search (MCP, the service API and collection chat)
 - **[Replicate API token](https://replicate.com/account/api-tokens)** → `REPLICATE_API_TOKEN` in `models/mcp/.env`
 

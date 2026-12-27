@@ -122,6 +122,7 @@ decision ノードの後ろに `condition` ノードを置きます。`source_ke
 {
   "provider": "OPENAI",
   "model": "gpt-6-luna",
+  "model_version": "gpt-6-luna",
   "adapter": "openai_decisions",
   "input_mode": "image_url",
   "questions": [ ... ],
@@ -130,24 +131,27 @@ decision ノードの後ろに `condition` ノードを置きます。`source_ke
 }
 ```
 
-どのモデルとアダプターが回答したか、実際に投げた質問、トークン使用量、レイテンシが記録されます。入力そのものは含まれません。
+プロバイダー、ノードで選んだモデル、プロバイダーが回答したと報告したバージョン（`model_version`。報告がなければ省略）、アダプター、実際に投げた質問、トークン使用量、レイテンシが記録されます。入力そのものは含まれません。
 
 回答と来歴はどちらも、`agent_graph_run_steps` のステップの `state_delta` と、実行の `final_state` に保存されます。そのため次の場所で確認できます。
 
-- ダッシュボードの **Runs** タブでは、decision ステップごとに回答の表とトークン使用量、レイテンシが表示されます
+- ダッシュボードの **Runs** タブでは、decision ステップごとに回答と確率の表、プロバイダーとモデルのバージョン、トークン使用量、レイテンシが表示されます
 - サービス API のクライアントは、`GET /api/service/workflow-executions/:id` が返す実行の `finalState` で確認できます
 
 ## モデルレコードとアダプター
 
 decision ノードには、`config.decision_adapter` にモデルのプロバイダーに対応した既知のアダプター名を持つモデルが必要です。既定値もフォールバックもなく、アダプターがない、または未知の場合は検証で失敗します。一方、worker と supervisor にはチャットモデルが必要なので、decision モデルはそちらのモデル一覧には表示されません。
 
-カタログには decision モデルが1つ入っています。
+カタログには decision モデルが2つ入っています。プロバイダーは、ノードごとにモデルで選びます。
 
 | プロバイダー | 名前 | 種類 | `config` |
 |---|---|---|---|
 | `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
+| `TYPESAFE` | `jev-1.16.0` | `decision` | `{ "decision_adapter": "typesafe_systemone" }` |
 
-`openai_decisions` アダプターは OpenAI の `POST /v1/decisions` を呼び、エージェントサービスの環境変数 `OPENAI_API_KEY` を使います。
+`openai_decisions` アダプターは OpenAI の `POST /v1/decisions` を呼び、エージェントサービスの環境変数 `OPENAI_API_KEY` を使います。`typesafe_systemone` アダプターは TypeSafe の `POST /v1/systemone` を呼び、同じ場所の `TYPESAFE_API_KEY` を使います。[TypeSafe AI の Jev](#typesafe-ai-の-jev) を参照してください。
+
+どちらも同じ規則に従います。1回のリクエストの上限は60秒です。サービスに接続できない場合と、5xx または 529 の場合は最大3回まで試します。レート制限（429）と拒否されたキー（401）は再試行しません。エラーに出るのはステータスか足りない設定名だけで、入力は出ません。プロバイダーが `max_tokens_exceeded` のようなエラーコードを返した場合は、エージェントのログの `provider request` の行に `code` として残ります。
 
 Claude モデルは decision ノードでは使えません。decision の回答にはプロバイダーが測定した確率が付きますが、Anthropic API はそれを返しません。Messages API には対数確率がなく、decision 用のエンドポイントもありません。Claude が自分の確信度として書く数値は生成されたテキストなので、Arcnem Vision はそれを確率として扱いません。確率なしの選択でよい場合は、`output_schema` を設定した Claude の worker と condition ノードを使ってください。
 
@@ -164,14 +168,40 @@ type Decider interface {
 ### アダプターを追加する
 
 1. `models/agents/clients` で、そのプロバイダー用に `Decider` を実装します。各回答を `DecisionAnswer` に変換し、拒否には `Refused` を設定し、`DecisionUsage` を埋めます。エラーメッセージに入力内容を含めないでください。
-2. `decider.go` にアダプター名の定数を追加し、対応するプロバイダーと一緒に `decisionAdapterProviders` に登録し（`DecisionAdapter` はここを参照します）、`NewDecider` に case を追加します。
+2. `decider.go` にアダプター名の定数を追加し、対応するプロバイダーと一緒に `decisionAdapterProviders` に登録し（`DecisionAdapter` はここを参照します）、`NewDeciderAt` の switch に case を追加します。`model_client.go` の `apiKeySettings` にそのプロバイダーがまだなければ、プロバイダーとキーを入れる環境変数名を追加します。
 3. `server/packages/shared/src/dashboard/workflow-model-compatibility.ts` の `DECISION_ADAPTERS` に同じ名前とプロバイダーを追加し、ダッシュボードと API が decision ノード用にそのモデルを選べるようにします。
 4. `config.decision_adapter` に新しい名前を設定したモデルレコードを追加します（例: `server/packages/db/src/catalog.ts` の `CATALOG_MODELS`）。
 5. アダプターのリクエストとレスポンスの変換について、対象を絞ったテストを追加します。
 
+## TypeSafe AI の Jev
+
+[Jev](https://docs.typesafe.ai) は decision 専用のモデルです。文章を書かないため、選べるのは decision ノードだけで、worker、supervisor、ドキュメントチャット、下書き生成では使えません。別名の `jev-latest` は指すバージョンが変わることがあるので、カタログでは長期サポートのある `jev-1.16.0` に固定しています。
+
+`predicate` は Jev の yes/no の質問 `noul` になります。Jev はこれに確率だけを返し、confidence は返さないため、Arcnem Vision も表示しません。`choice` と `score` の confidence と確率は、Jev が返した値のままです。Jev はキャッシュされたトークンを報告しないので、その数は 0 のままです。
+
+### 画像の判定は実験的
+
+TypeSafe は画像入力をまだ本番向けとしておらず、形式、上限、精度はリリースごとに変わる可能性があります。Jev での `image_url` は試用にとどめ、先に自分の画像で測定してください。
+
+エージェントは画像のコピーを Jev の上限に合わせます。保存された元の画像は変わりません。
+
+- 1568 ピクセルを超える辺がある画像は縮小され、JPEG として送られます。GIF は最初のフレームの JPEG として送られます。JPEG では透明な部分は白になり、EXIF の回転情報がある写真は正しい向きに直されます。
+- 280 ピクセル未満の辺がある画像では、画像のサイズを示すエラーでノードが失敗します。ピクセルを足すと小さすぎて判定できないことが隠れるため、拡大はしません。縮小すると短い辺が 280 ピクセルを下回る細長い画像も同じです。
+- WebP や HEIC など、ほかの形式はエラーになります。アップロードの前に PNG か JPEG に変換してください。
+
+### 既知の弱点
+
+- **正確に数えられません。** ツールで数えるか、項目ごとに1つずつ質問してください。
+- **choice では最初の選択肢に寄る傾向があります。** 選択肢は設定した順に送られます。順序を変えても回答が変わらないか確認してください。
+- **画像や入力の中の文章で回答が動くことがあります。** それを狙った文章が文書に書かれている場合もあります。
+
+取り消せないことを、Jev の回答だけで承認しないでください。間に人か決定的なチェックを入れてください。TypeSafe の [Model jaggedness](https://docs.typesafe.ai/model-jaggedness) に、より詳しい一覧があります。
+
 ## コスト
 
 OpenAI の `gpt-6-luna` による decision の料金は、キャッシュされていない入力トークン100万あたり $0.10 で、出力には課金されません。来歴の `input_tokens` には `cached_input_tokens` と `cache_write_tokens` がすでに含まれています。1つのノードの質問はすべて1回のリクエストと1つの入力を共有するので、同じノードに質問を足すほうが、同じ画像をもう一度送る2つ目のノードを追加するより通常は安く済みます。処理量を見積もる前に、実際の実行でトークン数を確認してください。
+
+TypeSafe の `jev-1.16.0` の料金は、2027年1月1日から入力トークン100万あたり $0.042（それまでは半額）で、出力には課金されません。画像も入力トークンとして数えられます。
 
 ## キャリブレーション
 

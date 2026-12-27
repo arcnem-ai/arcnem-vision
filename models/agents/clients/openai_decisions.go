@@ -31,46 +31,16 @@
 package clients
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
 	"strings"
-	"time"
+
+	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
 )
 
-const (
-	openAIDecisionsDefaultBaseURL = "https://api.openai.com/v1"
-	openAIDecisionsTimeout        = 60 * time.Second
-	openAIDecisionsMaxBodyBytes   = 16 * 1024 * 1024
-)
-
-// DecisionAPIError is a non-2xx provider response. Its text carries the
-// status and the provider error code only.
-type DecisionAPIError struct {
-	HTTPStatusCode int
-	Code           string
-}
-
-func (e *DecisionAPIError) Error() string {
-	if e.Code == "" {
-		return fmt.Sprintf("decision request failed (status=%d)", e.HTTPStatusCode)
-	}
-	return fmt.Sprintf("decision request failed (status=%d code=%s)", e.HTTPStatusCode, e.Code)
-}
-
-// DecisionResponseError is a 2xx response the adapter could not map. Reason
-// is a fixed short text and never includes body content.
-type DecisionResponseError struct {
-	Reason string
-}
-
-func (e *DecisionResponseError) Error() string {
-	return "decision response could not be read: " + e.Reason
-}
+const openAIDecisionsDefaultBaseURL = "https://api.openai.com/v1"
 
 type OpenAIDecider struct {
 	apiKey     string
@@ -80,15 +50,22 @@ type OpenAIDecider struct {
 }
 
 func NewOpenAIDecider(modelName string) (*OpenAIDecider, error) {
-	key := os.Getenv("OPENAI_API_KEY")
-	if key == "" {
-		return nil, fmt.Errorf("OPENAI_API_KEY not set")
+	return newOpenAIDecider(modelName, "")
+}
+
+func newOpenAIDecider(modelName string, baseURL string) (*OpenAIDecider, error) {
+	key, err := requireAPIKey(enums.ModelProviderOpenAI)
+	if err != nil {
+		return nil, err
+	}
+	if baseURL == "" {
+		baseURL = openAIDecisionsDefaultBaseURL
 	}
 	return &OpenAIDecider{
 		apiKey:     key,
 		model:      modelName,
-		baseURL:    openAIDecisionsDefaultBaseURL,
-		httpClient: &http.Client{Timeout: openAIDecisionsTimeout},
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		httpClient: &http.Client{Timeout: decisionTimeout},
 	}, nil
 }
 
@@ -145,6 +122,7 @@ type openAIDecisionAnswer struct {
 }
 
 type openAIDecisionResponse struct {
+	Model   string                 `json:"model"`
 	Answers []openAIDecisionAnswer `json:"answers"`
 	Usage   struct {
 		InputTokens        int `json:"input_tokens"`
@@ -160,24 +138,9 @@ func (d *OpenAIDecider) Decide(ctx context.Context, request DecisionRequest) (*D
 	if err != nil {
 		return nil, fmt.Errorf("decision request could not be encoded")
 	}
-	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(d.baseURL, "/")+"/decisions", bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("decision request could not be created")
-	}
-	httpRequest.Header.Set("Authorization", "Bearer "+d.apiKey)
-	httpRequest.Header.Set("Content-Type", "application/json")
-
-	response, err := d.httpClient.Do(httpRequest)
+	responseBody, err := postDecision(ctx, d.httpClient, d.baseURL+"/decisions", d.apiKey, nil, body, openAIErrorCode)
 	if err != nil {
 		return nil, err
-	}
-	defer response.Body.Close()
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, openAIDecisionsMaxBodyBytes))
-	if err != nil {
-		return nil, err
-	}
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, &DecisionAPIError{HTTPStatusCode: response.StatusCode, Code: openAIErrorCode(responseBody)}
 	}
 
 	var decoded openAIDecisionResponse
@@ -227,6 +190,7 @@ func (d *OpenAIDecider) buildRequest(request DecisionRequest) openAIDecisionRequ
 
 func mapOpenAIDecisionResponse(decoded openAIDecisionResponse) (*DecisionResult, error) {
 	result := &DecisionResult{
+		Model:   decoded.Model,
 		Answers: make([]DecisionAnswer, 0, len(decoded.Answers)),
 		Usage: DecisionUsage{
 			InputTokens:       decoded.Usage.InputTokens,
@@ -311,16 +275,4 @@ func openAIErrorCode(body []byte) string {
 		return sanitizeDecisionErrorCode(code)
 	}
 	return sanitizeDecisionErrorCode(decoded.Error.Type)
-}
-
-func sanitizeDecisionErrorCode(code string) string {
-	if len(code) > 64 {
-		return ""
-	}
-	for _, r := range code {
-		if !(r == '_' || r == '-' || r == '.' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
-			return ""
-		}
-	}
-	return code
 }

@@ -801,6 +801,7 @@ const seed = async () => {
 		const gpt6LunaDecisionsModel = {
 			id: catalog.models.gpt6LunaDecisions,
 		};
+		const jev116DecisionsModel = { id: catalog.models.jev116Decisions };
 		const semanticSegmentationModel = {
 			id: catalog.models.semanticSegmentation,
 		};
@@ -3362,6 +3363,7 @@ const seed = async () => {
 			gpt41MiniModel,
 			gpt56LunaModel,
 			gpt6LunaDecisionsModel,
+			jev116DecisionsModel,
 			semanticSegmentationModel,
 			langSegmentationModel,
 			deepseekOCRModel,
@@ -3508,6 +3510,7 @@ const seed = async () => {
 	console.log(
 		`GPT-6 Luna Decisions Model: ${result.gpt6LunaDecisionsModel.id}`,
 	);
+	console.log(`Jev 1.16 Decisions Model: ${result.jev116DecisionsModel.id}`);
 	console.log(
 		`Semantic segmentation model: ${result.semanticSegmentationModel.id}`,
 	);

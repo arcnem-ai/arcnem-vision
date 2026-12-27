@@ -5,6 +5,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"math/rand"
@@ -151,4 +152,48 @@ func encodeNoisePNG(t *testing.T, width int, height int) []byte {
 		t.Fatalf("failed to encode png: %v", err)
 	}
 	return buf.Bytes()
+}
+
+func TestPrepareImageBytes_PaintsTransparencyOntoWhite(t *testing.T) {
+	// Left third clear, middle third half-transparent black, right third black.
+	img := image.NewNRGBA(image.Rect(0, 0, 96, 32))
+	for y := range 32 {
+		for x := range 96 {
+			img.SetNRGBA(x, y, color.NRGBA{A: []uint8{0, 128, 255}[x/32]})
+		}
+	}
+	palette := image.NewPaletted(img.Bounds(), color.Palette{color.Transparent, color.Black})
+	for y := range 32 {
+		for x := 64; x < 96; x++ {
+			palette.SetColorIndex(x, y, 1)
+		}
+	}
+	var pngData, gifData bytes.Buffer
+	if err := png.Encode(&pngData, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := gif.Encode(&gifData, palette, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mimeType string
+		data     []byte
+		want     [3]uint8 // brightness of each third
+	}{
+		{"image/png", pngData.Bytes(), [3]uint8{255, 127, 0}},
+		{"image/gif", gifData.Bytes(), [3]uint8{255, 255, 0}},
+	} {
+		prepared, err := PrepareImageBytes(tc.data, tc.mimeType, PrepareOptions{Reencode: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireDecodedOutput(t, prepared, 96)
+		decoded, _, _ := image.Decode(bytes.NewReader(prepared.Data))
+		for third, want := range tc.want {
+			got := color.GrayModel.Convert(decoded.At(third*32+16, 16)).(color.Gray).Y
+			if max(got, want)-min(got, want) > 8 {
+				t.Errorf("%s third %d: brightness %d, want %d", tc.mimeType, third, got, want)
+			}
+		}
+	}
 }

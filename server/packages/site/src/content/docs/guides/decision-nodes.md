@@ -122,6 +122,7 @@ Next to the answers, the node writes a provenance record to `__decision:<node_ke
 {
   "provider": "OPENAI",
   "model": "gpt-6-luna",
+  "model_version": "gpt-6-luna",
   "adapter": "openai_decisions",
   "input_mode": "image_url",
   "questions": [ ... ],
@@ -130,24 +131,27 @@ Next to the answers, the node writes a provenance record to `__decision:<node_ke
 }
 ```
 
-It records which model and adapter answered, the questions as they were asked, token usage, and latency. It never holds the input itself.
+It records the provider, the model the node selects, the version that the provider says answered (`model_version`, left out when the provider does not say), the adapter, the questions as they were asked, token usage, and latency. It never holds the input itself.
 
 Both the answers and the provenance are stored in the step's `state_delta` in `agent_graph_run_steps` and in the run's `final_state`. That means:
 
-- the dashboard's **Runs** tab shows a table of answers with token usage and latency for each decision step
+- the dashboard's **Runs** tab shows a table of answers with their probabilities, the provider and model version, token usage and latency for each decision step
 - service API clients see them in the execution's `finalState` from `GET /api/service/workflow-executions/:id`
 
 ## Model records and adapters
 
 A decision node needs a model whose `config.decision_adapter` names an adapter that is known for the model's provider. There is no default and no fallback: a missing or unknown adapter fails validation. Worker and supervisor nodes, by contrast, need chat models, so a decision model does not appear in their model list.
 
-The catalog ships one decision model:
+The catalog ships two decision models. Pick the provider on each node through its model:
 
 | Provider | Name | Type | `config` |
 |---|---|---|---|
 | `OPENAI` | `gpt-6-luna` | `decision` | `{ "decision_adapter": "openai_decisions" }` |
+| `TYPESAFE` | `jev-1.16.0` | `decision` | `{ "decision_adapter": "typesafe_systemone" }` |
 
-The `openai_decisions` adapter calls OpenAI's `POST /v1/decisions` and reads `OPENAI_API_KEY` from the agents service environment.
+The `openai_decisions` adapter calls OpenAI's `POST /v1/decisions` and reads `OPENAI_API_KEY` from the agents service environment. The `typesafe_systemone` adapter calls TypeSafe's `POST /v1/systemone` and reads `TYPESAFE_API_KEY` from the same place. See [Jev from TypeSafe AI](#jev-from-typesafe-ai).
+
+Both follow the same rules: a 60 second limit per request, up to three attempts when the service is away or answers with a 5xx or 529, and no retry for a rate limit (429) or a refused key (401). An error names the status or the missing setting, never the input. When the provider gives an error code, such as `max_tokens_exceeded`, the agents log has it as `code` on the `provider request` line.
 
 Claude models are not available in decision nodes. A decision answer carries probabilities that the provider measured, and the Anthropic API returns none: its Messages API has no log probabilities and no decision endpoint. A number that Claude writes about its own confidence is generated text, so Arcnem Vision does not present it as a probability. Use a Claude worker with an `output_schema` and a condition node when you need a choice without probabilities.
 
@@ -164,14 +168,40 @@ type Decider interface {
 ### Add an adapter
 
 1. In `models/agents/clients`, implement `Decider` for the provider. Map each answer to a `DecisionAnswer`, set `Refused` for refusals, and fill `DecisionUsage`. Keep input content out of error messages.
-2. In `decider.go`, add a constant for the adapter name, add it to `decisionAdapterProviders` with the provider it serves (this is what `DecisionAdapter` checks), and add a case to `NewDecider`.
+2. In `decider.go`, add a constant for the adapter name, add it to `decisionAdapterProviders` with the provider it serves (this is what `DecisionAdapter` checks), and add a case to the switch in `NewDeciderAt`. In `model_client.go`, add the provider and the environment variable that holds its key to `apiKeySettings`, unless it is there already.
 3. In `server/packages/shared/src/dashboard/workflow-model-compatibility.ts`, add the same name and provider to `DECISION_ADAPTERS`, so the dashboard and API offer the model for decision nodes.
 4. Add a model record with `config.decision_adapter` set to the new name, for example in `CATALOG_MODELS` in `server/packages/db/src/catalog.ts`.
 5. Add focused tests for the adapter's request and response mapping.
 
+## Jev from TypeSafe AI
+
+[Jev](https://docs.typesafe.ai) is a decision model. It writes no text, so it is only offered for decision nodes, not for workers, supervisors, document chat or workflow drafting. The catalog pins `jev-1.16.0`, which has long-term support, because the alias `jev-latest` can move to another version.
+
+A `predicate` becomes Jev's yes/no question, `noul`. Jev returns a probability for it and no confidence, and Arcnem Vision shows none. `choice` and `score` come back with Jev's own confidence and probabilities, unchanged. Jev reports no cached tokens, so those counts stay 0.
+
+### Image decisions are experimental
+
+TypeSafe does not call image input ready for production yet, and its format, limits and accuracy can change between releases. Use `image_url` with Jev for trials, and measure it on your own images first.
+
+The agents fit a copy of the image to Jev's limits. The stored original does not change:
+
+- An image with a side over 1568 pixels is scaled down and sent as a JPEG. A GIF is sent as a JPEG of its first frame. Transparent parts become white in a JPEG, and a photo with an EXIF rotation is turned upright.
+- An image with a side under 280 pixels fails the node with an error that gives its size. It is not scaled up, because added pixels hide that the image is too small to judge. The same applies to a long, narrow image whose short side falls under 280 pixels once it is scaled down.
+- Other formats, such as WebP and HEIC, fail with an error. Convert them to PNG or JPEG before the upload.
+
+### Known weak spots
+
+- **It does not count reliably.** Count in a tool, or ask one question per item.
+- **It leans toward the first option of a choice.** The options are sent in the order you set. Change the order and check that the answer stays the same.
+- **Text inside the image or the input can move its answer.** A document can contain text written to do that.
+
+Never let its answer alone approve something that cannot be undone. Put a person or a deterministic check in between. TypeSafe keeps a longer list in [Model jaggedness](https://docs.typesafe.ai/model-jaggedness).
+
 ## Cost
 
 OpenAI prices `gpt-6-luna` decisions at $0.10 per million uncached input tokens, with no charge for output. `input_tokens` in the provenance already includes `cached_input_tokens` and `cache_write_tokens`. All questions in one node share one request and one copy of the input, so asking another question in the same node usually costs less than adding a second node that sends the same image again. Check the token counts on real runs before estimating volume.
+
+TypeSafe prices `jev-1.16.0` at $0.042 per million input tokens from January 1, 2027 (half that until then), with no charge for output. Images count as input tokens.
 
 ## Calibration
 
