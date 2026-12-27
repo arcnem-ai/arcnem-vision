@@ -1,51 +1,16 @@
-package clients
+package inference
 
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
-
-	"github.com/replicate/replicate-go"
 )
 
 const replicateErrorPreviewLimit = 800
-
-// ReplicateToken returns the configured token, or an error that says what needs it.
-func ReplicateToken() (string, error) {
-	token := strings.TrimSpace(os.Getenv("REPLICATE_API_TOKEN"))
-	if token == "" {
-		return "", errors.New("REPLICATE_API_TOKEN is not set on the MCP service; image and description embeddings, OCR and segmentation run on Replicate, and a chat provider's key cannot replace it")
-	}
-	return token, nil
-}
-
-func NewReplicateClient() (*replicate.Client, error) {
-	replicateAPIKey, err := ReplicateToken()
-	if err != nil {
-		return nil, err
-	}
-
-	httpClient := &http.Client{
-		Transport: &replicateDiagnosticTransport{base: http.DefaultTransport},
-	}
-
-	client, err := replicate.NewClient(
-		replicate.WithToken(replicateAPIKey),
-		replicate.WithHTTPClient(httpClient),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create replicate client: %w", err)
-	}
-
-	return client, nil
-}
 
 type replicateDiagnosticTransport struct {
 	base http.RoundTripper

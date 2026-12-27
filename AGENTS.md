@@ -11,7 +11,7 @@ The API, configurable agent graphs, and operator dashboard are the core service.
 - `server/packages/db/src/schema/`: canonical Drizzle schema (`authSchema.ts`, `projectSchema.ts`, `agentGraphSchemas.ts`, and `relationships.ts`). Migrations live in `server/packages/db/src/migrations/`.
 - `server/packages/shared/src/`: shared contracts, authorization helpers, workflow normalization, and environment access through `createEnvVarGetter`.
 - `models/agents/`: Gin/Inngest handlers, graph loading, LangGraph execution, and run tracking.
-- `models/mcp/`: internal Go MCP tools for OCR, descriptions, embeddings, segmentation, scoped search/browse, and grounded document reads.
+- `models/mcp/`: internal Go MCP tools for OCR, descriptions, embeddings, segmentation, scoped search/browse, and grounded document reads. Image models run behind the contracts in `inference/`, and the model row's config names the adapter.
 - `models/db/`: GORM introspection in `cmd/introspect/`; generated models and queries in `gen/`.
 - `models/shared/`: shared Go environment, storage, and realtime helpers. `models/go.work` lists the Go modules.
 - `server/packages/site/`: documentation site. `docker-compose.yaml`, `Tiltfile`, and `Makefile` define local orchestration.

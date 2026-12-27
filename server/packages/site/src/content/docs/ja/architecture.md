@@ -95,6 +95,16 @@ type Decider interface {
 
 どのアダプターを使うかはモデルレコードの `config.decision_adapter` で決まり、フォールバックはありません。`openai_decisions` は `gpt-6-luna` で OpenAI の `POST /v1/decisions` を、`typesafe_systemone` は `jev-1.16.0` で TypeSafe の `POST /v1/systemone` を呼びます。どのアダプターの結果も、state に入る前に同じ検証を通ります。worker と supervisor には OpenAI、Anthropic、OpenRouter のいずれかのチャットモデルが必要で、decision ノードにはプロバイダーに対応した既知のアダプターを持つモデルが必要です。質問の種類、ルーティング、アダプターの追加方法は [decision ノード](/ja/guides/decision-nodes/) を参照してください。
 
+画像モデルを呼ぶMCPツールも同じ方針です。`models/mcp/inference` に処理ごとのインターフェースがあり、使うアダプターはモデルレコードの config で決まります。
+
+| 処理 | インターフェース | config のキー | アダプター |
+|---|---|---|---|
+| セグメンテーション | `Segmenter` | `segmentation_adapter` | `replicate_segmentation` |
+| OCR | `TextReader` | `text_reader_adapter` | `replicate_deepseek_markdown`、`replicate_dots_confidence` |
+| 画像と説明文の埋め込み | `Embedder` | `embedding_adapter` | `replicate_clip` |
+
+各アダプターは1つのプロバイダーに対応します。未知のアダプターや、別のプロバイダーのモデルを指定した場合は、画像を送る前に失敗します。
+
 状態 reducer もグラフ定義に含められるため、実行中に各 state key を追記するのか上書きするのかも制御できます。
 
 ## OAuth MCPによる外部エージェントの接続

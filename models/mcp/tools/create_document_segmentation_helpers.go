@@ -20,15 +20,12 @@ func segmentationToolResult(out CreateDocumentSegmentationOutput) *mcp.CallToolR
 	}
 }
 
-func cloneMap(input map[string]any) map[string]any {
-	if len(input) == 0 {
-		return map[string]any{}
+func marshalJSON(value any) (string, error) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		return "", err
 	}
-	cloned := make(map[string]any, len(input))
-	for key, value := range input {
-		cloned[key] = value
-	}
-	return cloned
+	return string(body), nil
 }
 
 func normalizeDerivedImageContentType(contentType string, data []byte) string {

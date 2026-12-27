@@ -3,7 +3,9 @@ import type { PGDB } from "./client/getDB";
 import { models, tools } from "./schema";
 
 // The model and tool catalog every installation needs. The local seed and the
-// production bootstrap both insert it; existing rows are left untouched.
+// production bootstrap both insert it; existing rows are left untouched, so a
+// changed row here also needs a data migration. The adapter names must match
+// models/mcp/inference/adapter.go and models/agents/clients/decider.go.
 
 export const semanticSegmentAnythingVersion =
 	"b2691db53f2d96add0051a4a98e7a3861bd21bf5972031119d344d956d2f8256";
@@ -41,6 +43,7 @@ const semanticSegmentationModelConfig = {
 	result_path: "json_out",
 	result_source: "url_json",
 	output_image_path: "img_out",
+	segmentation_adapter: "replicate_segmentation",
 } as const;
 
 const langSegmentationInputSchema = {
@@ -67,6 +70,7 @@ const langSegmentationModelConfig = {
 	result_path: "$",
 	result_source: "raw",
 	output_image_path: "$",
+	segmentation_adapter: "replicate_segmentation",
 } as const;
 
 const deepseekOCRInputSchema = {
@@ -95,7 +99,7 @@ const deepseekOCRModelConfig = {
 	input_defaults: {
 		task_type: "Convert to Markdown",
 	},
-	ocr_adapter: "deepseek_markdown",
+	text_reader_adapter: "replicate_deepseek_markdown",
 } as const;
 
 const dotsOCRInputSchema = {
@@ -133,7 +137,7 @@ const dotsOCRModelConfig = {
 		return_confidence: true,
 		confidence_threshold: 0.7,
 	},
-	ocr_adapter: "dots_confidence",
+	text_reader_adapter: "replicate_dots_confidence",
 } as const;
 
 export const CATALOG_MODELS = {
@@ -143,7 +147,7 @@ export const CATALOG_MODELS = {
 		version: "",
 		type: "embedding",
 		embeddingDim: 768,
-		config: {},
+		config: { embedding_adapter: "replicate_clip" },
 	},
 	gpt41Mini: {
 		provider: "OPENAI",

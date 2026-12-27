@@ -9,6 +9,7 @@ import (
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
+	"github.com/arcnem-ai/arcnem-vision/models/mcp/inference"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm/clause"
 )
@@ -30,6 +31,11 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf("failed to find CLIP model in db: %w", err)
 		}
 
+		embedder, err := inference.NewEmbedder(model)
+		if err != nil {
+			return nil, CreateDescriptionEmbeddingOutput{}, err
+		}
+
 		usedText := buildClipTextCandidate(input.Text)
 		if usedText == "" {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf(
@@ -40,9 +46,7 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 		}
 
 		runStartedAt := time.Now()
-		output, err := runCLIPPrediction(ctx, map[string]any{
-			"text": usedText,
-		})
+		values, err := embedder.EmbedText(ctx, usedText)
 		runDuration := time.Since(runStartedAt)
 		if err != nil {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf(
@@ -70,15 +74,15 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 			time.Since(startedAt).Milliseconds(),
 		)
 
-		embedding, err := parseEmbedding(output)
+		embedding, err := embeddingVector(model, values)
 		if err != nil {
-			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf("failed to parse embedding: %w", err)
+			return nil, CreateDescriptionEmbeddingOutput{}, err
 		}
 
 		record := dbmodels.DocumentDescriptionEmbedding{
 			DocumentDescriptionID: input.DocumentDescriptionID,
 			ModelID:               model.ID,
-			EmbeddingDim:          clipEmbeddingDim,
+			EmbeddingDim:          *model.EmbeddingDim,
 			Embedding:             embedding,
 		}
 		if err := db.Clauses(clause.OnConflict{
@@ -93,7 +97,7 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 		}
 
 		var saved dbmodels.DocumentDescriptionEmbedding
-		if err := db.Where("document_description_id = ? AND model_id = ? AND embedding_dim = ?", input.DocumentDescriptionID, model.ID, clipEmbeddingDim).
+		if err := db.Where("document_description_id = ? AND model_id = ? AND embedding_dim = ?", input.DocumentDescriptionID, model.ID, *model.EmbeddingDim).
 			First(&saved).Error; err != nil {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf("failed to load saved embedding: %w", err)
 		}

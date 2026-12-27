@@ -1,4 +1,4 @@
-package tools
+package inference
 
 import (
 	"context"
@@ -40,7 +40,7 @@ func TestResolveSegmentationResult_DownloadsJSON(t *testing.T) {
 
 	got, err := resolveSegmentationResult(context.Background(), map[string]any{
 		"json_out": server.URL,
-	}, segmentationModelConfig{
+	}, replicateSegmentationConfig{
 		ResultPath:   "json_out",
 		ResultSource: "url_json",
 	})
