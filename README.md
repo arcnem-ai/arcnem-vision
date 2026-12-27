@@ -114,13 +114,17 @@ Behind those workflows, the MCP layer currently exposes document description, do
 
 ## Screenshots
 
+| Overview |
+|---|
+| ![Overview with what needs a person and what was read today](server/packages/site/public/dashboard-overview.png) |
+
 | Projects & Keys | Graph Editor & Inspector |
 |---|---|
-| ![Dashboard Projects](server/packages/site/public/dashboard-projects.png) | ![Workflow Canvas Editor and Inspector](server/packages/site/public/dashboard-workflow-editor.png) |
+| ![Projects and their keys](server/packages/site/public/dashboard-projects.png) | ![Workflow Canvas Editor and Inspector](server/packages/site/public/dashboard-workflow-editor.png) |
 
 | Picture Search & Chat | Run Details |
 |---|---|
-| ![Docs Search and Chat](server/packages/site/public/dashboard-docs-chat.png) | ![Agent Run Details](server/packages/site/public/dashboard-run-detail.png) |
+| ![Picture search and chat](server/packages/site/public/dashboard-docs-chat.png) | ![Agent Run Details](server/packages/site/public/dashboard-run-detail.png) |
 
 | Page of One Picture | AI Workflow Drafting |
 |---|---|
@@ -188,9 +192,9 @@ Because `server/packages/api/.env.example` enables `API_DEBUG=true`, the dashboa
 
 1. Open `http://localhost:3001`.
 2. In **Keys**, inspect seeded workflow keys, service keys, and their attached workflows.
-3. In **Workflows**, browse templates, click **Generate with AI** from a short brief, or open the canvas to see how graphs are composed.
+3. In **Workflows**, click **New workflow** to start from a template or from a short brief with **Generate with AI**, or click **Edit** to see how a graph is composed.
 4. In **Pictures**, inspect seeded documents or upload a new one from the dashboard.
-5. In **Runs**, expand a run to inspect initial state, per-step deltas, final state, and errors.
+5. In **Runs**, open a run to inspect its steps, first state, final state, and errors.
 6. Open `http://localhost:3000/api/openapi.json` to inspect the generated service API spec.
 
 ### 5. Test automated workflow-key ingestion

@@ -21,7 +21,7 @@ Webhookの対象は、サービスAPIキーで `POST /api/service/workflow-execu
   {"url": "https://example.com/webhooks/vision"}
   ```
 
-- **ダッシュボード:** **Keys** を開き、対象のサービスキーの **Webhooks** を展開してURLを追加します。
+- **ダッシュボード:** **Keys** で対象のサービスキーをクリックし、**Webhooks** にURLを入力して **Add webhook** をクリックします。
 - **MCP:** `webhooks:read` と `webhooks:manage` の両方のスコープで、`list_service_keys` でキーを確認してから `create_webhook_endpoint` を呼び出します。
 
 レスポンスには `whsec_` で始まる `signingSecret` が含まれます。**表示されるのは一度だけです。** 受信側に保存してください。1つのキーで有効にできるエンドポイントは最大5つです。

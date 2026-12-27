@@ -21,7 +21,7 @@ Choose whichever surface fits. All three manage the same endpoints.
   {"url": "https://example.com/webhooks/vision"}
   ```
 
-- **Dashboard:** open **Keys**, find the service key, expand **Webhooks**, and add the URL.
+- **Dashboard:** open **Keys**, click the service key, enter the URL under **Webhooks**, and click **Add webhook**.
 - **MCP:** with both `webhooks:read` and `webhooks:manage`, call `list_service_keys` to find the key, then `create_webhook_endpoint`.
 
 The response includes a `signingSecret` that starts with `whsec_`. **It is shown only once.** Store it with your receiver. A key can have up to five enabled endpoints.
@@ -95,7 +95,7 @@ Without a library, the signature is `v1,` followed by the base64 HMAC-SHA256 of 
 - **Not retried:** any other response, including `4xx` and redirects. The delivery is marked failed.
 - **Timeout:** each attempt has 10 seconds to receive response headers. The response body is ignored.
 
-![Webhooks section on a service key, with endpoints and delivery history](/dashboard-webhooks.png)
+![A service key with its webhooks and their deliveries](/dashboard-webhooks.png)
 
 Every attempt is recorded. List them with `GET /api/service/webhook-deliveries` (filter by `endpointId` or `executionId`), in the dashboard under the key's **Webhooks** section, or with `list_webhook_deliveries` over MCP.
 

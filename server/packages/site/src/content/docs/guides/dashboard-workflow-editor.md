@@ -5,44 +5,48 @@ description: Use the dashboard as the control plane for projects, API keys, work
 
 The dashboard (`server/packages/dashboard`) is the control plane for Arcnem Vision. Use it to create workflow keys and service keys, attach workflows, generate first-pass drafts with AI, upload images, inspect OCR and segmentation artifacts, search the corpus, and review step-by-step runs without redeploying code.
 
-![Dashboard — projects and API keys](/dashboard-projects.png)
+![Overview with what needs a person and what was read today](/dashboard-overview.png)
 
 ## Sections at a glance
 
 The top bar leads to each section, and each has its own address, so reload, back and shared links keep the place.
 
-- **Overview** (`/`): opens the projects and their keys for now.
+- **Overview** (`/`): what needs a person, such as a failed run or an answer to review, and what was read today.
 - **Keys** (`/keys`): create projects, issue workflow keys with default workflows, and manage service keys for broader orchestration.
-- **Workflows** (`/workflows`): create/edit graph workflows, browse reusable templates, generate draft graphs from a natural-language brief, and start new graphs from the template picker.
-- **Pictures** (`/pictures`): browse seeded or live uploads, run semantic search, ask grounded questions across the collection, upload directly from the dashboard, inspect related OCR and segmentation outputs, and queue workflows against any document.
+- **Workflows** (`/workflows`): create and edit graph workflows, start one from a template, generate a draft from a natural-language brief, and see how often people agreed with the answers.
+- **Pictures** (`/pictures`): browse and search the pictures, ask questions about all of them, add pictures, and open the page of one picture with its answer, outlines and other results.
 - **Runs** (`/runs`): monitor execution history with live updates as runs start, advance, and finish.
+
+The search field in the top bar finds pictures from every section; press `/` to go to it. The account menu switches the organization and the theme.
 
 ## Projects and API keys
 
-1. Create a project.
-2. Create workflow keys inside that project and choose the saved workflow each key should run by default.
-3. Create service API keys when backend jobs or integrations need broader orchestration access.
+![Keys with the projects at the left and the keys of the chosen project](/dashboard-projects.png)
+
+1. In **Keys**, click **New project**.
+2. Click **New key** and choose **Workflow key** and the saved workflow that it runs by default.
+3. Choose **Service key** instead when backend jobs or integrations need broader orchestration access.
 
 Notes:
 
 - The generated secret is shown once; afterward the dashboard keeps only the public identifier.
-- Existing keys can be renamed or disabled without changing document attribution.
+- Click a key to see its details, and to rename or disable it. Existing keys can be renamed or disabled without changing document attribution.
 - Workflow assignment is per workflow key, so one project can mix standard ingestion, OCR review, quality review, and segmentation keys.
 - Workflow-key uploads use the API-key ingestion path and auto-run the key's bound workflow after `/uploads/ack`.
 
 ## Building workflows
 
-![Workflows with document and segmentation workflows](/dashboard-workflows.png)
+![Workflows with their steps, keys and how often people agreed](/dashboard-workflows.png)
 
-Open **Workflows** to create a blank workflow, generate a first draft with AI, start from a reusable template, or edit an existing graph.
+In **Workflows**, **New workflow** has three ways to start: **Empty workflow**, **From a template** and **Generate with AI**. **Edit** opens an existing graph. The menu beside it makes a template from the workflow or archives it.
 
 ![AI workflow draft generation dialog with a natural-language brief](/dashboard-workflow-ai-draft.png)
 
 ### Generating a draft with AI
 
-1. Click **Generate with AI** at the top of **Workflows**.
+1. In **Workflows**, click **New workflow**, then **Generate with AI**.
 2. Describe the workflow steps, routing rules, and the output you want saved.
-3. Submit the brief.
+3. Click **Generate draft**.
 4. The API matches your live model and tool catalog, then opens an unsaved draft graph in the editor.
 5. Review the generated nodes, edges, and mappings before saving the workflow.
 
@@ -55,13 +59,14 @@ Open **Workflows** to create a blank workflow, generate a first draft with AI, s
 
 ### Starting from a template
 
-1. Click **Browse templates** at the top of **Workflows**.
-2. Search by workflow name, node role, or tool.
-3. Review the template card for version, visibility, entry node, edge count, how many workflows have already been started from it, and sample node keys.
+1. In **Workflows**, click **New workflow**, then **From a template**.
+2. Search by name, node or tool.
+3. Each template shows its version, whether it is **Shared** or **Internal**, what it does, and how many steps of each type it has.
 4. Click **Use template**.
-5. The dashboard clones the template into a new organization workflow, opens it in the canvas, and keeps the source template + version visible on the started workflow card.
+5. The dashboard clones the template into a new organization workflow and opens it in the canvas.
 6. If the template name is already taken, the dashboard auto-increments the new workflow name (`Foo`, `Foo 2`, and so on).
 
+- **Your templates**, below the workflows, shows how many workflows were started from each template.
 - Started workflows are independent copies. You can edit nodes, edges, tools, and metadata on the new graph without mutating the template.
 
 ### On the canvas
@@ -140,17 +145,16 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 
 ## Pictures: search, chat, upload, OCR, and segmented results
 
-![Pictures with newer seeded images](/dashboard-docs.png)
+![Pictures with the seeded images and their latest answers](/dashboard-docs.png)
 
-- Search by meaning uses lexical ranking and can blend in semantic description matches when hybrid search is enabled.
-- **Ask The Collection** opens an org-scoped drawer that answers using document descriptions, OCR text, and related segmentation context.
-- Source cards show which document grounded the answer, including project and API-key badges when available.
+- The search field in the top bar searches by meaning. It uses lexical ranking and can blend in semantic description matches when hybrid search is enabled.
+- **Ask your pictures** opens a chat about the pictures of the organization. It answers using document descriptions, OCR text, and related segmentation context.
+- **Sources**, below an answer, shows the pictures that it is based on, with their project and API key when available.
 - **New chat** clears the current ephemeral session without changing the document library.
-- **Add From Dashboard** uploads a one-off image into a project without binding it to an API key.
-- Dashboard uploads are intentionally separate from workflow-key automation: they create a document first, then let you queue whichever saved workflow you want.
+- **Add pictures** uploads one or more pictures into a project without binding them to an API key. **Read with** chooses the workflow or template that reads them, and **Do not read yet** only adds them.
 - Click any picture to open its page. **Run again** repeats the workflow, and the menu beside it runs another one without changing the source key's saved assignment.
 
-![Pictures with collection chat open and grounded sources](/dashboard-docs-chat.png)
+![Pictures with a search and the chat open, with the sources of its answer](/dashboard-docs-chat.png)
 
 ![The page of one picture with its answer, the text that was read and the outlines](/dashboard-docs-segmentation-detail.png)
 
@@ -158,19 +162,19 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 - At rest, only the findings that the answer was decided from have an outline. Point at a row or at an area, use the arrow keys, or tap, to light one finding. Results from before places were stored show the lists without outlines.
 - **Publish result** gives the picture a public address after you confirm it. **Stop publishing** closes that address. Someone who opened it in the last 5 minutes may still see the picture until their link expires.
 
-- Related OCR results stay attached to the source document and show the model label, extracted text, average confidence when available, and the raw normalized payload.
-- Derived segmented images stay attached to the source document and show the model label plus prompt used to create them.
+- **Full text**, lower on the page, has the OCR results with the model, the text, the average confidence when available, and the raw JSON.
+- **Segments** has the derived segmented images with the model and the prompt that made them.
 - Segmentation outputs are stored as real documents, so they can be described, browsed, and reused in later workflows.
 - OCR outputs are not separate documents; they are stored as rows in `document_ocr_results` so operators can review text extraction without creating duplicate media objects.
 
 ## Runs and realtime updates
 
-![Runs with expanded run details](/dashboard-run-detail.png)
+![Runs with one run open and its steps](/dashboard-run-detail.png)
 
 - The dashboard subscribes to `/api/realtime/dashboard` via Server-Sent Events.
 - **Pictures** refresh when documents are created, OCR results are written, descriptions are written, or segmentation results are persisted.
 - **Runs** refresh when a run is created, when steps change, and when the run finishes.
-- Expand a run to inspect initial state, per-step state deltas, final state, timing, and errors.
+- The list shows the state of each run, its picture and answer, or why it failed. Click a run to see its steps with their time and **Output**, the **First state**, the **Final state** and the error.
 - Decision steps show a table of answers with token usage and latency, read from the step's `__decision:<node_key>` provenance.
 
 ## How often people agreed
