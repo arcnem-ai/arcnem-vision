@@ -88,6 +88,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A calmer dashboard.** One API request or one new document no longer reloads the whole dashboard and its images. Key forms keep unsaved edits, and the gallery keeps its search, filter and loaded pages.
 - **A workflow that cannot be built shows a failed run.** When a provider key is not set on the agents, an upload now appears in the Runs tab as failed, with an error that names the missing setting. Before, only the log of the agents had it.
 - **A panic fails only its own run.** The agents process and its other runs go on. The log has the stack, and the run stores a short error.
+- **A worker with tools can be saved.** The editor offered tools for a worker, but every save refused them. Workflows, templates and drafts now accept them. A worker calls its tools only for the documents of the run, and `max_iterations` (10 when it is not set) now also limits how many calls it makes.
 
 ## 0.3.0 (2026-12-19)
 

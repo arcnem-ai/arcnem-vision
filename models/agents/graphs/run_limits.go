@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sync/atomic"
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
@@ -34,6 +35,15 @@ const (
 	// stoppedNodeGrace is how long a stopped graph gets to record its last step.
 	stoppedNodeGrace = 10 * time.Second
 )
+
+// toolCallLimit counts the tool calls of one run of a worker. One model turn can
+// ask for many calls, so a limit on turns alone does not limit what they cost.
+type toolCallLimit struct {
+	max   int64
+	calls atomic.Int64
+}
+
+type toolCallLimitKey struct{}
 
 // InvokeRun runs the graph until it ends or the run has no time left. It returns
 // an error only when the attempt itself was cut off, so a repeat can continue

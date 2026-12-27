@@ -90,8 +90,8 @@ export function normalizeStoredGraphData(input: GraphInput) {
 		if (nodeType === "tool" && toolIds.length !== 1) {
 			throw new Error(`Tool node "${nodeKey}" must select exactly one tool.`);
 		}
-		if (nodeType !== "tool" && toolIds.length > 0) {
-			throw new Error(`Only tool nodes can reference tools.`);
+		if (nodeType !== "tool" && nodeType !== "worker" && toolIds.length > 0) {
+			throw new Error("Only tool and worker nodes can reference tools.");
 		}
 
 		if (nodeType === "tool") {

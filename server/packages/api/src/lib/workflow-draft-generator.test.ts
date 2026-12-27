@@ -195,6 +195,34 @@ describe("workflow draft generator helpers", () => {
 		expect(draft.nodes[0]?.x).toBeLessThan(draft.nodes[1]?.x ?? 0);
 	});
 
+	test("drafts a worker with tools and refuses an unknown one", () => {
+		const draftWith = (tool: string) =>
+			materializeGeneratedWorkflowDraft({
+				generated: parseGeneratedPlan({
+					name: "Reader",
+					entryNode: "read",
+					nodes: [
+						{
+							nodeKey: "read",
+							nodeType: "worker",
+							inputKey: "document_id",
+							outputKey: "answer",
+							model: "OPENAI / gpt-4.1-mini",
+							tools: [tool],
+						},
+					],
+					edges: [{ fromNode: "read", toNode: "END" }],
+				}),
+				modelCatalog,
+				toolCatalog,
+				executionModelCatalog: [...executionModelCatalog],
+			});
+		expect(draftWith("create_document_description").nodes[0]?.toolIds).toEqual([
+			"tool-desc",
+		]);
+		expect(() => draftWith("send_email")).toThrow(/unknown tool/i);
+	});
+
 	test("fails clearly when a requested tool is unavailable", () => {
 		expect(() =>
 			materializeGeneratedWorkflowDraft({

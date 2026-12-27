@@ -356,7 +356,16 @@ describe("workflow operations", () => {
 		]);
 		expect(
 			catalog.nodeTypes.find((node) => node.nodeType === "decision"),
-		).toMatchObject({ requiresModel: true, requiresTools: false });
+		).toMatchObject({
+			requiresModel: true,
+			requiresTools: false,
+			acceptsTools: false,
+		});
+		expect(catalog.nodeTypes[0]).toMatchObject({
+			requiresTools: false,
+			acceptsTools: true,
+			toolCount: null,
+		});
 		expect(catalog.nodeTypes[0]?.configSchema).toHaveProperty(
 			"properties.reasoning_effort",
 		);

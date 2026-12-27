@@ -143,16 +143,17 @@ func buildWorkerAgentOptions(config workerAgentConfig) (int, []prebuilt.CreateAg
 	return maxIterations, opts
 }
 
-// buildAgentMap creates a ReAct agent via the prebuilt package.
+// buildAgentMap creates a ReAct agent via the prebuilt package. maxIterations
+// limits its model turns and also its tool calls.
 func buildAgentMap(model llms.Model, graphTools []tools.Tool, maxIterations int, opts ...prebuilt.CreateAgentOption) (workerAgent, error) {
-	loggedTools := make([]tools.Tool, len(graphTools))
+	workerTools := make([]tools.Tool, len(graphTools))
 	for i, tool := range graphTools {
-		loggedTools[i] = tool
+		workerTools[i] = tool
 		// The agent offers a tool without a schema to its model in another way.
 		if withSchema, ok := tool.(prebuilt.ToolWithSchema); ok {
-			loggedTools[i] = panicLoggedTool{tool, withSchema}
+			workerTools[i] = workerTool{tool, withSchema}
 		}
 	}
-	agent, err := prebuilt.CreateAgentMap(panicLoggedModel{model}, loggedTools, maxIterations, opts...)
-	return workerAgent{agent}, err
+	agent, err := prebuilt.CreateAgentMap(panicLoggedModel{model}, workerTools, maxIterations, opts...)
+	return workerAgent{agent, int64(maxIterations)}, err
 }

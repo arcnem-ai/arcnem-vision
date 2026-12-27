@@ -8,6 +8,7 @@ import (
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/tmc/langchaingo/llms"
+	"github.com/tmc/langchaingo/tools"
 )
 
 // loopSnapshot is a worker and a condition that sends the run back to it for ever.
@@ -80,5 +81,70 @@ func TestSupervisorTurnsDoNotCountAsSteps(t *testing.T) {
 	// Only the node after the supervisor counts.
 	if err != nil || outcome.Status != "completed" || tracker.steps.Load() != 1 {
 		t.Fatalf("InvokeRun = %+v, %v after %d steps", outcome, err, tracker.steps.Load())
+	}
+}
+
+type countingTool struct{ calls int }
+
+func (*countingTool) Name() string           { return "read" }
+func (*countingTool) Description() string    { return "Reads a document." }
+func (*countingTool) Schema() map[string]any { return map[string]any{"type": "object"} }
+func (c *countingTool) Call(context.Context, string) (string, error) {
+	c.calls++
+	return "text", nil
+}
+
+// The model asks for four tools in each turn, so a limit on turns alone would
+// allow four times as many paid calls.
+func TestMaxIterationsLimitsTheToolCallsOfAWorker(t *testing.T) {
+	for config, limit := range map[string]int{
+		`{}`:                    defaultWorkerMaxIterations,
+		`{"max_iterations":0}`:  defaultWorkerMaxIterations,
+		`{"max_iterations":1}`:  1,
+		`{"max_iterations":6}`:  6,
+		`{"max_iterations":40}`: 40,
+	} {
+		t.Run(config, func(t *testing.T) {
+			_, maxIterations, opts, err := parseWorkerConfig(&SnapshotNode{Node: &dbmodels.AgentGraphNode{NodeKey: "work", Config: config}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			turns, tool := 0, &countingTool{}
+			var lastResult string
+			model := &scriptedLLM{generate: func(_ context.Context, messages []llms.MessageContent, _ ...llms.CallOption) (*llms.ContentResponse, error) {
+				turns++
+				if response, ok := messages[len(messages)-1].Parts[0].(llms.ToolCallResponse); ok {
+					lastResult = response.Content
+				}
+				calls := make([]llms.ToolCall, 4)
+				for i := range calls {
+					calls[i] = llms.ToolCall{ID: "c", Type: "function", FunctionCall: &llms.FunctionCall{Name: "read", Arguments: `{}`}}
+				}
+				return &llms.ContentResponse{Choices: []*llms.ContentChoice{{ToolCalls: calls}}}, nil
+			}}
+			agent, err := buildAgentMap(model, []tools.Tool{tool}, maxIterations, opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Each run of the worker has the whole limit.
+			for run := 1; run <= 2; run++ {
+				result, err := agent.Invoke(context.Background(), map[string]any{
+					"messages": []llms.MessageContent{llms.TextParts(llms.ChatMessageTypeHuman, "hello")},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				messages, _ := loadResultMessages(result)
+				if output, _ := extractLastAIMessage(messages); !isMaxIterationsMessage(output) {
+					t.Errorf("the worker ended with %q", output)
+				}
+				if turns != run*limit || tool.calls != run*limit {
+					t.Errorf("after run %d: %d turns and %d tool calls, want %d of each", run, turns, tool.calls, run*limit)
+				}
+			}
+			if limit > 1 && !strings.Contains(lastResult, "max_iterations") {
+				t.Errorf("the model was not told about the limit: %q", lastResult)
+			}
+		})
 	}
 }

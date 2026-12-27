@@ -80,7 +80,12 @@ Open **Workflows** to create a blank workflow, generate a first draft with AI, s
 2. In **Assigned tools**, toggle one or more tools.
 3. Save the workflow.
 
-Workers can hold multiple tool assignments.
+Workers can hold multiple tool assignments. The model decides which tools it calls and with which arguments, so keep these rules in mind:
+
+- The model must be able to call tools. A save with a model that cannot is refused.
+- A tool call only reaches the documents of the run and the images cut out of them. A call for any other document is refused, and the model gets the refusal as the result.
+- The model sees only its input and its system message. For a tool that takes a `document_id`, set `inputKey` to `document_id`, or to `document_ids` in a run with several documents. For a tool that takes `model_provider`, `model_name` and `model_version`, name them in the system message.
+- **Max iterations** limits the model's turns and also its tool calls, so a worker with 4 makes at most 4 calls, also when it asks for several in one turn. A workflow made without a value gets 10.
 
 ### Tool node mappings
 

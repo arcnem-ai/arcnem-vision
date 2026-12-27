@@ -454,7 +454,8 @@ export function SelectedNodePanel({
 							</div>
 						)}
 						<p className="text-sm text-muted-foreground">
-							Workers can use one or more tools during agent execution.
+							Workers can use one or more tools during agent execution. Max
+							iterations also limits how many tool calls a worker makes.
 						</p>
 					</div>
 				</div>

@@ -420,6 +420,39 @@ function decisionGraph(
 	};
 }
 
+describe("tools of a node", () => {
+	const graph = (nodeType: string, config: Record<string, unknown> = {}) => ({
+		entryNode: "first",
+		nodes: [
+			{
+				nodeKey: "first",
+				nodeType,
+				x: 0,
+				y: 0,
+				modelId,
+				toolIds: ["tool-1", " tool-2 ", "tool-1"],
+				config,
+			},
+		],
+		edges: [{ fromNode: "first", toNode: "END" }],
+	});
+
+	test("a worker can have several", () => {
+		expect(normalizeGraphData(graph("worker")).nodes[0]?.toolIds).toEqual([
+			"tool-1",
+			"tool-2",
+		]);
+	});
+
+	test("supervisor, decision and condition nodes have none", () => {
+		for (const nodeType of ["supervisor", "decision", "condition"]) {
+			expect(() => normalizeGraphData(graph(nodeType))).toThrow(
+				/Only tool and worker nodes/,
+			);
+		}
+	});
+});
+
 describe("decision node normalization", () => {
 	test("trims and keeps typed questions", () => {
 		const result = normalizeGraphData(
@@ -485,7 +518,7 @@ describe("decision node normalization", () => {
 		).toThrow(/image_url, text or json/);
 		expect(() =>
 			normalizeGraphData(decisionGraph({}, { toolIds: ["tool-1"] })),
-		).toThrow(/Only tool nodes/);
+		).toThrow(/Only tool and worker nodes/);
 	});
 
 	test("cannot be a supervisor member", () => {
