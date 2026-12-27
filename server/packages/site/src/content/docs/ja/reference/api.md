@@ -126,6 +126,51 @@ POST   /api/service/webhook-deliveries/:id/resend
 - **ダッシュボード経路** は better-auth のセッション Cookie を使います。
 - ローカル開発では、`API_DEBUG=true` のときシード済みセッションを起動できます。
 
+## ダッシュボードの結果API
+
+```http
+GET /api/dashboard/results?limit=<n>&cursor=<nextCursor>
+```
+
+セッションの組織の実行を1行ずつ返します。人の確認が必要な実行が先で、その後に新しい順で続きます。`limit` は 1 から 100 で、既定値は 20 です。
+
+```json
+{
+  "results": [
+    {
+      "runId": "<runId>",
+      "workflowId": "<agentGraphId>",
+      "workflowName": "Image Quality Gate",
+      "state": "needs_review",
+      "needsPerson": true,
+      "answer": "No",
+      "question": "Sharp",
+      "confidence": 0.69,
+      "reason": "Sharp? No, 69% sure, so the run stopped at the route quality step",
+      "failedNodeKey": null,
+      "startedAt": "2026-12-24T09:45:00.000Z",
+      "finishedAt": "2026-12-24T09:45:01.000Z",
+      "document": {
+        "id": "<documentId>",
+        "objectKey": "uploads/.../image.png",
+        "contentType": "image/png",
+        "projectId": "<projectId>",
+        "thumbnailUrl": "https://..."
+      },
+      "documentCount": 1
+    }
+  ],
+  "needsPersonCount": 1,
+  "nextCursor": null
+}
+```
+
+- `state` は `running`(待機中を含む)、`failed`、`needs_review`、`done` のいずれかです。[実行に確認が必要になる条件](/ja/guides/decision-nodes/#実行に確認が必要になる条件) を参照してください。
+- `needsPerson` は、失敗した実行と確認が必要な実行で true です。同じワークフローが同じドキュメントで再び実行されると false になります。`needsPersonCount` はページ内だけでなく全体の件数です。
+- `answer` と `question` には、次のうち実行に最初に見つかったものが入ります: decision の回答、worker の構造化出力、condition の出力、supervisor が選んだメンバー、テキスト。
+- `confidence` は decision では 0 から 1 の数値、worker が示した場合は `low`、`medium`、`high`、それ以外は null です。
+- `reason` は、失敗した実行と確認が必要な実行の理由を1文で示します。`failedNodeKey` は失敗した実行が止まったステップです。エラーの全文は実行の詳細に残ります。
+
 ## ダッシュボードのドキュメントAPI
 
 ### 一覧取得 / 検索

@@ -169,6 +169,51 @@ GET /api/openapi.json
 
 This spec is generated from the shared service contracts so the public surface and the implementation stay aligned.
 
+## Dashboard Results
+
+```http
+GET /api/dashboard/results?limit=<n>&cursor=<nextCursor>
+```
+
+One line per run of the session's organization: first the runs that need a person, then the latest. `limit` is 1 to 100, 20 by default.
+
+```json
+{
+  "results": [
+    {
+      "runId": "<runId>",
+      "workflowId": "<agentGraphId>",
+      "workflowName": "Image Quality Gate",
+      "state": "needs_review",
+      "needsPerson": true,
+      "answer": "No",
+      "question": "Sharp",
+      "confidence": 0.69,
+      "reason": "Sharp? No, 69% sure, so the run stopped at the route quality step",
+      "failedNodeKey": null,
+      "startedAt": "2026-12-24T09:45:00.000Z",
+      "finishedAt": "2026-12-24T09:45:01.000Z",
+      "document": {
+        "id": "<documentId>",
+        "objectKey": "uploads/.../image.png",
+        "contentType": "image/png",
+        "projectId": "<projectId>",
+        "thumbnailUrl": "https://..."
+      },
+      "documentCount": 1
+    }
+  ],
+  "needsPersonCount": 1,
+  "nextCursor": null
+}
+```
+
+- `state` is `running` (also while queued), `failed`, `needs_review` or `done`. See [When a run needs review](/guides/decision-nodes/#when-a-run-needs-review).
+- `needsPerson` is true for a failed run and one that needs review, until the same workflow runs again on the same documents. `needsPersonCount` counts them all, not only those on the page.
+- `answer` and `question` come from the first of these that the run has: a decision, a worker's structured output, a condition's output, the member that a supervisor chose, or the text.
+- `confidence` is a number from 0 to 1 for a decision, `low`, `medium` or `high` when a worker says so, and otherwise null.
+- `reason` is one plain sentence for a failed run and for one that needs review. `failedNodeKey` is the step where a failed run stopped. The full error stays in the run's details.
+
 ## Dashboard Uploads
 
 Dashboard uploads are session-authenticated and intended for operator-driven review.

@@ -7,6 +7,7 @@ export {
 	topLevelDocumentCondition,
 } from "./access";
 export {
+	getImageLink,
 	toDocumentItem,
 	toOCRResultItem,
 	toSegmentedResultItem,

@@ -40,6 +40,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Reasoning efforts in the model record.** `config.reasoning_efforts` lists the values of `reasoning_effort` that a model has. The editor, saving a workflow and starting a run check it.
 - **A record of every image model call.** Segmentation, OCR and the CLIP embeddings leave one row per call in `model_inference_calls`, also when the call failed: time, attempts, the request ID of the host, an error code, and the run and step that made it. It never holds an image, a link or a key.
 - **Time limit and price per image model.** `config.timeout_seconds` limits a call, and Replicate stops the job at the same limit. `config.price` adds a cost estimate to the record. Both are optional.
+- **One result line per run.** `GET /api/dashboard/results` lists each run with its document, short answer, how sure the system is, and its state: running, failed, needs review or done. Runs that need a person come first. The [Decision Nodes guide](server/packages/site/src/content/docs/guides/decision-nodes.md#when-a-run-needs-review) has the rule for "needs review".
 
 ### Changed
 

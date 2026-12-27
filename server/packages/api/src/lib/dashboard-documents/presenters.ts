@@ -16,7 +16,7 @@ const LINK_REUSE_MS = (PRESIGN_GET_EXPIRES_IN_SECONDS - 60) * 1000;
 // Oldest link first, because every link is reused for the same time.
 const recentLinks = new Map<string, { url: string; reuseUntil: number }>();
 
-function getImageLink(objectKey: string, s3Client: S3Client): string {
+export function getImageLink(objectKey: string, s3Client: S3Client): string {
 	const now = Date.now();
 	for (const [key, link] of recentLinks) {
 		if (link.reuseUntil > now) break;
