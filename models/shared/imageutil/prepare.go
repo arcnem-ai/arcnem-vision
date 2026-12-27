@@ -16,10 +16,11 @@ import (
 	"time"
 
 	_ "image/gif"
-	_ "image/png"
+	"image/png"
 
 	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
+	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -29,16 +30,19 @@ const (
 	defaultMinDimension     = 256
 	defaultScaleStep        = 0.85
 	maxScalePasses          = 8
+
+	// maxPixels is the largest size of a 200 megapixel phone sensor. Decoding
+	// takes memory for every pixel, whatever the file size, and running out of
+	// it ends the process with every run in it.
+	maxPixels = 16384 * 12288
 )
 
 var defaultJPEGQualities = []int{85, 75, 65, 55, 45, 35}
 
 type PrepareOptions struct {
-	MaxBytes     int
+	MaxBytes int
+	// MaxDimension is the longest side of the result, whatever the file size.
 	MaxDimension int
-	// PassthroughMaxDimension resizes an image with a longer side even when it
-	// is under MaxBytes. Zero keeps every image under MaxBytes unchanged.
-	PassthroughMaxDimension int
 	// Reencode writes a new JPEG even when the image is within the limits, for a
 	// service that does not accept its format or ignores its EXIF orientation.
 	Reencode         bool
@@ -106,25 +110,34 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 
 	detectedContentType := http.DetectContentType(data)
 	mimeType := normalizeImageMIME(contentType, detectedContentType)
-	originalWidth, originalHeight := decodeDimensions(data)
+	originalWidth, originalHeight, err := decodeDimensions(data)
+	if err != nil {
+		return nil, err
+	}
 
-	oversized := opts.PassthroughMaxDimension > 0 && max(originalWidth, originalHeight) > opts.PassthroughMaxDimension
-	if len(data) <= opts.MaxBytes && !oversized && !opts.Reencode {
-		return &PreparedImage{
-			Data:                cloneBytes(data),
-			MIMEType:            mimeType,
-			OriginalBytes:       len(data),
-			FinalBytes:          len(data),
-			OriginalWidth:       originalWidth,
-			OriginalHeight:      originalHeight,
-			FinalWidth:          originalWidth,
-			FinalHeight:         originalHeight,
-			OriginalContentType: mimeType,
-			Reencoded:           false,
-		}, nil
+	oversized := max(originalWidth, originalHeight) > opts.MaxDimension
+	unchanged := &PreparedImage{
+		Data:                cloneBytes(data),
+		MIMEType:            mimeType,
+		OriginalBytes:       len(data),
+		FinalBytes:          len(data),
+		OriginalWidth:       originalWidth,
+		OriginalHeight:      originalHeight,
+		FinalWidth:          originalWidth,
+		FinalHeight:         originalHeight,
+		OriginalContentType: mimeType,
+		Reencoded:           false,
+	}
+	mayPass := len(data) <= opts.MaxBytes && !opts.Reencode
+	if mayPass && !oversized {
+		return unchanged, nil
 	}
 
 	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil && mayPass {
+		// The model may still read a photo that is cut off or in a rare encoding.
+		return unchanged, nil
+	}
 	if err != nil {
 		return nil, fmt.Errorf(
 			"image must be re-encoded (max_bytes=%d, got %d bytes) and decode failed: %w",
@@ -308,12 +321,20 @@ func normalizeImageMIME(contentType string, detected string) string {
 	return "application/octet-stream"
 }
 
-func decodeDimensions(data []byte) (int, int) {
+// decodeDimensions reads the size from the header and refuses an image with too
+// many pixels. The size is 0x0 when the header cannot be read.
+func decodeDimensions(data []byte) (int, int, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return 0, 0
+	if errors.Is(err, png.UnsupportedError("dimension overflow")) {
+		return 0, 0, fmt.Errorf("image has too many pixels: its size is too large to count, the limit is %d pixels", maxPixels)
 	}
-	return cfg.Width, cfg.Height
+	if err != nil {
+		return 0, 0, nil
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxPixels {
+		return 0, 0, fmt.Errorf("image has too many pixels: %dx%d, the limit is %d pixels", cfg.Width, cfg.Height, maxPixels)
+	}
+	return cfg.Width, cfg.Height, nil
 }
 
 func encodeJPEG(img image.Image, quality int) ([]byte, error) {

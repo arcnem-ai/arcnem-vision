@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -119,10 +120,15 @@ func (m *MCPClient) CallTool(ctx context.Context, toolName string, args map[stri
 		params.Meta = mcp.Meta{idempotencyKeyMeta: key}
 	}
 
+	sessions, shared := ctx.Value(mcpSessionsKey{}).(*mcpSessions)
+	if !shared {
+		sessions = &mcpSessions{}
+		defer sessions.close()
+	}
 	callCtx, cancel := context.WithTimeout(ctx, m.callTimeLimit)
 	defer cancel()
 	for attempt := 1; ; attempt++ {
-		result, sent, err := m.callOnce(callCtx, params)
+		result, sent, err := m.callOnce(callCtx, sessions, params)
 		if err == nil {
 			return result, nil
 		}
@@ -156,20 +162,21 @@ func mcpConnectionFailed(err error) bool {
 }
 
 // callOnce also returns whether the call itself was sent, and not only the
-// greeting before it.
-func (m *MCPClient) callOnce(ctx context.Context, params *mcp.CallToolParams) (result *mcp.CallToolResult, sent bool, err error) {
-	session, err := m.client.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint:   m.endpoint,
-		HTTPClient: &http.Client{Transport: mcpTransport{}},
-	}, nil)
+// greeting before it. A failed call retires its session, so a repeat opens a new one.
+func (m *MCPClient) callOnce(ctx context.Context, sessions *mcpSessions, params *mcp.CallToolParams) (result *mcp.CallToolResult, sent bool, err error) {
+	session, err := sessions.get(ctx, m)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to connect to MCP server at %s: %w", m.endpoint, err)
 	}
-	defer session.Close()
 
 	result, err = session.CallTool(ctx, params)
 	if err != nil {
-		return nil, true, fmt.Errorf("MCP call tool %q via %s: %w", params.Name, m.endpoint, err)
+		sessions.retire(session)
+		// An open session needs no greeting, so the call itself finds out that
+		// nothing listens. It was not sent then.
+		var opErr *net.OpError
+		sent = !errors.As(err, &opErr) || opErr.Op != "dial"
+		return nil, sent, fmt.Errorf("MCP call tool %q via %s: %w", params.Name, m.endpoint, err)
 	}
 	return result, true, nil
 }

@@ -56,6 +56,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Rate limits and short outages do not fail a run.** The agents repeat a 429 after the wait that the provider asks for, and wait about 2 and 8 seconds between attempts instead of 0.1 and 0.2. Tool calls survive a restart of the MCP service, and image downloads a short storage outage.
 - **Every node has a time limit.** A node may take 15 minutes and a tool call 10 minutes. Supervisors and their members keep their shorter limits.
 - **A loop ends.** A run may work through 200 nodes and then fails with an error that names the limit.
+- **Image size.** Every image is fitted to 2048 pixels per side before a model sees it, WebP too. An image over 16384 by 12288 pixels is refused with a clear error.
+- **One MCP session per run.** The tool calls of a run share one session instead of opening one each.
 
 ### Removed
 

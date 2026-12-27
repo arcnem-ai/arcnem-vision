@@ -197,11 +197,10 @@ func typeSafeImage(dataURL string) (*typeSafeAsset, error) {
 			config.Width, config.Height, typeSafeImageMaxSide, typeSafeImageMinSide)}
 	}
 	prepared, err := imageutil.PrepareImageBytes(data, mediaType, imageutil.PrepareOptions{
-		MaxBytes:                typeSafeImageMaxBytes,
-		MaxDimension:            typeSafeImageMaxSide,
-		PassthroughMaxDimension: typeSafeImageMaxSide,
-		MinDimension:            typeSafeImageMinSide,
-		Reencode:                (format != "png" && format != "jpeg") || imageutil.JPEGOrientation(data) != 1,
+		MaxBytes:     typeSafeImageMaxBytes,
+		MaxDimension: typeSafeImageMaxSide,
+		MinDimension: typeSafeImageMinSide,
+		Reencode:     (format != "png" && format != "jpeg") || imageutil.JPEGOrientation(data) != 1,
 	})
 	if err != nil {
 		return nil, &DecisionInputError{Reason: "the image could not be fitted to Jev's limits"}
