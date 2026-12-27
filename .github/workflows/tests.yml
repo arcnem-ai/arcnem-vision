@@ -1,3 +1,4 @@
+# The parts are in scripts/check, which runs all of them on one machine.
 name: Tests
 
 on:
@@ -44,9 +45,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    defaults:
-      run:
-        working-directory: server
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -57,19 +55,16 @@ jobs:
           bun-version: 1.5.0
 
       - name: Install Bun dependencies
-        run: bun install --frozen-lockfile
+        run: scripts/check install
 
       - name: Lint
-        run: bun run lint
+        run: scripts/check lint
 
       - name: Type check
-        run: bun run typecheck
+        run: scripts/check typecheck
 
       - name: Apply migrations to the test database
-        working-directory: server/packages/db
-        env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-        run: bun run db:migrate
+        run: scripts/check migrate
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -78,30 +73,19 @@ jobs:
           cache-dependency-path: models/db/go.sum
 
       - name: Check generated Go models match the migrations
-        working-directory: models/db
-        env:
-          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
-          ENVIRONMENT: ci
-        run: |
-          go run ./cmd/introspect
-          changes="$(git status --porcelain -- gen)"
-          test -z "$changes" || { echo "$changes"; git diff -- gen; exit 1; }
+        run: scripts/check models
 
       - name: Run Bun tests
-        run: bun test
+        run: scripts/check bun-test
 
       - name: Build dashboard
-        working-directory: server/packages/dashboard
-        env:
-          API_URL: http://localhost:3000
-        run: bun run build
+        run: scripts/check dashboard
 
       - name: Build documentation site
-        run: bun run --filter arcnem-vision-docs build
+        run: scripts/check site
 
       # A registry can withdraw an image. This asks for each one without a download.
       - name: Check that the Compose images can be pulled
-        working-directory: .
         run: docker compose config --images | xargs -n1 docker manifest inspect > /dev/null
 
   go-tests:
@@ -147,21 +131,18 @@ jobs:
             models/shared/go.sum
 
       # One job, because each job is billed in whole minutes. Every module is
-      # checked even when an earlier one fails. -count=1: some tests read the
-      # migrations outside their module, which the test cache does not notice.
-      - name: Check formatting, go.mod, vet and tests
-        working-directory: models
-        run: |
-          check() {
-            cd "$1" || return
-            unformatted="$(gofmt -l .)" || return
-            test -z "$unformatted" || { echo "$unformatted"; return 1; }
-            go mod tidy -diff && go vet ./... && go test -count=1 ./...
-          }
-          failed=""
-          for module in agents db mcp shared; do
-            echo "::group::models/$module"
-            (check "$module") || failed="$failed models/$module"
-            echo "::endgroup::"
-          done
-          test -z "$failed" || { echo "::error::Go checks failed in:$failed"; exit 1; }
+      # checked even when an earlier one fails.
+      - name: Check models/agents
+        run: scripts/check go-agents
+
+      - name: Check models/db
+        if: ${{ !cancelled() }}
+        run: scripts/check go-db
+
+      - name: Check models/mcp
+        if: ${{ !cancelled() }}
+        run: scripts/check go-mcp
+
+      - name: Check models/shared
+        if: ${{ !cancelled() }}
+        run: scripts/check go-shared

@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,7 +78,7 @@ func newCountedSearchDatabase(t *testing.T) (*gorm.DB, *pgtrips.Counter) {
 		t.Fatal(err)
 	}
 	admin := open(dsn)
-	name := fmt.Sprintf("mcp_search_test_%d", time.Now().UnixNano())
+	name := "mcp_search_test_" + strings.ToLower(rand.Text())
 	mustExec(t, admin, "CREATE DATABASE "+name)
 	t.Cleanup(func() { admin.Exec("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)") })
 	address.Path = "/" + name
