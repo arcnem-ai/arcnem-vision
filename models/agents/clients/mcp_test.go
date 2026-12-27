@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -24,7 +25,9 @@ func TestCallToolNamesTheCallByItsStep(t *testing.T) {
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "key-test", Version: "1"}, nil)
 	received := make(chan any, 1)
+	var step any
 	mcp.AddTool(server, &mcp.Tool{Name: "create_document_description"}, func(_ context.Context, req *mcp.CallToolRequest, _ map[string]any) (*mcp.CallToolResult, map[string]any, error) {
+		step = req.Params.Meta["arcnem-vision/run-step"]
 		received <- req.Params.Meta["arcnem-vision/idempotency-key"]
 		return nil, map[string]any{}, nil
 	})
@@ -40,20 +43,24 @@ func TestCallToolNamesTheCallByItsStep(t *testing.T) {
 		}
 		return <-received
 	}
-	first, repeat := send(ContextWithStepID(scope, "step-1")), send(ContextWithStepID(scope, "step-1"))
+	first, repeat := send(ContextWithRunStep(scope, RunStep{ID: "step-1"})), send(ContextWithRunStep(scope, RunStep{ID: "step-1"}))
 	if first == nil || first != repeat {
 		t.Errorf("a repeat has the key %v, want %v", repeat, first)
 	}
-	if other := send(ContextWithStepID(scope, "step-2")); other == first {
+	if other := send(ContextWithRunStep(scope, RunStep{ID: "step-2"})); other == first {
 		t.Error("another step has the same key")
 	}
-	if key := send(scope); key != nil {
-		t.Errorf("a call outside a step has the key %v", key)
+	send(ContextWithRunStep(scope, RunStep{ID: "step-3", RunID: "run", NodeKey: "node", Order: 3}))
+	if want := map[string]any{"run_id": "run", "node_key": "node", "step_order": 3.0}; !reflect.DeepEqual(step, want) {
+		t.Errorf("the call names the step %v, want %v", step, want)
+	}
+	if key := send(scope); key != nil || step != nil {
+		t.Errorf("a call outside a step has the key %v and the step %v", key, step)
 	}
 }
 
 func TestToolCallKeyFollowsTheArguments(t *testing.T) {
-	ctx := ContextWithStepID(context.Background(), "step-1")
+	ctx := ContextWithRunStep(context.Background(), RunStep{ID: "step-1"})
 	key := func(tool, link, prompt string) string {
 		return ToolCallKey(ctx, tool, map[string]any{"document_id": "d", "temp_url": link, "input_params": map[string]any{"text_prompt": prompt}})
 	}

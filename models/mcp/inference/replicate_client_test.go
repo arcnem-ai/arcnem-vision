@@ -52,7 +52,7 @@ func TestFailedPredictionDeletesTheUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = reader.ReadText(context.Background(), Image{Name: "doc", Data: []byte("jpeg"), MIMEType: "image/jpeg"}, nil)
+	_, _, err = reader.ReadText(context.Background(), Image{Name: "doc", Data: []byte("jpeg"), MIMEType: "image/jpeg"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "out of memory") {
 		t.Fatalf("got error %v, want the provider's reason", err)
 	}

@@ -46,8 +46,13 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 		}
 
 		runStartedAt := time.Now()
-		values, err := embedder.EmbedText(ctx, usedText)
+		values, info, err := embedder.EmbedText(ctx, usedText)
 		runDuration := time.Since(runStartedAt)
+		var embedding string
+		if err == nil {
+			embedding, err = embeddingVector(model, values)
+		}
+		recordModelCall(ctx, db, req, model, descriptionDocumentID(ctx, db, input.DocumentDescriptionID), info, err)
 		if err != nil {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf(
 				"replicate CLIP failed for document_description_id=%s text_len=%d normalized_text_len=%d run_duration_ms=%d total_duration_ms=%d: %w",
@@ -73,11 +78,6 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 			runDuration.Milliseconds(),
 			time.Since(startedAt).Milliseconds(),
 		)
-
-		embedding, err := embeddingVector(model, values)
-		if err != nil {
-			return nil, CreateDescriptionEmbeddingOutput{}, err
-		}
 
 		record := dbmodels.DocumentDescriptionEmbedding{
 			DocumentDescriptionID: input.DocumentDescriptionID,

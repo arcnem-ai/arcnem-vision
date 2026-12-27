@@ -103,7 +103,9 @@ func withRecordedSteps(nodeKey string, inSupervisorLoop bool, run nodeFunc) node
 
 		step := tracker.startStep(nodeKey)
 		if step.row != nil {
-			ctx = clients.ContextWithStepID(ctx, step.row.ID)
+			ctx = clients.ContextWithRunStep(ctx, clients.RunStep{
+				ID: step.row.ID, RunID: tracker.RunID(), NodeKey: nodeKey, Order: step.row.StepOrder,
+			})
 		}
 		var delta map[string]any
 		err := ctx.Err()

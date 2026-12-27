@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0022` before you start the new API and agents.
+- Apply the migrations `0017` to `0023` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -23,6 +23,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **The dashboard no longer forwards `/api/dashboard/*` (breaking).** Nothing in the dashboard used it. A script that called the dashboard's address for these requests must call the API. Sign-in, chat and live updates work as before.
 - Migration `0022` adds `idempotency_key` to `document_ocr_results` and `document_segmentations`, and drops 19 repeated indexes. It deletes no rows and locks the affected tables for a short time. The agents and the MCP service can start in either order after it.
 - A stored workflow that breaks one of the new save rules keeps running as before, but has to be corrected the next time someone saves it. `server/packages/db/queries/workflows-refused-by-save.sql` lists them; it is one `SELECT` that writes nothing.
+- Migration `0023` adds the table `model_inference_calls`. Apply it before the new MCP service starts. Without it the tools work, but their model calls are not recorded. The agents and the MCP service can start in either order.
 
 ### Added
 
@@ -37,6 +38,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Gemini models through the Google API.** Worker and supervisor nodes accept `gemini-4-carbon`, `gemini-4-neon`, `gemini-helium` and `gemini-4-hydrogen`. Document chat and workflow drafting accept `GOOGLE/<model>`. Requests are never stored in Google's Interactions API, but on Google's free tier what you send is used to improve its products.
 - **Gemini Decision in decision nodes.** Pick `GOOGLE` / `gemini-decision-2` to ask Google's Decisions API, with the same questions, output, errors and retry rules as the other decision models.
 - **Reasoning efforts in the model record.** `config.reasoning_efforts` lists the values of `reasoning_effort` that a model has. The editor, saving a workflow and starting a run check it.
+- **A record of every image model call.** Segmentation, OCR and the CLIP embeddings leave one row per call in `model_inference_calls`, also when the call failed: time, attempts, the request ID of the host, an error code, and the run and step that made it. It never holds an image, a link or a key.
+- **Time limit and price per image model.** `config.timeout_seconds` limits a call, and Replicate stops the job at the same limit. `config.price` adds a cost estimate to the record. Both are optional.
 
 ### Changed
 
@@ -58,6 +61,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A loop ends.** A run may work through 200 nodes and then fails with an error that names the limit.
 - **Image size.** Every image is fitted to 2048 pixels per side before a model sees it, WebP too. An image over 16384 by 12288 pixels is refused with a clear error.
 - **One MCP session per run.** The tool calls of a run share one session instead of opening one each.
+- **Image models are repeated.** A request to Replicate is tried up to three times when Replicate is busy, limits the rate or cannot be reached. A job that Replicate may have accepted is never submitted again.
 
 ### Removed
 

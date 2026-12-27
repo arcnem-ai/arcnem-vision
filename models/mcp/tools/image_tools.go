@@ -5,6 +5,7 @@ import (
 	"time"
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
+	"github.com/arcnem-ai/arcnem-vision/models/mcp/inference"
 )
 
 // imageToolError says which model failed on which document.
@@ -28,7 +29,7 @@ func embeddingVector(model *dbmodels.Model, values []float64) (string, error) {
 		return "", fmt.Errorf("model %s/%s has no embedding_dim", model.Provider, model.Name)
 	}
 	if len(values) != int(*model.EmbeddingDim) {
-		return "", fmt.Errorf("model %s/%s returned a vector of length %d, want %d", model.Provider, model.Name, len(values), *model.EmbeddingDim)
+		return "", inference.InvalidAnswer(fmt.Errorf("model %s/%s returned a vector of length %d, want %d", model.Provider, model.Name, len(values), *model.EmbeddingDim))
 	}
 	return formatEmbeddingVector(values), nil
 }

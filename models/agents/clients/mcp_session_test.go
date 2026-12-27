@@ -51,7 +51,7 @@ func TestARunContinuesOnANewSessionAfterTheMCPServiceWasAway(t *testing.T) {
 			defer closeSession()
 			call := func(stepID string) {
 				t.Helper()
-				if _, err := client.CallTool(ContextWithStepID(ctx, stepID), "create_document_description", map[string]any{"document_id": "document"}); err != nil {
+				if _, err := client.CallTool(ContextWithRunStep(ctx, RunStep{ID: stepID}), "create_document_description", map[string]any{"document_id": "document"}); err != nil {
 					t.Fatalf("after %d calls and %d sessions: %v", calls.Load(), greetings.Load(), err)
 				}
 			}
@@ -94,7 +94,7 @@ func TestASharedSessionKeepsTheWaitThatARefusalAsksFor(t *testing.T) {
 	ctx, closeSession := ContextWithMCPSession(ctx)
 	defer closeSession()
 	call := func() error {
-		_, err := client.CallTool(ContextWithStepID(ctx, "step"), "create_document_description", map[string]any{"document_id": "document"})
+		_, err := client.CallTool(ContextWithRunStep(ctx, RunStep{ID: "step"}), "create_document_description", map[string]any{"document_id": "document"})
 		return err
 	}
 	if err := call(); err != nil {

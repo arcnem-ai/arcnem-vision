@@ -23,39 +23,41 @@ func newReplicateCLIPEmbedder(model *dbmodels.Model) (Embedder, error) {
 	return &replicateCLIPEmbedder{model: runner}, nil
 }
 
-func (e *replicateCLIPEmbedder) EmbedImage(ctx context.Context, image Image) ([]float64, error) {
-	output, _, err := e.model.runOnImage(ctx, image, nil)
+func (e *replicateCLIPEmbedder) EmbedImage(ctx context.Context, image Image) ([]float64, CallInfo, error) {
+	output, _, info, err := e.model.runOnImage(ctx, image, nil)
 	if err != nil {
-		return nil, err
+		return nil, info, err
 	}
-	return parseCLIPEmbedding(output)
+	values, err := parseCLIPEmbedding(output)
+	return values, info, err
 }
 
-func (e *replicateCLIPEmbedder) EmbedText(ctx context.Context, text string) ([]float64, error) {
-	output, err := e.model.run(ctx, map[string]any{"text": text})
+func (e *replicateCLIPEmbedder) EmbedText(ctx context.Context, text string) ([]float64, CallInfo, error) {
+	output, info, err := e.model.run(ctx, map[string]any{"text": text})
 	if err != nil {
-		return nil, err
+		return nil, info, err
 	}
-	return parseCLIPEmbedding(output)
+	values, err := parseCLIPEmbedding(output)
+	return values, info, err
 }
 
 func parseCLIPEmbedding(output any) ([]float64, error) {
 	object, ok := output.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("replicate output is not an object: %T", output)
+		return nil, InvalidAnswer(fmt.Errorf("replicate output is not an object: %T", output))
 	}
 	raw, ok := object["embedding"]
 	if !ok {
-		return nil, errors.New("replicate output has no embedding")
+		return nil, InvalidAnswer(errors.New("replicate output has no embedding"))
 	}
 	items, ok := raw.([]any)
 	if !ok {
-		return nil, fmt.Errorf("replicate embedding is not an array: %T", raw)
+		return nil, InvalidAnswer(fmt.Errorf("replicate embedding is not an array: %T", raw))
 	}
 	values := make([]float64, len(items))
 	for i, item := range items {
 		if values[i], ok = item.(float64); !ok {
-			return nil, fmt.Errorf("replicate embedding[%d] is not a number: %T", i, item)
+			return nil, InvalidAnswer(fmt.Errorf("replicate embedding[%d] is not a number: %T", i, item))
 		}
 	}
 	return values, nil
