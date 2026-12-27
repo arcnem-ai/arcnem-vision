@@ -1,11 +1,24 @@
 package tools
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// segmentationToolResult is the text that a model reads. It has no signed link;
+// a workflow's tool node takes that from the structured output.
+func segmentationToolResult(out CreateDocumentSegmentationOutput) *mcp.CallToolResult {
+	out.SegmentedTempURL = ""
+	outJSON, _ := json.Marshal(out)
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{&mcp.TextContent{Text: string(outJSON)}},
+	}
+}
 
 func cloneMap(input map[string]any) map[string]any {
 	if len(input) == 0 {

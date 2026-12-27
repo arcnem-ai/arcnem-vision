@@ -1,3 +1,4 @@
+import { canAddModels } from "@arcnem-vision/shared";
 import { DashboardAuthCard } from "@/features/dashboard/components/dashboard-auth-card";
 import { DashboardCreateOrganizationCard } from "@/features/dashboard/components/dashboard-create-organization-card";
 import { DashboardHeader } from "@/features/dashboard/components/dashboard-header";
@@ -25,6 +26,9 @@ export function DashboardPage({
 	activeTab: DashboardTab;
 }) {
 	const controller = useDashboardPageController(dashboard);
+	const role = dashboard.organizations.find(
+		(organization) => organization.id === dashboard.organization?.id,
+	)?.role;
 
 	return (
 		<DashboardRealtimeProvider
@@ -87,6 +91,7 @@ export function DashboardPage({
 					template={controller.canvas.template}
 					modelCatalog={dashboard.modelCatalog}
 					toolCatalog={dashboard.toolCatalog}
+					canAddModels={canAddModels(role)}
 					saveMessage={controller.canvas.saveMessage}
 					creatingWorkflow={controller.canvas.creatingWorkflow}
 					updatingWorkflowId={controller.canvas.updatingWorkflowId}

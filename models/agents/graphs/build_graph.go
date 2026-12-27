@@ -112,7 +112,7 @@ func buildGraphWithModelFactory(
 		return nil, err
 	}
 
-	addBuiltNodesToGraph(g, builtNodes, supervisors, supervisorMembers)
+	addBuiltNodesToGraph(g, agentGraphSnapshot, builtNodes, supervisors, supervisorMembers)
 	wireGraphEdges(g, agentGraphSnapshot, supervisors, conditions)
 
 	return g.Compile()

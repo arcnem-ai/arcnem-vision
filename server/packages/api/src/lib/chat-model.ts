@@ -7,6 +7,11 @@ import {
 	getOpenRouterRouting,
 	OPENROUTER_BASE_URL,
 } from "./openrouter";
+import {
+	createRetryingFetch,
+	ProviderUnreachableError,
+	type RetryOptions,
+} from "./retrying-fetch";
 
 export type ChatModelProvider = "OPENAI" | "ANTHROPIC" | "OPENROUTER";
 
@@ -15,10 +20,7 @@ export type ChatModelSetting =
 	| typeof API_ENV_VAR.DOCUMENT_CHAT_MODEL
 	| typeof API_ENV_VAR.WORKFLOW_DRAFT_MODEL;
 
-type ConnectionOptions = {
-	baseURL?: string;
-	maxRetries?: number;
-};
+type ConnectionOptions = RetryOptions & { baseURL?: string };
 
 type ModelOptions = ConnectionOptions & { apiKey: string; model: string };
 
@@ -36,25 +38,26 @@ const PROVIDERS: Record<ChatModelProvider, ProviderDefinition> = {
 	OPENAI: {
 		label: "OpenAI",
 		keySetting: API_ENV_VAR.OPENAI_API_KEY,
-		create: ({ apiKey, model, baseURL, maxRetries }) =>
+		create: ({ apiKey, model, baseURL, ...retry }) =>
 			new ChatOpenAI({
 				useResponsesApi: true,
 				zdrEnabled: true,
 				modelKwargs: { include: ["reasoning.encrypted_content"] },
 				apiKey,
 				model,
-				maxRetries,
-				...(baseURL ? { configuration: { baseURL } } : {}),
+				maxRetries: 0,
+				configuration: { baseURL, fetch: createRetryingFetch(fetch, retry) },
 			}),
 	},
 	ANTHROPIC: {
 		label: "Anthropic",
 		keySetting: API_ENV_VAR.ANTHROPIC_API_KEY,
-		create: ({ apiKey, model, baseURL, maxRetries }) =>
+		create: ({ apiKey, model, baseURL, ...retry }) =>
 			new ChatAnthropic({
 				apiKey,
 				model,
-				maxRetries,
+				maxRetries: 0,
+				clientOptions: { fetch: createRetryingFetch(fetch, retry) },
 				maxTokens: ANTHROPIC_MAX_TOKENS,
 				// Always explicit, so that no other environment variable can
 				// send the key to a different address.
@@ -64,7 +67,7 @@ const PROVIDERS: Record<ChatModelProvider, ProviderDefinition> = {
 	OPENROUTER: {
 		label: "OpenRouter",
 		keySetting: API_ENV_VAR.OPENROUTER_API_KEY,
-		create: ({ apiKey, model, baseURL, maxRetries }) => {
+		create: ({ apiKey, model, baseURL, ...retry }) => {
 			const policy = getOpenRouterDataPolicy();
 			return new ChatOpenAI({
 				useResponsesApi: true,
@@ -73,10 +76,10 @@ const PROVIDERS: Record<ChatModelProvider, ProviderDefinition> = {
 				modelKwargs: { provider: getOpenRouterRouting(policy) },
 				apiKey,
 				model,
-				maxRetries,
+				maxRetries: 0,
 				configuration: {
 					baseURL: baseURL ?? OPENROUTER_BASE_URL,
-					fetch: createOpenRouterFetch(policy),
+					fetch: createRetryingFetch(createOpenRouterFetch(policy), retry),
 				},
 			});
 		},
@@ -88,6 +91,14 @@ export class ChatModelConfigurationError extends Error {
 	constructor(message: string) {
 		super(message);
 		this.name = "ChatModelConfigurationError";
+	}
+}
+
+/** A provider that did not answer after the retries. Its message is ours. */
+export class ChatModelUnavailableError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "ChatModelUnavailableError";
 	}
 }
 
@@ -128,9 +139,9 @@ export function createChatModel(
 }
 
 /**
- * Replaces an error that an operator can correct with one that says how. The
- * provider's text for a refused key can repeat part of it, so it is never used.
- * Other errors pass through.
+ * Replaces an error that an operator can correct, or that needs a later try, with
+ * one that says so. The provider's text for a refused key can repeat part of it,
+ * so it is never used. Other errors pass through.
  */
 export function describeChatModelError(
 	error: unknown,
@@ -158,10 +169,43 @@ export function describeChatModelError(
 		) as { status: number; error: { message: string } } | undefined;
 		if (cause) {
 			const { status, error } = cause;
-			return [402, 403, 404].includes(status)
-				? new ChatModelConfigurationError(error.message)
+			if ([402, 403, 404].includes(status))
+				return new ChatModelConfigurationError(error.message);
+			return status === 429 || status >= 500
+				? new ChatModelUnavailableError(error.message)
 				: Object.assign(new Error(error.message), { status });
 		}
+	}
+	if (
+		findCause(
+			error,
+			(cause) => "code" in cause && cause.code === "insufficient_quota",
+		)
+	) {
+		return new ChatModelConfigurationError(
+			`The ${label} account of ${keySetting} has no credit left.`,
+		);
+	}
+	const failed = findCause(
+		error,
+		// The headers tell a provider SDK's error from one of our own services.
+		(cause) =>
+			"headers" in cause &&
+			"status" in cause &&
+			typeof cause.status === "number",
+	) as { status: number } | undefined;
+	if (failed?.status === 429) {
+		return new ChatModelUnavailableError(
+			`${label} is limiting requests. Try again later.`,
+		);
+	}
+	if (
+		(failed && (failed.status === 408 || failed.status >= 500)) ||
+		findCause(error, (cause) => cause instanceof ProviderUnreachableError)
+	) {
+		return new ChatModelUnavailableError(
+			`${label} is not available. Try again later.`,
+		);
 	}
 	return error;
 }

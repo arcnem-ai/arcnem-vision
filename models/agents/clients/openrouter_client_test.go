@@ -75,7 +75,7 @@ func TestOpenRouterDataPolicy(t *testing.T) {
 
 func TestOpenRouterRecordsWhoAnswered(t *testing.T) {
 	model, _ := openRouterModel(t, openRouterReply{200, openRouterText})
-	ctx := WithGeneration(context.Background(), GenerationConfig{})
+	ctx := WithModelAnswers(context.Background())
 	if _, err := askOpenRouter(ctx, model); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestOpenRouterRecordsWhoAnswered(t *testing.T) {
 
 	// OpenRouter does not always give a cost or a host. Neither is guessed.
 	model, _ = openRouterModel(t, openRouterReply{200, `{"id":"g","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Hello."}]}]}`})
-	ctx = WithGeneration(context.Background(), GenerationConfig{})
+	ctx = WithModelAnswers(context.Background())
 	if _, err := askOpenRouter(ctx, model); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestOpenRouterErrors(t *testing.T) {
 		{"host away then back", []openRouterReply{{502, `{"error":{"code":502,` + private + `}}`}, ok}, 2, ""},
 		{"host fails after the status was sent", []openRouterReply{{200, `{"id":"g","status":"failed","error":{"code":"server_error",` + private + `},"error_type":"provider_unavailable"}`}, ok}, 2, ""},
 		{"only an error in a 200", []openRouterReply{{200, `{"error":{"code":502,` + private + `}}`}, ok}, 2, ""},
-		{"every host stays away", []openRouterReply{{503, `{"error":{"code":503,` + private + `}}`}}, 3, "provider request failed (status=503)"},
+		{"every host stays away", []openRouterReply{{503, `{"error":{"code":503,` + private + `}}`}}, 3, "provider request failed (status=503): the model's hosts are away, or no host follows OPENROUTER_DATA_POLICY=zdr; try again later or choose another model"},
 		{"rate limit", []openRouterReply{{429, `{"error":{"code":429,` + private + `}}`}}, 1, "provider request failed (status=429)"},
 		{"rate limit in a 200", []openRouterReply{{200, `{"status":"failed","error":{"code":"rate_limit_exceeded",` + private + `},"error_type":"rate_limit_exceeded"}`}}, 1, "provider request failed (status=429)"},
 		{"no credit", []openRouterReply{{402, `{"error":{"code":402,` + private + `}}`}}, 1, "provider request failed (status=402): the OpenRouter account of OPENROUTER_API_KEY has no credit left for this request"},

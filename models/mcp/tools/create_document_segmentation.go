@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
@@ -237,10 +236,7 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 
 		publishDashboardSegmentationEvent(ctx, sourceDocument, segmentedDocumentID)
 
-		outJSON, _ := json.Marshal(out)
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: string(outJSON)}},
-		}, out, nil
+		return segmentationToolResult(out), out, nil
 	})
 
 	return nil

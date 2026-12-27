@@ -53,7 +53,8 @@ export function SelectedNodePanel({
 	nodes: EditorNode[];
 	modelCatalog: WorkflowModelOption[];
 	toolCatalog: WorkflowToolOption[];
-	onAddModel: (model: WorkflowModelOption) => void;
+	/** Null when the person may not add a model. */
+	onAddModel: ((model: WorkflowModelOption) => void) | null;
 	onChangeSelectedNode: (changes: Partial<EditorNode>) => void;
 	onAddEdgeToEnd: (fromNode: string) => void;
 }) {
@@ -343,7 +344,7 @@ export function SelectedNodePanel({
 						</p>
 					) : null}
 					{selectedModel ? <OpenRouterHosts model={selectedModel} /> : null}
-					{isDecisionNode ? null : (
+					{isDecisionNode || !onAddModel ? null : (
 						<AddOpenRouterModel
 							key={selectedNode.localId}
 							describeUnfit={describeUnfit}

@@ -21,6 +21,7 @@ export function WorkflowCanvasEditor({
 	template,
 	modelCatalog: savedModelCatalog,
 	toolCatalog,
+	canAddModels,
 	saveMessage,
 	creatingWorkflow,
 	updatingWorkflowId,
@@ -37,6 +38,7 @@ export function WorkflowCanvasEditor({
 	template: DashboardData["workflowTemplates"][number] | null;
 	modelCatalog: DashboardData["modelCatalog"];
 	toolCatalog: DashboardData["toolCatalog"];
+	canAddModels: boolean;
 	saveMessage: StatusMessage | null;
 	creatingWorkflow: boolean;
 	updatingWorkflowId: string | null;
@@ -208,8 +210,10 @@ export function WorkflowCanvasEditor({
 						selectedNode={selectedNode}
 						modelCatalog={modelCatalog}
 						toolCatalog={toolCatalog}
-						onAddModel={(model) =>
-							setAddedModels((previous) => [...previous, model])
+						onAddModel={
+							canAddModels
+								? (model) => setAddedModels((previous) => [...previous, model])
+								: null
 						}
 						onChangeName={setName}
 						onChangeDescription={setDescription}

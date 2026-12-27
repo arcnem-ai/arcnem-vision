@@ -90,6 +90,8 @@ function describeError(
 			return `OpenRouter has no host for this model that can do what the request needs and follows ${API_ENV_VAR.OPENROUTER_DATA_POLICY}=${policy}.`;
 		case 429:
 			return "OpenRouter or the model's host is limiting requests. Try again later.";
+		case 503:
+			return `The model's hosts are not available through OpenRouter, or no host follows ${API_ENV_VAR.OPENROUTER_DATA_POLICY}=${policy}. Try again later or choose another model.`;
 		default:
 			return status >= 500
 				? "The model's host is not available through OpenRouter. Try again later."

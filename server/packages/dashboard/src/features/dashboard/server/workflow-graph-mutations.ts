@@ -1,5 +1,4 @@
 import {
-	addOpenRouterModelInputSchema,
 	addOpenRouterModelResponseSchema,
 	archiveStateResponseSchema,
 	createWorkflowFromTemplateInputSchema,
@@ -48,7 +47,9 @@ export const generateWorkflowDraft = createServerFn({ method: "POST" })
 	);
 
 export const addOpenRouterModel = createServerFn({ method: "POST" })
-	.validator((input: unknown) => addOpenRouterModelInputSchema.parse(input))
+	// The API checks the ID, so the editor can show the sentence that it returns.
+	// A schema error thrown here would reach the editor as JSON.
+	.validator((input: { modelId: string }) => input)
 	.handler(async ({ data }) =>
 		fetchDashboardAPI(
 			"/dashboard/models/openrouter",
