@@ -53,13 +53,19 @@ export function today() {
 	return longDay.format(new Date()).replace(",", "");
 }
 
-/** "420 ms", "4.2 s" or "1 min 12 s" */
+/** "420 ms" or "1,204 ms" */
+export function milliseconds(ms: number) {
+	return `${ms.toLocaleString("en-US")} ms`;
+}
+
+/** "420 ms", "4.2 s", "2 min" or "1 min 12 s" */
 export function duration(start: string, end: string) {
 	const ms = new Date(end).getTime() - new Date(start).getTime();
-	if (ms < 1000) return `${ms} ms`;
+	if (ms < 1000) return milliseconds(ms);
 	if (ms < 59_950) return `${(ms / 1000).toFixed(1)} s`;
 	const seconds = Math.round(ms / 1000);
-	return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+	const minutes = `${Math.floor(seconds / 60)} min`;
+	return seconds % 60 ? `${minutes} ${seconds % 60} s` : minutes;
 }
 
 /** "just now", "5 min ago", "3 h ago", "2 d ago", or "23 Dec" */

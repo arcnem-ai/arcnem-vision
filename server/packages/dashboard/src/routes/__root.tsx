@@ -4,12 +4,14 @@ import {
 	createRootRoute,
 	HeadContent,
 	Outlet,
+	ScriptOnce,
 	Scripts,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { PageNotFound } from "@/features/dashboard/components/route-states";
+import { themeScript } from "@/lib/theme";
 import appCss from "../../styles.css?url";
 
 export const Route = createRootRoute({
@@ -45,8 +47,10 @@ function RootComponent() {
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
 	return (
-		<html lang="en">
+		// The script sets the theme before React is there.
+		<html lang="en" suppressHydrationWarning>
 			<head>
+				<ScriptOnce>{themeScript}</ScriptOnce>
 				<HeadContent />
 			</head>
 			<body>

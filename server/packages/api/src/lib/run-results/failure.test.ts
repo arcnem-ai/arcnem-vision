@@ -149,7 +149,7 @@ describe("labels", () => {
 	});
 
 	test("a step keeps a name when it is only its type", () => {
-		expect(nodeLabel("ocr_review_supervisor")).toBe("ocr review");
+		expect(nodeLabel("ocr_review_supervisor")).toBe("OCR review");
 		expect(nodeLabel("supervisor")).toBe("supervisor");
 	});
 

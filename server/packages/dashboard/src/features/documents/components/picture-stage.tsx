@@ -1,11 +1,23 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+	type CSSProperties,
+	useEffect,
+	useEffectEvent,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { placeLabel, type Rect } from "@/features/documents/label-placement";
+import {
+	growFrom,
+	type OpenedPicture,
+} from "@/features/documents/opened-picture";
 import {
 	findRowAt,
 	type PictureRow,
 } from "@/features/documents/picture-findings";
 import { cn } from "@/lib/utils";
 import { MissingPicture } from "./picture-image";
+import { isPointing } from "./picture-rows";
 
 type PlacedRow = PictureRow & { box: NonNullable<PictureRow["box"]> };
 
@@ -20,6 +32,11 @@ function toStyle([left, top, right, bottom]: PlacedRow["box"]) {
 	};
 }
 
+/** When outline number `index` of a new answer is drawn. */
+export function arrivalOf(index: number, count: number) {
+	return 100 + Math.round(index * Math.min(40, 200 / count));
+}
+
 /**
  * The picture with the outlines of its findings. The page keeps which finding is
  * active; the lists beside the picture do with the keyboard what the pointer does
@@ -31,6 +48,8 @@ export function PictureStage({
 	rows,
 	outlined,
 	active,
+	opened = null,
+	isArriving = false,
 	onPoint,
 	onPick,
 	onImageError,
@@ -41,16 +60,29 @@ export function PictureStage({
 	/** What has an outline while no finding is active. */
 	outlined: PictureRow[];
 	active: PictureRow | null;
+	/** Where the picture was pressed. It grows from there. */
+	opened?: OpenedPicture | null;
+	/** The outlines are new and are drawn one after the other. */
+	isArriving?: boolean;
 	onPoint: (row: PictureRow | null) => void;
 	onPick: (row: PictureRow | null) => void;
 	onImageError: () => void;
 }) {
+	const stageRef = useRef<HTMLDivElement | null>(null);
 	const frameRef = useRef<HTMLDivElement | null>(null);
 	const imageRef = useRef<HTMLImageElement | null>(null);
-	const [ratio, setRatio] = useState<number | null>(null);
+	const [ratio, setRatio] = useState(opened?.ratio ?? null);
 	const [failedSrc, setFailedSrc] = useState<string | null>(null);
 	const [isOverArea, setIsOverArea] = useState(false);
 	const shown = (active ? [active] : outlined).filter(hasPlace);
+	const isDrawn = isArriving && !active;
+
+	const grow = useEffectEvent(() => {
+		if (opened && stageRef.current && frameRef.current) {
+			growFrom(opened, stageRef.current, frameRef.current);
+		}
+	});
+	useLayoutEffect(() => grow(), []);
 
 	const readRatio = () => {
 		const image = imageRef.current;
@@ -72,7 +104,10 @@ export function PictureStage({
 	};
 
 	return (
-		<div className="flex justify-center overflow-hidden rounded-lg bg-muted [--stage-height:45dvh] lg:[--stage-height:max(520px,calc(100dvh-200px))]">
+		<div
+			ref={stageRef}
+			className="picture-edge relative flex justify-center overflow-hidden rounded-lg bg-muted [--stage-height:45dvh] lg:[--stage-height:max(520px,calc(100dvh-200px))]"
+		>
 			{failedSrc === src ? (
 				<div className="h-(--stage-height)">
 					<MissingPicture />
@@ -96,7 +131,7 @@ export function PictureStage({
 								}
 					}
 					onPointerMove={(event) => {
-						if (event.pointerType !== "mouse") return;
+						if (!isPointing(event)) return;
 						const row = rowAt(event);
 						setIsOverArea(row !== null);
 						onPoint(row);
@@ -126,15 +161,24 @@ export function PictureStage({
 									style={toStyle(active.box)}
 								/>
 							) : null}
-							{shown.map((row) => (
+							{shown.map((row, index) => (
 								<div
 									key={row.id}
 									data-outline={row.id}
-									className="finding-outline absolute"
-									style={toStyle(row.box)}
+									className={cn("finding-outline absolute", isDrawn && "draw")}
+									style={
+										{
+											...toStyle(row.box),
+											"--arrive": `${arrivalOf(index, shown.length)}ms`,
+										} as CSSProperties
+									}
 								/>
 							))}
-							<Labels rows={shown} isActive={active !== null} />
+							<Labels
+								rows={shown}
+								isActive={active !== null}
+								arrival={isDrawn ? arrivalOf(shown.length, shown.length) : null}
+							/>
 						</div>
 					)}
 				</div>
@@ -147,7 +191,16 @@ export function PictureStage({
  * Puts each label where it covers no outlined area. At rest, plain text has none, and
  * without room for all of them none is shown.
  */
-function Labels({ rows, isActive }: { rows: PlacedRow[]; isActive: boolean }) {
+function Labels({
+	rows,
+	isActive,
+	arrival,
+}: {
+	rows: PlacedRow[];
+	isActive: boolean;
+	/** When the labels of new outlines come, in milliseconds. */
+	arrival: number | null;
+}) {
 	const layerRef = useRef<HTMLDivElement | null>(null);
 	const [, setLayouts] = useState(0);
 	const labelled = isActive ? rows : rows.filter((row) => !row.isRepeating);
@@ -202,7 +255,11 @@ function Labels({ rows, isActive }: { rows: PlacedRow[]; isActive: boolean }) {
 	});
 
 	return (
-		<div ref={layerRef} className="absolute inset-0">
+		<div
+			ref={layerRef}
+			className={cn("absolute inset-0", arrival !== null && "arrive")}
+			style={{ "--arrive": `${arrival ?? 0}ms` } as CSSProperties}
+		>
 			{labelled.map((row) => (
 				<span
 					key={row.id}

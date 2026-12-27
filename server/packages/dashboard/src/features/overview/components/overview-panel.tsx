@@ -14,6 +14,7 @@ import {
 	PictureGridLoading,
 	PictureTile,
 } from "@/features/documents/components/picture-tile";
+import { rememberOpened } from "@/features/documents/opened-picture";
 import { FailingNotice } from "@/features/overview/components/failing-notice";
 import { lineKey } from "@/features/overview/overview-lines";
 import type { ResultLine } from "@/features/overview/types";
@@ -50,6 +51,9 @@ function LineAction({
 				params={{ pictureId: document.id }}
 				search={(previous) => ({ showArchived: previous.showArchived })}
 				className={className}
+				onClick={(event) =>
+					rememberOpened(event, document.id, event.currentTarget.closest("li"))
+				}
 			>
 				Review
 			</Link>
@@ -330,7 +334,7 @@ export function OverviewPanel({
 				{newCount > 0 || isStale ? (
 					<Button
 						variant="outline"
-						className="pointer-events-auto shadow-float"
+						className="pointer-events-auto raised"
 						onClick={() => {
 							contentRef.current?.focus({ preventScroll: true });
 							if (newCount === 0) return void refresh();

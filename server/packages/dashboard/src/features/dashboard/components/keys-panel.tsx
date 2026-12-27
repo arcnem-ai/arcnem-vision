@@ -215,6 +215,7 @@ export function KeysPanel({
 							<Button
 								variant="ghost"
 								size="sm"
+								className="-mr-2"
 								disabled={isArchiving}
 								onClick={() => void toggleArchive(project)}
 							>
@@ -244,7 +245,7 @@ export function KeysPanel({
 									)}
 								>
 									<span>Key</span>
-									<span>Runs</span>
+									<span>Workflow</span>
 									<span>State</span>
 									<span>Requests</span>
 									<span>Last used</span>

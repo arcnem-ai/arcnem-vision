@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { LogOut } from "lucide-react";
+import { LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -16,7 +16,14 @@ import {
 import { switchActiveOrganization } from "@/features/dashboard/server-fns";
 import type { DashboardData } from "@/features/dashboard/types";
 import { signOut } from "@/lib/auth-client";
+import { chooseTheme, type ThemeChoice, useThemeChoice } from "@/lib/theme";
 import { errorMessage } from "@/lib/utils";
+
+const themes = [
+	{ value: "light", name: "Light", Icon: Sun },
+	{ value: "dark", name: "Dark", Icon: Moon },
+	{ value: "system", name: "Match system", Icon: Monitor },
+] as const;
 
 function displayName(name: string | null, email: string | null) {
 	return name?.trim() || email?.split("@")[0] || email || "Signed-in user";
@@ -32,7 +39,7 @@ function initials(name: string) {
 		.toUpperCase();
 }
 
-/** Who is signed in, which organization is shown, and the way out. */
+/** Who is signed in, which organization is shown, the theme, and the way out. */
 export function AccountMenu({
 	auth,
 	organizations,
@@ -43,6 +50,7 @@ export function AccountMenu({
 	const router = useRouter();
 	const switchOrganizationFn = useServerFn(switchActiveOrganization);
 	const [busy, setBusy] = useState(false);
+	const theme = useThemeChoice();
 	const name = displayName(auth.userName, auth.userEmail);
 
 	const change = async (action: () => Promise<unknown>, failure: string) => {
@@ -100,6 +108,26 @@ export function AccountMenu({
 						))}
 					</MenuRadioGroup>
 				)}
+				<MenuSeparator />
+				<MenuLabel>Theme</MenuLabel>
+				<MenuRadioGroup
+					value={theme}
+					onValueChange={(value) => chooseTheme(value as ThemeChoice)}
+				>
+					{themes.map(({ value, name, Icon }) => (
+						<MenuRadioItem
+							key={value}
+							value={value}
+							// The menu stays open, so the themes can be compared.
+							onSelect={(event) => event.preventDefault()}
+						>
+							<span className="flex items-center gap-2">
+								<Icon className="text-muted-foreground" />
+								{name}
+							</span>
+						</MenuRadioItem>
+					))}
+				</MenuRadioGroup>
 				{auth.source === "fallback" ? null : (
 					<>
 						<MenuSeparator />

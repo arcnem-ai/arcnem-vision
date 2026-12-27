@@ -1,6 +1,7 @@
 import { Link, useHydrated } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { rememberOpened } from "@/features/documents/opened-picture";
 import { RunAnswer, RunState } from "@/features/runs/components/run-result";
 import type { LatestResult } from "@/features/runs/types";
 import { shortTime } from "@/lib/time";
@@ -38,8 +39,11 @@ export function PictureTile({
 				params={{ pictureId: picture.id }}
 				search={(previous) => previous}
 				className="block rounded-lg"
+				onClick={(event) =>
+					rememberOpened(event, picture.id, event.currentTarget)
+				}
 			>
-				<div className="aspect-322/190 overflow-hidden rounded-lg bg-muted">
+				<div className="picture-edge aspect-322/190 overflow-hidden rounded-lg bg-muted">
 					<PictureImage
 						url={picture.thumbnailUrl}
 						alt={description ?? name}

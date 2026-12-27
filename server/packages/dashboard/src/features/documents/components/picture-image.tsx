@@ -65,7 +65,7 @@ export function Thumbnail({
 }) {
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
 	return (
-		<span className="block h-9 w-13.5 shrink-0 overflow-hidden rounded-sm bg-muted">
+		<span className="picture-edge block h-9 w-13.5 shrink-0 overflow-hidden rounded-sm bg-muted">
 			{url && failedUrl !== url ? (
 				<img
 					loading="lazy"

@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { JsonDetails } from "@/components/ui/json-details";
 import { Notice } from "@/components/ui/notice";
-import { Skeleton } from "@/components/ui/skeleton";
 import { formatShortDate } from "@/features/documents/document-facts";
 import { chunkOCRText } from "@/features/documents/ocr-text";
 import type {
@@ -34,7 +33,7 @@ function SegmentedResultCard({ result }: { result: SegmentedResultItem }) {
 
 	return (
 		<div className="w-60 shrink-0">
-			<div className="aspect-322/190 overflow-hidden rounded-lg bg-muted">
+			<div className="picture-edge aspect-322/190 overflow-hidden rounded-lg bg-muted">
 				{imgError ? (
 					<MissingPicture />
 				) : (
@@ -129,7 +128,7 @@ export function ModelResults({
 	segmentedResults,
 	segmentedError,
 }: {
-	/** Null while it loads. */
+	/** Null while it loads. Most pictures have none, so nothing holds their place. */
 	ocrResults: OCRResultItem[] | null;
 	ocrError: string | null;
 	segmentedResults: SegmentedResultItem[] | null;
@@ -137,36 +136,32 @@ export function ModelResults({
 }) {
 	return (
 		<>
-			{ocrError || !ocrResults || ocrResults.length > 0 ? (
+			{ocrError || ocrResults?.length ? (
 				<Part title="Full text">
 					{ocrError ? (
 						<Notice tone="error">{ocrError}</Notice>
-					) : ocrResults ? (
+					) : (
 						<div className="space-y-3">
-							{ocrResults.map((result) => (
+							{ocrResults?.map((result) => (
 								<OCRResultCard key={result.ocrResultId} result={result} />
 							))}
 						</div>
-					) : (
-						<Skeleton className="h-16 w-full" />
 					)}
 				</Part>
 			) : null}
-			{segmentedError || !segmentedResults || segmentedResults.length > 0 ? (
+			{segmentedError || segmentedResults?.length ? (
 				<Part title="Segments">
 					{segmentedError ? (
 						<Notice tone="error">{segmentedError}</Notice>
-					) : segmentedResults ? (
+					) : (
 						<div className="flex gap-4 overflow-x-auto pb-2">
-							{segmentedResults.map((result) => (
+							{segmentedResults?.map((result) => (
 								<SegmentedResultCard
 									key={result.segmentationId}
 									result={result}
 								/>
 							))}
 						</div>
-					) : (
-						<Skeleton className="aspect-322/190 w-60 rounded-lg" />
 					)}
 				</Part>
 			) : null}

@@ -8,7 +8,7 @@ const states: Record<
 	string,
 	{ kind: ComponentProps<typeof Status>["kind"]; word: string }
 > = {
-	completed: { kind: "done", word: "Completed" },
+	completed: { kind: "done", word: "Done" },
 	running: { kind: "running", word: "Running" },
 	failed: { kind: "failed", word: "Failed" },
 	queued: { kind: "waiting", word: "Queued" },
@@ -47,7 +47,7 @@ export function RunLine({
 			>
 				{dayAndTime(run.startedAt)}
 			</time>
-			<div role="status">
+			<div role="status" className="flex">
 				<Status kind={kind} className="shrink">
 					{at.length > 0 ? `${word} at ${at.join(", ")}` : word}
 				</Status>
