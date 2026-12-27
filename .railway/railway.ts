@@ -13,7 +13,7 @@ import {
 // what the Railway template is generated from (see .railway/README.md).
 //
 // Object storage is not part of the template: bring any S3-compatible bucket,
-// such as Cloudflare R2, with a public base URL for published documents.
+// such as Cloudflare R2. It needs no public access.
 
 const REPO = "arcnem-ai/arcnem-vision";
 const BRANCH = "main";

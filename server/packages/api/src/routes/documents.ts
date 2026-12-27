@@ -11,17 +11,13 @@ import {
 } from "@/middleware/requireAPIKey";
 import type { HonoServerContext } from "@/types/serverContext";
 
-const { apikeys, documents } = schema;
+const { documents } = schema;
 
 export const documentsRouter = new Hono<HonoServerContext>({
 	strict: false,
 });
 
-type DocumentAPIKeyContext = {
-	apiKeyId: string;
-	organizationId: string;
-};
-
+// requireAPIKey has read and verified the key already.
 function requireVerifiedAPIKeyId(c: HonoContext<HonoServerContext>) {
 	const verifiedKey = c.get("apiKey");
 	if (!verifiedKey) {
@@ -31,36 +27,15 @@ function requireVerifiedAPIKeyId(c: HonoContext<HonoServerContext>) {
 	return verifiedKey.id;
 }
 
-async function findDocumentAPIKeyContext(
-	c: HonoContext<HonoServerContext>,
-): Promise<DocumentAPIKeyContext | null> {
-	const dbClient = c.get("dbClient");
-	const verifiedAPIKeyId = requireVerifiedAPIKeyId(c);
-	const [keyContext] = await dbClient
-		.select({
-			apiKeyId: apikeys.id,
-			organizationId: apikeys.organizationId,
-		})
-		.from(apikeys)
-		.where(eq(apikeys.id, verifiedAPIKeyId))
-		.limit(1);
-
-	return keyContext ?? null;
-}
-
 documentsRouter.get(
 	"/documents",
 	requireAPIKey,
 	requireWorkflowAPIKey,
 	requireAPIKeyPermission("documents", "list"),
 	async (c) => {
-		const keyContext = await findDocumentAPIKeyContext(c);
+		const apiKeyId = requireVerifiedAPIKeyId(c);
 		const s3Client = c.get("s3Client");
 		const dbClient = c.get("dbClient");
-
-		if (!keyContext) {
-			return c.json({ message: "Invalid API key context" }, 401);
-		}
 
 		const limitParam = c.req.query("limit");
 		const cursorParam = c.req.query("cursor");
@@ -68,7 +43,7 @@ documentsRouter.get(
 		if (cursor && !cursor.ok) return cursor.response;
 		const limit = Math.min(Math.max(Number(limitParam) || 20, 1), 100);
 
-		const conditions = [eq(documents.apiKeyId, keyContext.apiKeyId)];
+		const conditions = [eq(documents.apiKeyId, apiKeyId)];
 		if (cursor) {
 			conditions.push(lt(documents.id, cursor.id));
 		}
@@ -108,7 +83,7 @@ documentsRouter.get(
 	requireWorkflowAPIKey,
 	requireAPIKeyPermission("documents", "read"),
 	async (c) => {
-		const keyContext = await findDocumentAPIKeyContext(c);
+		const apiKeyId = requireVerifiedAPIKeyId(c);
 		const s3Client = c.get("s3Client");
 		const dbClient = c.get("dbClient");
 		const requested = readId(c, "documentId", c.req.param("id"));
@@ -126,7 +101,6 @@ documentsRouter.get(
 				createdAt: documents.createdAt,
 				description: latestDescription.text,
 				apiKeyId: documents.apiKeyId,
-				organizationId: documents.organizationId,
 				visibility: documents.visibility,
 			})
 			.from(documents)
@@ -138,7 +112,7 @@ documentsRouter.get(
 			return c.json({ message: "Document not found" }, 404);
 		}
 
-		if (!keyContext || keyContext.apiKeyId !== row.apiKeyId) {
+		if (apiKeyId !== row.apiKeyId) {
 			return c.json({ message: "Document not found" }, 404);
 		}
 
@@ -152,7 +126,7 @@ documentsRouter.get(
 	requireWorkflowAPIKey,
 	requireAPIKeyPermission("documents", "similar"),
 	async (c) => {
-		const keyContext = await findDocumentAPIKeyContext(c);
+		const apiKeyId = requireVerifiedAPIKeyId(c);
 		const s3Client = c.get("s3Client");
 		const dbClient = c.get("dbClient");
 		const requested = readId(c, "documentId", c.req.param("id"));
@@ -162,23 +136,19 @@ documentsRouter.get(
 		const limitParam = c.req.query("limit");
 		const limit = Math.min(Math.max(Number(limitParam) || 5, 1), 20);
 
-		if (!keyContext) {
-			return c.json({ message: "Invalid API key context" }, 401);
-		}
-
 		const [sourceDoc] = await dbClient
 			.select({ id: documents.id, apiKeyId: documents.apiKeyId })
 			.from(documents)
 			.where(eq(documents.id, documentId))
 			.limit(1);
 
-		if (!sourceDoc || sourceDoc.apiKeyId !== keyContext.apiKeyId) {
+		if (!sourceDoc || sourceDoc.apiKeyId !== apiKeyId) {
 			return c.json({ message: "Document not found" }, 404);
 		}
 
 		const similarRows = await findSimilarKeyDocuments(dbClient, {
 			documentId,
-			apiKeyId: keyContext.apiKeyId,
+			apiKeyId,
 			limit,
 		});
 		const matches = similarRows.map((row) => toAPIDocumentItem(row, s3Client));

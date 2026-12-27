@@ -244,7 +244,7 @@ arcnem-vision/
 │   ├── packages/api/       Upload/auth routes, dashboard APIs, Inngest triggers
 │   ├── packages/db/        Drizzle schema, migrations, seed data, templates
 │   ├── packages/dashboard/ React control plane for operators
-│   ├── packages/shared/    Shared env helpers
+│   ├── packages/shared/    Shared contracts, authorization and env helpers
 │   └── packages/site/      Documentation site
 └── models/                 Go workspace
     ├── agents/             Workflow loader, LangGraph execution, run tracker

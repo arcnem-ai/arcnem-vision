@@ -243,7 +243,7 @@ arcnem-vision/
 │   ├── packages/api/       アップロード/認証ルート、ダッシュボードAPI、Inngest連携
 │   ├── packages/db/        Drizzleスキーマ、マイグレーション、シード、テンプレート
 │   ├── packages/dashboard/ 運用用Reactダッシュボード
-│   ├── packages/shared/    共通Envヘルパー
+│   ├── packages/shared/    共通のコントラクト、認可、Envヘルパー
 │   └── packages/site/      ドキュメントサイト
 └── models/                 Goワークスペース
     ├── agents/             ワークフロー読み込み、LangGraph実行、run tracker

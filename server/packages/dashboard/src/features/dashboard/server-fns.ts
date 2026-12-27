@@ -1,23 +1,16 @@
 export { getDashboardData } from "@/features/dashboard/server/dashboard-data";
 export {
-	addOpenRouterModel,
 	createOrganization,
+	switchActiveOrganization,
+} from "@/features/dashboard/server/organization-management-mutations";
+export {
 	createProject,
 	createServiceAPIKey,
-	createWorkflow,
 	createWorkflowAPIKey,
-	createWorkflowFromTemplate,
-	createWorkflowTemplateFromWorkflow,
-	generateWorkflowDraft,
 	setProjectArchived,
-	setWorkflowArchived,
-	setWorkflowTemplateArchived,
-	switchActiveOrganization,
 	updateServiceAPIKey,
-	updateWorkflow,
 	updateWorkflowAPIKey,
-	updateWorkflowTemplate,
-} from "@/features/dashboard/server/dashboard-mutations";
+} from "@/features/dashboard/server/project-management-mutations";
 export {
 	createWebhookEndpoint,
 	listWebhookDeliveries,
@@ -25,3 +18,14 @@ export {
 	resendWebhookDelivery,
 	revokeWebhookEndpoint,
 } from "@/features/dashboard/server/webhook-mutations";
+export {
+	addOpenRouterModel,
+	createWorkflow,
+	createWorkflowFromTemplate,
+	createWorkflowTemplateFromWorkflow,
+	generateWorkflowDraft,
+	setWorkflowArchived,
+	setWorkflowTemplateArchived,
+	updateWorkflow,
+	updateWorkflowTemplate,
+} from "@/features/dashboard/server/workflow-graph-mutations";

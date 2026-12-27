@@ -170,11 +170,6 @@ export async function loadDashboardWorkflowTemplates(
 					snapshot: true,
 				},
 			},
-			agentGraphTemplateVersions: {
-				columns: {
-					id: true,
-				},
-			},
 			agentGraphs: {
 				where: (row, { eq }) => eq(row.organizationId, organizationId),
 				columns: {

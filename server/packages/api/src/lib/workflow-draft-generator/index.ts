@@ -54,6 +54,13 @@ function buildMappingObject(entries: Array<{ field: string; value: string }>) {
 
 const INITIAL_WORKFLOW_STATE_KEYS = new Set(["document_id", "temp_url"]);
 
+// The object at a key of a config, or an empty one.
+function asObject(value: unknown): Record<string, unknown> {
+	return value && typeof value === "object" && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: {};
+}
+
 function buildSupervisorMemberKeys(
 	nodes: Array<{
 		nodeKey: string;
@@ -229,12 +236,7 @@ function buildKnownStateKeys(
 
 		const tool = toolById.get(node.toolIds[0] ?? "");
 		if (!tool) continue;
-		const outputMapping =
-			node.config.output_mapping &&
-			typeof node.config.output_mapping === "object" &&
-			!Array.isArray(node.config.output_mapping)
-				? (node.config.output_mapping as Record<string, unknown>)
-				: {};
+		const outputMapping = asObject(node.config.output_mapping);
 
 		for (const field of tool.outputFields) {
 			const mapped = outputMapping[field];
@@ -267,12 +269,7 @@ function validateRequiredToolInputs(
 		const tool = toolById.get(node.toolIds[0] ?? "");
 		if (!tool) continue;
 
-		const inputMapping =
-			node.config.input_mapping &&
-			typeof node.config.input_mapping === "object" &&
-			!Array.isArray(node.config.input_mapping)
-				? (node.config.input_mapping as Record<string, unknown>)
-				: {};
+		const inputMapping = asObject(node.config.input_mapping);
 		const missingFields = getRequiredToolInputFields(tool).filter((field) => {
 			const mapped = inputMapping[field];
 			if (mapped !== undefined) {
@@ -304,19 +301,9 @@ function validateToolInputParamShape(
 		const tool = toolById.get(node.toolIds[0] ?? "");
 		if (!tool) continue;
 
-		const inputMapping =
-			node.config.input_mapping &&
-			typeof node.config.input_mapping === "object" &&
-			!Array.isArray(node.config.input_mapping)
-				? (node.config.input_mapping as Record<string, unknown>)
-				: {};
-		const inputParams =
-			inputMapping.input_params &&
-			typeof inputMapping.input_params === "object" &&
-			!Array.isArray(inputMapping.input_params)
-				? (inputMapping.input_params as Record<string, unknown>)
-				: null;
-		if (!inputParams) continue;
+		const inputMapping = asObject(node.config.input_mapping);
+		const inputParams = asObject(inputMapping.input_params);
+		if (Object.keys(inputParams).length === 0) continue;
 
 		if (!tool.inputFields.includes("input_params")) {
 			throw new Error(
@@ -365,12 +352,7 @@ function validateToolExecutionModels(
 		const tool = toolById.get(node.toolIds[0] ?? "");
 		if (!tool) continue;
 
-		const inputMapping =
-			node.config.input_mapping &&
-			typeof node.config.input_mapping === "object" &&
-			!Array.isArray(node.config.input_mapping)
-				? (node.config.input_mapping as Record<string, unknown>)
-				: {};
+		const inputMapping = asObject(node.config.input_mapping);
 		const modelFields = ["model_provider", "model_name", "model_version"];
 		const requiredFields = getRequiredToolInputFields(tool);
 		// The embedding tools have a default model; a node that names one must

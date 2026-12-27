@@ -8,11 +8,6 @@ import {
 
 const API_URL = getDashboardEnvVar(DASHBOARD_ENV_VAR.API_URL);
 
-type DashboardAuthRequestContext = {
-	source: "cookie" | "fallback" | "none";
-	cookieHeader: string | null;
-};
-
 function readSetCookieHeaders(headers: Headers) {
 	const headerBag = headers as Headers & {
 		getSetCookie?: () => string[];
@@ -46,30 +41,11 @@ async function fetchDebugSessionCookieHeader() {
 	);
 }
 
-async function getDashboardAuthRequestContext(): Promise<DashboardAuthRequestContext> {
+export async function getDashboardSessionCookieHeader() {
 	const incomingCookieHeader = getRequestHeader("cookie")?.trim() || null;
 	if (readDashboardSessionCookie(incomingCookieHeader ?? undefined)) {
-		return {
-			source: "cookie",
-			cookieHeader: incomingCookieHeader,
-		};
+		return incomingCookieHeader;
 	}
 
-	const debugCookieHeader = await fetchDebugSessionCookieHeader();
-	if (debugCookieHeader) {
-		return {
-			source: "fallback",
-			cookieHeader: debugCookieHeader,
-		};
-	}
-
-	return {
-		source: "none",
-		cookieHeader: null,
-	};
-}
-
-export async function getDashboardSessionCookieHeader() {
-	const authRequest = await getDashboardAuthRequestContext();
-	return authRequest.cookieHeader;
+	return fetchDebugSessionCookieHeader();
 }

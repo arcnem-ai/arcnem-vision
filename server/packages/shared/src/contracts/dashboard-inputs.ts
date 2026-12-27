@@ -53,11 +53,7 @@ export const generatedApiKeySchema = z.object({
 
 export type GeneratedAPIKey = z.infer<typeof generatedApiKeySchema>;
 
-export const generatedWorkflowApiKeySchema = generatedApiKeySchema;
-
 export type GeneratedWorkflowAPIKey = GeneratedAPIKey;
-
-export const generatedServiceApiKeySchema = generatedApiKeySchema;
 
 export type GeneratedServiceAPIKey = GeneratedAPIKey;
 
@@ -147,8 +143,4 @@ export const createOrganizationInputSchema = z.object({
 
 export const switchOrganizationInputSchema = z.object({
 	organizationId: idInput("organizationId"),
-});
-
-export const getDashboardStateQuerySchema = z.object({
-	includeArchived: z.boolean().optional(),
 });

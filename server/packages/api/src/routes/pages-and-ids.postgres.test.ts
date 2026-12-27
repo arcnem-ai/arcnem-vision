@@ -18,11 +18,11 @@ import {
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import type { RedisClient } from "bun";
-import { inArray, TransactionRollbackError } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { MCP_SCOPES } from "@/lib/mcp-auth-plugin";
 import { createVisionMcpServer } from "@/lib/mcp-server";
+import { withRollback } from "@/testing/with-rollback";
 import type { HonoServerContext } from "@/types/serverContext";
 
 // TEST_DATABASE_URL enables this check against a migrated PostgreSQL database.
@@ -57,24 +57,6 @@ beforeAll(async () => {
 	];
 });
 afterAll(() => restoreRedis?.());
-
-async function withRollback(fn: (db: PGDB) => Promise<void>) {
-	const db = drizzle({
-		connection: { connectionString: databaseURL },
-		casing: "snake_case",
-		schema,
-	}) as PGDB;
-	try {
-		await db.transaction(async (tx) => {
-			await fn(tx as unknown as PGDB);
-			tx.rollback();
-		});
-	} catch (error) {
-		if (!(error instanceof TransactionRollbackError)) throw error;
-	} finally {
-		await db.$client.end();
-	}
-}
 
 async function seed(db: PGDB) {
 	const [user] = await db

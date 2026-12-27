@@ -4,13 +4,13 @@ import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { eq, TransactionRollbackError } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { MCP_SCOPES } from "@/lib/mcp-auth-plugin";
 import { createVisionMcpServer } from "@/lib/mcp-server";
 import { listFailingWorkflows } from "@/lib/run-results/failing-workflows";
 import { listResults } from "@/lib/run-results/list-results";
+import { withRollback } from "@/testing/with-rollback";
 import type { HonoServerContext } from "@/types/serverContext";
 
 // Every statement is a trip to the database, so these tests count them.
@@ -45,36 +45,29 @@ type Count = <Result>(
 	run: () => Promise<Result>,
 ) => Promise<{ result: Result; statements: number }>;
 
-async function withRollback(fn: (db: PGDB, count: Count) => Promise<void>) {
+// A rolled-back test that also counts the statements sent to the database.
+function withStatementCount(fn: (db: PGDB, count: Count) => Promise<void>) {
 	let sent = 0;
-	const db = drizzle({
-		connection: { connectionString: databaseURL },
-		casing: "snake_case",
-		schema,
-	}) as PGDB;
-	// Below Drizzle, so that BEGIN, SET and COMMIT count too.
-	db.$client.on("connect", (client) => {
-		const query = client.query.bind(client) as (...args: unknown[]) => unknown;
-		client.query = ((...args: unknown[]) => {
-			sent += 1;
-			return query(...args);
-		}) as typeof client.query;
-	});
 	const count: Count = async (run) => {
 		const before = sent;
 		const result = await run();
 		return { result, statements: sent - before };
 	};
-	try {
-		await db.transaction(async (tx) => {
-			await fn(tx as unknown as PGDB, count);
-			tx.rollback();
-		});
-	} catch (error) {
-		if (!(error instanceof TransactionRollbackError)) throw error;
-	} finally {
-		await db.$client.end();
-	}
+	return withRollback(
+		(db) => fn(db, count),
+		// Below Drizzle, so that BEGIN, SET and COMMIT count too.
+		(db) => {
+			db.$client.on("connect", (client) => {
+				const query = client.query.bind(client) as (
+					...args: unknown[]
+				) => unknown;
+				client.query = ((...args: unknown[]) => {
+					sent += 1;
+					return query(...args);
+				}) as typeof client.query;
+			});
+		},
+	);
 }
 
 async function seedOrganization(db: PGDB) {
@@ -168,7 +161,7 @@ async function seed(db: PGDB) {
 
 describePostgres("statements in PostgreSQL", () => {
 	test("a read of run results is one", () =>
-		withRollback(async (db, count) => {
+		withStatementCount(async (db, count) => {
 			const { organization } = await seed(db);
 			for (const list of ["needs_person", "read"] as const) {
 				const { statements } = await count(() =>
@@ -187,7 +180,7 @@ describePostgres("statements in PostgreSQL", () => {
 		}));
 
 	test("the dashboard state is at most 7, and none without a session", () =>
-		withRollback(async (db, count) => {
+		withStatementCount(async (db, count) => {
 			const { organization, project, workflow, user, get, signedOut } =
 				await seed(db);
 			const newKey = async (kind: string) => {
@@ -260,7 +253,7 @@ describePostgres("statements in PostgreSQL", () => {
 		}));
 
 	test("a picture and its publication are read once, after 1 for the member", () =>
-		withRollback(async (db, count) => {
+		withStatementCount(async (db, count) => {
 			const { get, addDocument } = await seed(db);
 			const document = await addDocument();
 			// The third one reads the latest result of the picture.
@@ -281,7 +274,7 @@ describePostgres("statements in PostgreSQL", () => {
 		}));
 
 	test("an uploaded picture is read in one, in its organization only", () =>
-		withRollback(async (db, count) => {
+		withStatementCount(async (db, count) => {
 			const { organization, addDocument } = await seed(db);
 			const other = await seedOrganization(db);
 			const { id: documentId } = await addDocument();
@@ -328,7 +321,7 @@ describePostgres("statements in PostgreSQL", () => {
 		}));
 
 	test("a project and a workflow are archived in one, after 1 for the member", () =>
-		withRollback(async (db, count) => {
+		withStatementCount(async (db, count) => {
 			const { project, workflow, post } = await seed(db);
 			const other = await seedOrganization(db);
 			const targets = [
@@ -376,7 +369,7 @@ describePostgres("statements in PostgreSQL", () => {
 		}));
 
 	test("an execution with its steps is 3, with the project", () =>
-		withRollback(async (db, count) => {
+		withStatementCount(async (db, count) => {
 			const { project, workflow, user } = await seed(db);
 			const [run] = await db
 				.insert(schema.agentGraphRuns)

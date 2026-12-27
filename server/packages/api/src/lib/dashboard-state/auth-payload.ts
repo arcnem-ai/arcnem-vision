@@ -15,10 +15,8 @@ export function buildDashboardAuthPayload(
 	return {
 		state: context.session ? "ready" : "missing",
 		source: context.source,
-		sessionPreview: context.sessionPreview,
 		userName: context.user?.name ?? null,
 		userEmail: context.user?.email ?? null,
-		activeOrganizationId: context.session?.activeOrganizationId ?? null,
 		signUpEnabled: authFeatureFlags.signUpEnabled,
 		organizationCreationEnabled: authFeatureFlags.organizationCreationEnabled,
 		debugSessionBootstrapEnabled,

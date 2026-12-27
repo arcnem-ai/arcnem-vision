@@ -106,7 +106,6 @@ export function mapTemplateSummaryFromSnapshot(input: {
 	templateId: string;
 	versionId: string;
 	version: number;
-	versionCount: number;
 	archivedAt: string | null;
 	snapshot: WorkflowTemplateSnapshot;
 	visibility: string;
@@ -145,11 +144,9 @@ export function mapTemplateSummaryFromSnapshot(input: {
 		description: input.snapshot.description,
 		archivedAt: input.archivedAt,
 		version: input.version,
-		versionCount: input.versionCount,
 		visibility: normalizeWorkflowTemplateVisibility(input.visibility),
 		canEdit: input.canEdit,
 		entryNode: input.snapshot.entryNode,
-		edgeCount: input.snapshot.edges.length,
 		startedWorkflowCount: input.startedWorkflowCount,
 		nodeTypeCounts: countNodeTypes(nodes),
 		nodes,

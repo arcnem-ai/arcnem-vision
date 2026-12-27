@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
-import { eq, TransactionRollbackError } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
+import { withRollback } from "@/testing/with-rollback";
 import {
 	acknowledgePresignedUpload,
 	acknowledgeWorkflowUpload,
@@ -23,24 +23,6 @@ import {
 // Every test runs in a transaction that is rolled back.
 const databaseURL = process.env.TEST_DATABASE_URL;
 const describePostgres = databaseURL ? describe : describe.skip;
-
-async function withRollback(fn: (db: PGDB) => Promise<void>) {
-	const db = drizzle({
-		connection: { connectionString: databaseURL },
-		casing: "snake_case",
-		schema,
-	}) as PGDB;
-	try {
-		await db.transaction(async (tx) => {
-			await fn(tx as unknown as PGDB);
-			tx.rollback();
-		});
-	} catch (error) {
-		if (!(error instanceof TransactionRollbackError)) throw error;
-	} finally {
-		await db.$client.end();
-	}
-}
 
 async function seedIssuedUpload(db: PGDB) {
 	const [user] = await db

@@ -8,9 +8,9 @@ import {
 	normalizeConditionSourcePath,
 	normalizeConditionTarget,
 	normalizeDecisionQuestions,
-	normalizeNodeConfig,
 	normalizeOptionalStateKey,
 	normalizeOptionalUuid,
+	normalizePersistedWorkflowNodeConfig,
 	parseConditionNumber,
 	validateToolMapping,
 	WORKFLOW_NODE_TYPES,
@@ -75,7 +75,7 @@ export function normalizeStoredGraphData(input: GraphInput) {
 					.filter((toolId) => toolId.length > 0),
 			),
 		);
-		const config = normalizeNodeConfig(node.config);
+		const config = normalizePersistedWorkflowNodeConfig(node.config);
 
 		if (
 			nodeType === "worker" ||

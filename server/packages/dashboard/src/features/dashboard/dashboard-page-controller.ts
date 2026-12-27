@@ -105,10 +105,6 @@ export function useDashboardPageController(dashboard: DashboardData) {
 					edges: draft.edges,
 				},
 			});
-			setEditorMessage({
-				tone: "success",
-				text: "Workflow created. It is now ready for node and edge edits.",
-			});
 			await router.invalidate();
 		} catch (error) {
 			setEditorMessage({
@@ -138,10 +134,6 @@ export function useDashboardPageController(dashboard: DashboardData) {
 					nodes: draft.nodes,
 					edges: draft.edges,
 				},
-			});
-			setEditorMessage({
-				tone: "success",
-				text: "Workflow metadata updated.",
 			});
 			await router.invalidate();
 		} catch (error) {
@@ -184,7 +176,7 @@ export function useDashboardPageController(dashboard: DashboardData) {
 		setUpdatingTemplateId(templateId);
 		setEditorMessage(null);
 		try {
-			const template = await updateWorkflowTemplateFn({
+			await updateWorkflowTemplateFn({
 				data: {
 					templateId,
 					name: draft.name,
@@ -194,10 +186,6 @@ export function useDashboardPageController(dashboard: DashboardData) {
 					nodes: draft.nodes,
 					edges: draft.edges,
 				},
-			});
-			setEditorMessage({
-				tone: "success",
-				text: `Published template version ${template.version}.`,
 			});
 			await router.invalidate();
 		} catch (error) {

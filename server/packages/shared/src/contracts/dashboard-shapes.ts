@@ -100,11 +100,9 @@ export const workflowTemplateSummarySchema = z.object({
 	description: z.string().nullable(),
 	archivedAt: z.string().nullable(),
 	version: z.number().int().nonnegative(),
-	versionCount: z.number().int().positive(),
 	visibility: workflowTemplateVisibilitySchema,
 	canEdit: z.boolean(),
 	entryNode: z.string().min(1),
-	edgeCount: z.number().int().nonnegative(),
 	startedWorkflowCount: z.number().int().nonnegative(),
 	nodeTypeCounts: workflowNodeTypeCountsSchema,
 	nodes: z.array(workflowNodeSchema),
@@ -131,8 +129,6 @@ export const managedApiKeySchema = z.object({
 	rateLimitMax: z.number().int().nonnegative(),
 	rateLimitTimeWindow: z.number().int().nonnegative(),
 });
-
-export type ManagedAPIKey = z.infer<typeof managedApiKeySchema>;
 
 export const workflowApiKeySchema = managedApiKeySchema.extend({
 	kind: z.literal("workflow"),

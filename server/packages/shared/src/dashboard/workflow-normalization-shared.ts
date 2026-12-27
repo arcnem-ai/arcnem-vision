@@ -86,22 +86,35 @@ export function normalizeOptionalUuid(
 	return normalized;
 }
 
-export function normalizeNodeConfig(config: unknown): WorkflowNodeConfig {
+export function isPlainObject(
+	value: unknown,
+): value is Record<string, unknown> {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return false;
+	}
+
+	const prototype = Object.getPrototypeOf(value);
+	return prototype === Object.prototype || prototype === null;
+}
+
+export function normalizePersistedWorkflowNodeConfig(
+	config: unknown,
+): WorkflowNodeConfig {
 	if (typeof config === "string") {
 		try {
 			const parsed = JSON.parse(config);
-			if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-				const normalized = { ...(parsed as WorkflowNodeConfig) };
-				delete normalized.uiPosition;
-				return normalized;
+			if (!isPlainObject(parsed)) {
+				return {};
 			}
+			const normalized = { ...(parsed as WorkflowNodeConfig) };
+			delete normalized.uiPosition;
+			return normalized;
 		} catch {
 			return {};
 		}
-		return {};
 	}
 
-	if (!config || typeof config !== "object" || Array.isArray(config)) {
+	if (!isPlainObject(config)) {
 		return {};
 	}
 

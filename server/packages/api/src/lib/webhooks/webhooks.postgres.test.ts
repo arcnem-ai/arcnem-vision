@@ -1,11 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
-import { eq, TransactionRollbackError } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { eq } from "drizzle-orm";
 import type { Inngest } from "inngest";
 import { ServiceError } from "@/lib/service-error";
+import { withRollback } from "@/testing/with-rollback";
 import {
 	attemptWebhookDelivery,
 	setDeliveryStatus,
@@ -30,26 +30,6 @@ import { encryptSigningSecret } from "./signing";
 const databaseURL = process.env.TEST_DATABASE_URL;
 const describePostgres = databaseURL ? describe : describe.skip;
 const policy = { allowPrivateHttp: true };
-
-async function withRollback(fn: (db: PGDB) => Promise<void>) {
-	process.env.WEBHOOK_SECRET_ENCRYPTION_KEY ??=
-		randomBytes(32).toString("base64");
-	const db = drizzle({
-		connection: { connectionString: databaseURL },
-		casing: "snake_case",
-		schema,
-	}) as PGDB;
-	try {
-		await db.transaction(async (tx) => {
-			await fn(tx as unknown as PGDB);
-			tx.rollback();
-		});
-	} catch (error) {
-		if (!(error instanceof TransactionRollbackError)) throw error;
-	} finally {
-		await db.$client.end();
-	}
-}
 
 async function seedServiceKey(db: PGDB) {
 	const [user] = await db
@@ -150,6 +130,11 @@ async function deliveryStatus(db: PGDB, id: string) {
 }
 
 describePostgres("workflow webhooks (PostgreSQL)", () => {
+	beforeAll(() => {
+		process.env.WEBHOOK_SECRET_ENCRYPTION_KEY ??=
+			randomBytes(32).toString("base64");
+	});
+
 	test("endpoints belong to their key, return the secret once, and are capped", async () => {
 		await withRollback(async (db) => {
 			const { owner, newKey, projectId } = await seedServiceKey(db);

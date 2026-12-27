@@ -16,7 +16,7 @@ export * from "./dashboard/model-capabilities";
 export { MAX_NODE_ITERATIONS } from "./dashboard/workflow-agent-rules";
 export * from "./dashboard/workflow-model-compatibility";
 export * from "./dashboard/workflow-normalization";
-export * from "./dashboard/workflow-template-access";
+export { normalizePersistedWorkflowNodeConfig } from "./dashboard/workflow-normalization-shared";
 export * from "./dashboard/workflow-template-snapshot";
 export * from "./dashboard/workflow-template-utils";
 export * from "./env/createEnvVarGetter";

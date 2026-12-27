@@ -20,4 +20,4 @@ Never apply `railway.ts` to a project that is already running. Applying it gener
 - The agents register their functions with Inngest when they start, so the Inngest server lists only the API in `--sdk-url`. Polling re-syncs the API after it deploys new functions.
 - `INNGEST_DEV` stays unset on every service. The Go SDK reads any value, even `0`, as dev mode.
 - `vision-api` runs `deploy:prepare` before each deploy. It waits for the database, runs migrations, then runs the idempotent production bootstrap. Keep it one package script: Railway's pre-deploy command does not run shell chains reliably.
-- Object storage stays outside the template. Railway buckets can't serve the public URLs that published documents use.
+- Object storage stays outside the template: the person who deploys brings an S3-compatible bucket. It needs no public access.

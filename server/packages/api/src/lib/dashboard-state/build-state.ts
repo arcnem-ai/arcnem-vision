@@ -24,6 +24,36 @@ import {
 	mapTemplateSummaryFromSnapshot,
 } from "./serializers";
 
+function countByProjectId(rows: Array<{ projectId: string }>) {
+	const counts = new Map<string, number>();
+	for (const { projectId } of rows) {
+		counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
+	}
+	return counts;
+}
+
+// The fields that workflow keys and service keys share.
+function mapAPIKey(
+	apiKey: Awaited<ReturnType<typeof loadDashboardAPIKeys>>[number],
+) {
+	return {
+		id: apiKey.id,
+		projectId: apiKey.projectId,
+		name: apiKey.name,
+		start: apiKey.start,
+		prefix: apiKey.prefix,
+		enabled: apiKey.enabled,
+		createdAt: apiKey.createdAt.toISOString(),
+		updatedAt: apiKey.updatedAt.toISOString(),
+		lastRequest: apiKey.lastRequest?.toISOString() ?? null,
+		expiresAt: apiKey.expiresAt?.toISOString() ?? null,
+		requestCount: apiKey.requestCount,
+		rateLimitEnabled: apiKey.rateLimitEnabled,
+		rateLimitMax: apiKey.rateLimitMax,
+		rateLimitTimeWindow: apiKey.rateLimitTimeWindow,
+	};
+}
+
 export async function buildDashboardState(
 	c: Context<HonoServerContext>,
 	includeArchived: boolean,
@@ -81,29 +111,8 @@ export async function buildDashboardState(
 	const workflowKeyRows = keyRows.filter((key) => key.kind === "workflow");
 	const serviceKeyRows = keyRows.filter((key) => key.kind === "service");
 
-	const workflowApiKeyCountByProjectId = new Map<string, number>();
-	const apiKeyCountByProjectId = new Map<string, number>();
-	for (const apiKey of workflowKeyRows) {
-		workflowApiKeyCountByProjectId.set(
-			apiKey.projectId,
-			(workflowApiKeyCountByProjectId.get(apiKey.projectId) ?? 0) + 1,
-		);
-		apiKeyCountByProjectId.set(
-			apiKey.projectId,
-			(apiKeyCountByProjectId.get(apiKey.projectId) ?? 0) + 1,
-		);
-	}
-	const serviceApiKeyCountByProjectId = new Map<string, number>();
-	for (const apiKey of serviceKeyRows) {
-		serviceApiKeyCountByProjectId.set(
-			apiKey.projectId,
-			(serviceApiKeyCountByProjectId.get(apiKey.projectId) ?? 0) + 1,
-		);
-		apiKeyCountByProjectId.set(
-			apiKey.projectId,
-			(apiKeyCountByProjectId.get(apiKey.projectId) ?? 0) + 1,
-		);
-	}
+	const workflowApiKeyCountByProjectId = countByProjectId(workflowKeyRows);
+	const serviceApiKeyCountByProjectId = countByProjectId(serviceKeyRows);
 
 	const attachedWorkflowKeyCountByWorkflowId = new Map<string, number>();
 	for (const apiKey of workflowKeyRows) {
@@ -129,45 +138,18 @@ export async function buildDashboardState(
 			...project,
 			archivedAt: project.archivedAt?.toISOString() ?? null,
 			workflowApiKeyCount: workflowApiKeyCountByProjectId.get(project.id) ?? 0,
-			apiKeyCount: apiKeyCountByProjectId.get(project.id) ?? 0,
 			serviceApiKeyCount: serviceApiKeyCountByProjectId.get(project.id) ?? 0,
 		})),
 		workflowApiKeys: workflowKeyRows.map((apiKey) => ({
-			id: apiKey.id,
+			...mapAPIKey(apiKey),
 			kind: "workflow" as const,
-			projectId: apiKey.projectId,
 			agentGraphId: apiKey.agentGraphId ?? "",
 			workflowName: apiKey.agentGraphs?.name ?? null,
 			workflowArchivedAt: apiKey.agentGraphs?.archivedAt?.toISOString() ?? null,
-			name: apiKey.name,
-			start: apiKey.start,
-			prefix: apiKey.prefix,
-			enabled: apiKey.enabled,
-			createdAt: apiKey.createdAt.toISOString(),
-			updatedAt: apiKey.updatedAt.toISOString(),
-			lastRequest: apiKey.lastRequest?.toISOString() ?? null,
-			expiresAt: apiKey.expiresAt?.toISOString() ?? null,
-			requestCount: apiKey.requestCount,
-			rateLimitEnabled: apiKey.rateLimitEnabled,
-			rateLimitMax: apiKey.rateLimitMax,
-			rateLimitTimeWindow: apiKey.rateLimitTimeWindow,
 		})),
 		serviceApiKeys: serviceKeyRows.map((apiKey) => ({
-			id: apiKey.id,
+			...mapAPIKey(apiKey),
 			kind: "service" as const,
-			projectId: apiKey.projectId,
-			name: apiKey.name,
-			start: apiKey.start,
-			prefix: apiKey.prefix,
-			enabled: apiKey.enabled,
-			createdAt: apiKey.createdAt.toISOString(),
-			updatedAt: apiKey.updatedAt.toISOString(),
-			lastRequest: apiKey.lastRequest?.toISOString() ?? null,
-			expiresAt: apiKey.expiresAt?.toISOString() ?? null,
-			requestCount: apiKey.requestCount,
-			rateLimitEnabled: apiKey.rateLimitEnabled,
-			rateLimitMax: apiKey.rateLimitMax,
-			rateLimitTimeWindow: apiKey.rateLimitTimeWindow,
 		})),
 		workflows: workflowRows.map((workflow) => {
 			const nodes = workflow.agentGraphNodes.map((node, index) =>
@@ -185,7 +167,6 @@ export async function buildDashboardState(
 				description: workflow.description,
 				archivedAt: workflow.archivedAt?.toISOString() ?? null,
 				entryNode: workflow.entryNode,
-				edgeCount: workflow.agentGraphEdges.length,
 				attachedWorkflowKeyCount:
 					attachedWorkflowKeyCountByWorkflowId.get(workflow.id) ?? 0,
 				template:
@@ -205,12 +186,6 @@ export async function buildDashboardState(
 					fromNode: edge.fromNode,
 					toNode: edge.toNode,
 				})),
-				nodeSamples: nodes.slice(0, 6).map((node) => ({
-					id: node.id,
-					nodeKey: node.nodeKey,
-					nodeType: node.nodeType,
-					toolNames: node.toolNames,
-				})),
 			};
 		}),
 		workflowTemplates: templateRows
@@ -227,7 +202,6 @@ export async function buildDashboardState(
 						templateId: template.id,
 						versionId: template.currentVersion.id,
 						version: template.currentVersion.version,
-						versionCount: template.agentGraphTemplateVersions.length,
 						archivedAt: template.archivedAt?.toISOString() ?? null,
 						snapshot,
 						visibility: template.visibility,
