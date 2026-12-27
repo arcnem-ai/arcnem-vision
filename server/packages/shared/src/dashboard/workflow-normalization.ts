@@ -1,4 +1,7 @@
-export { normalizeGraphData } from "./workflow-normalization-graph";
+export {
+	normalizeGraphData,
+	normalizeStoredGraphData,
+} from "./workflow-normalization-graph";
 export {
 	normalizeWorkflowFields,
 	parseCanvasPosition,

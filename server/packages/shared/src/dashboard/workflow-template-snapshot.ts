@@ -1,6 +1,7 @@
 import type { WorkflowDraft, WorkflowNodeConfig } from "../contracts/dashboard";
 import {
 	normalizeGraphData,
+	normalizeStoredGraphData,
 	normalizeWorkflowFields,
 } from "./workflow-normalization";
 
@@ -76,16 +77,27 @@ export function normalizeWorkflowStateSchema(
 	return isPlainObject(stateSchema) ? stateSchema : null;
 }
 
-export function createWorkflowTemplateSnapshot(input: {
+type SnapshotInput = {
 	name: string;
 	description?: string | null;
 	entryNode: string;
 	stateSchema?: unknown;
 	nodes: WorkflowDraft["nodes"];
 	edges: WorkflowDraft["edges"];
-}): WorkflowTemplateSnapshot {
+};
+
+export function createWorkflowTemplateSnapshot(
+	input: SnapshotInput,
+): WorkflowTemplateSnapshot {
+	return buildSnapshot(normalizeGraphData, input);
+}
+
+function buildSnapshot(
+	normalizeGraph: typeof normalizeGraphData,
+	input: SnapshotInput,
+): WorkflowTemplateSnapshot {
 	const fields = normalizeWorkflowFields(input);
-	const graph = normalizeGraphData({
+	const graph = normalizeGraph({
 		entryNode: fields.entryNode,
 		nodes: input.nodes,
 		edges: input.edges,
@@ -114,6 +126,7 @@ export function createWorkflowTemplateSnapshot(input: {
 	};
 }
 
+/** Reads a stored snapshot. Validate it again before it is saved or started. */
 export function parseWorkflowTemplateSnapshot(
 	snapshot: unknown,
 ): WorkflowTemplateSnapshot | null {
@@ -125,7 +138,7 @@ export function parseWorkflowTemplateSnapshot(
 	const rawEdges = Array.isArray(snapshot.edges) ? snapshot.edges : [];
 
 	try {
-		return createWorkflowTemplateSnapshot({
+		return buildSnapshot(normalizeStoredGraphData, {
 			name: typeof snapshot.name === "string" ? snapshot.name : "",
 			description:
 				typeof snapshot.description === "string" ? snapshot.description : null,

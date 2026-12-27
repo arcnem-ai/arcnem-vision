@@ -16,7 +16,11 @@ import { loadDashboardCatalog } from "@/lib/dashboard-state/catalog";
 import { readValidatedBody } from "@/lib/request-validation";
 import { ServiceError } from "@/lib/service-error";
 import { generateWorkflowDraftFromDescription } from "@/lib/workflow-draft-generator";
-import { createWorkflow, updateWorkflow } from "@/lib/workflow-operations";
+import {
+	createWorkflow,
+	updateWorkflow,
+	validateTemplateSnapshot,
+} from "@/lib/workflow-operations";
 import { buildWorkflowTemplateAccessCondition } from "@/lib/workflow-template-access";
 import type { HonoServerContext } from "@/types/serverContext";
 import {
@@ -191,12 +195,13 @@ dashboardWorkflowRecordsRouter.post(
 				);
 			}
 
-			const snapshot = parseWorkflowTemplateSnapshot(
+			const stored = parseWorkflowTemplateSnapshot(
 				template.currentVersion.snapshot,
 			);
-			if (!snapshot) {
+			if (!stored) {
 				throw new ServiceError(409, "Workflow template version is invalid.");
 			}
+			const snapshot = await validateTemplateSnapshot(tx, stored);
 
 			const existingWorkflowNames = await tx.query.agentGraphs.findMany({
 				where: (row, { eq }) =>

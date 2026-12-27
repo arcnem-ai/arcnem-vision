@@ -484,7 +484,7 @@ describe("validateCanvasGraph", () => {
 			/output key/,
 		);
 		expect(validateSingle(decisionNode({ input_mode: "audio" }))).toMatch(
-			/input mode/,
+			/input_mode/,
 		);
 		expect(validateSingle(decisionNode({ questions: [] }))).toMatch(
 			/1 to 400 entries/,
@@ -527,7 +527,7 @@ describe("validateCanvasGraph", () => {
 			),
 		).toMatch(/more than once/);
 		expect(validateSingle(decisionNode({}, { toolIds: ["tool-1"] }))).toMatch(
-			/cannot have tools/,
+			/Only tool nodes/,
 		);
 	});
 
@@ -547,7 +547,7 @@ describe("validateCanvasGraph", () => {
 			modelCatalog: baseModelCatalog,
 			toolCatalog: [],
 		});
-		expect(message).toMatch(/must be a worker/);
+		expect(message).toMatch(/only route to worker nodes/);
 	});
 
 	test("validates condition numeric operators and source paths", () => {
@@ -585,7 +585,7 @@ describe("validateCanvasGraph", () => {
 		expect(graph({})).toBeNull();
 		expect(graph({ value: "high" })).toMatch(/finite number/);
 		expect(graph({ source_path: "a..b" })).toMatch(/invalid segment/);
-		expect(graph({ operator: "between" })).toMatch(/operator must be/);
+		expect(graph({ operator: "between" })).toMatch(/must use operator/);
 	});
 });
 
@@ -618,4 +618,46 @@ test("a graph with a model that cannot do what its node needs is not saved", () 
 	expect(validate({ input_mode: "image_url" })).toBe(
 		'Node "describe": OPENROUTER / vendor/text-only cannot read images, which this node needs.',
 	);
+});
+
+describe("the canvas and the API refuse the same graphs", () => {
+	const worker = (nodeKey: string, config: EditorNode["config"] = {}) =>
+		editorNode({ nodeKey, nodeType: "worker", modelId: workerModelId, config });
+	const validate = (
+		nodes: EditorNode[],
+		edges: Array<{ fromNode: string; toNode: string }>,
+	) =>
+		validateCanvasGraph({
+			entryNode: nodes[0]?.nodeKey ?? "",
+			nodes,
+			edges,
+			modelCatalog: baseModelCatalog,
+			toolCatalog: [],
+		});
+
+	test("a node key over 120 characters", () => {
+		expect(validateSingle(worker("n".repeat(121)))).toMatch(/120 characters/);
+	});
+
+	test("a node that the entry node does not reach", () => {
+		expect(
+			validate(
+				[worker("start"), worker("stray")],
+				[{ fromNode: "start", toNode: "END" }],
+			),
+		).toMatch(/Unreachable: stray/);
+	});
+
+	test("an output_schema that a worker cannot read", () => {
+		expect(
+			validateSingle(
+				worker("start", {
+					output_schema: {
+						type: "object",
+						properties: { label: { type: "string", maxLength: 10 } },
+					},
+				}),
+			),
+		).toMatch(/unsupported keyword "maxLength"/);
+	});
 });

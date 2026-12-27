@@ -7,6 +7,7 @@ import {
 import {
 	CONDITION_OPERATORS,
 	createWorkflowInputSchema,
+	createWorkflowTemplateSnapshot,
 	DECISION_INPUT_MODES,
 	DECISION_QUESTION_TYPES,
 	findUnfitModelNode,
@@ -49,10 +50,16 @@ async function requireWorkflowMembership(
 function normalizeWorkflowDefinition(
 	input: z.infer<typeof createWorkflowInputSchema>,
 ) {
-	try {
+	return rejectInvalidDefinition(() => {
 		const fields = normalizeWorkflowFields(input);
 		const graph = normalizeGraphData({ ...input, entryNode: fields.entryNode });
 		return { ...fields, ...graph, stateSchema: input.stateSchema ?? null };
+	});
+}
+
+function rejectInvalidDefinition<T>(normalize: () => T): T {
+	try {
+		return normalize();
 	} catch (error) {
 		throw new ServiceError(
 			400,
@@ -61,8 +68,22 @@ function normalizeWorkflowDefinition(
 	}
 }
 
+// Saving a template and starting a workflow from one follow the rules for
+// saving a workflow.
+export async function validateTemplateSnapshot(
+	db: Pick<PGDB, "query">,
+	input: Parameters<typeof createWorkflowTemplateSnapshot>[0],
+) {
+	const snapshot = rejectInvalidDefinition(() =>
+		createWorkflowTemplateSnapshot(input),
+	);
+	createWorkflowInputSchema.shape.stateSchema.parse(snapshot.stateSchema);
+	await validateWorkflowCatalog(db, snapshot.nodes);
+	return snapshot;
+}
+
 async function validateWorkflowCatalog(
-	db: PGDB,
+	db: Pick<PGDB, "query">,
 	nodes: Array<
 		Omit<ReturnType<typeof normalizeGraphData>["nodes"][number], "id">
 	>,
@@ -454,7 +475,9 @@ const workflowNodeConfigSchemas = {
 		output_schema: z
 			.record(z.string(), z.unknown())
 			.optional()
-			.describe("Validate the worker's final JSON output against this schema."),
+			.describe(
+				"Validate the worker's final JSON output against this schema. The root is an object with only type, properties, required and additionalProperties. Every field needs a type and can also use enum (strings), items, minimum, maximum, exclusiveMinimum, pattern, minLength, maxItems and uniqueItems.",
+			),
 	}),
 	supervisor: z.looseObject({
 		...generationConfig,

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { WorkflowNodeConfig } from "../contracts/dashboard";
 import { normalizeGraphData } from "./workflow-normalization";
+import {
+	createWorkflowTemplateSnapshot,
+	parseWorkflowTemplateSnapshot,
+} from "./workflow-template-snapshot";
 
 const modelId = "019d666d-dfc2-7ec6-8796-c44cff2bbb0a";
 const toolId = "019d666d-dfc7-7746-8536-1bc78967bc18";
@@ -565,5 +570,170 @@ describe("condition node extensions", () => {
 		expect(() =>
 			normalizeGraphData(conditionGraph({ source_path: 3 })),
 		).toThrow(/must be a string/);
+	});
+});
+
+// The Go runtime refuses these in worker_output.go and build_graph_assemble.go.
+describe("rules of the agents", () => {
+	const worker = (nodeKey: string, config: WorkflowNodeConfig = {}) => ({
+		nodeKey,
+		nodeType: "worker",
+		modelId,
+		x: 0,
+		y: 0,
+		config,
+	});
+	const workerGraph = (config: WorkflowNodeConfig) => ({
+		entryNode: "extract",
+		nodes: [worker("extract", config)],
+		edges: [{ fromNode: "extract", toNode: "END" }],
+	});
+	const save = (output_schema: unknown, strict?: boolean) => () =>
+		normalizeGraphData(
+			workerGraph({
+				output_schema: output_schema as WorkflowNodeConfig[string],
+				...(strict ? { provider_strict_output: true } : {}),
+			}),
+		);
+	const withProperty = (property: unknown) => ({
+		type: "object",
+		properties: { value: property },
+	});
+
+	test("accepts every output_schema keyword that a worker supports", () => {
+		const schema = {
+			type: "object",
+			required: ["version", "items"],
+			additionalProperties: false,
+			properties: {
+				version: { type: "string", minLength: 1, pattern: "^v2$" },
+				items: {
+					type: "array",
+					maxItems: 2,
+					uniqueItems: true,
+					items: {
+						type: "object",
+						required: ["label", "score"],
+						additionalProperties: false,
+						properties: {
+							label: { type: ["string", "null"], enum: ["match", null] },
+							score: {
+								type: "number",
+								minimum: 0,
+								maximum: 1,
+								exclusiveMinimum: 0,
+							},
+						},
+					},
+				},
+			},
+		};
+		expect(save(schema)).not.toThrow();
+		expect(save(schema, true)).not.toThrow();
+		expect(save({})).not.toThrow();
+		expect(save(undefined)).not.toThrow();
+	});
+
+	test("rejects an output_schema that a worker cannot read", () => {
+		for (const [schema, message] of [
+			[
+				{
+					type: "object",
+					properties: {
+						items: {
+							type: "array",
+							items: withProperty({ type: "string", maxLength: 10 }),
+						},
+					},
+				},
+				/"items\[\]\.value".*unsupported keyword "maxLength"/,
+			],
+			[{ type: "object", $schema: "x" }, /unsupported keyword "\$schema"/],
+			[{ type: "object", description: "x" }, /keyword "description"/],
+			[{ type: "array" }, /must declare type object/],
+			[withProperty({ type: "integer", enum: [1, 2] }), /"enum"/],
+			[withProperty({ type: "string", minLength: 1.5 }), /"minLength"/],
+			[withProperty({ type: "number", minimum: "0" }), /"minimum"/],
+			[
+				withProperty({ type: "object", additionalProperties: {} }),
+				/"additionalProperties"/,
+			],
+			[withProperty({}), /"value" needs a type/],
+			[withProperty({ type: "text" }), /"value" needs a type/],
+			[withProperty({ type: ["string", 1] }), /"value" needs a type/],
+			[withProperty("string"), /"value" must be an object/],
+			["object", /must be an object/],
+		] as const) {
+			expect(save(schema)).toThrow(message);
+		}
+	});
+
+	test("rejects an output_schema that a provider cannot enforce strictly", () => {
+		const object = {
+			type: "object",
+			additionalProperties: false,
+			required: [] as string[],
+			properties: {},
+		};
+		for (const [schema, message] of [
+			[undefined, /provider_strict_output requires output_schema/],
+			[{ ...object, type: undefined }, /must declare type object/],
+			[{ type: "object" }, /additionalProperties to false/],
+			[
+				{ ...object, properties: { answer: { type: "string" } } },
+				/must require field "answer"/,
+			],
+			[{ ...object, required: ["missing"] }, /unknown field "missing"/],
+			[
+				{
+					...object,
+					required: ["item"],
+					properties: { item: { type: ["object", "null"] } },
+				},
+				/"item" must set additionalProperties to false/,
+			],
+			[
+				{
+					...object,
+					required: ["items"],
+					properties: { items: { type: "array", items: { type: "array" } } },
+				},
+				/"items\[\]" must define items/,
+			],
+		] as const) {
+			expect(save(schema, true)).toThrow(message);
+			if (schema) expect(save({ ...schema, type: "object" })).not.toThrow();
+		}
+	});
+
+	const twoSupervisors = {
+		name: "Shared worker",
+		entryNode: "first",
+		nodes: ["first", "second"]
+			.map((nodeKey) => ({
+				...worker(nodeKey),
+				nodeType: "supervisor",
+				config: {
+					members: ["shared"],
+					...(nodeKey === "first" ? { finish_target: "second" } : {}),
+				} as WorkflowNodeConfig,
+			}))
+			.concat(worker("shared")),
+		edges: [{ fromNode: "first", toNode: "second" }],
+	};
+
+	test("rejects a worker in two supervisors", () => {
+		expect(() => normalizeGraphData(twoSupervisors)).toThrow(
+			'Worker "shared" is a member of two supervisors: "first" and "second".',
+		);
+	});
+
+	test("a stored template that breaks these rules can still be read", () => {
+		expect(parseWorkflowTemplateSnapshot(twoSupervisors)?.name).toBe(
+			"Shared worker",
+		);
+		expect(() => createWorkflowTemplateSnapshot(twoSupervisors)).toThrow(
+			/two supervisors/,
+		);
 	});
 });
