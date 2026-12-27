@@ -92,6 +92,16 @@ func TestDecodeToolOutput_IgnoresOutputWhenSchemaHasNoFields(t *testing.T) {
 	}
 }
 
+func TestDecodeToolOutput_KeepsTheErrorOfAToolWithoutOutputFields(t *testing.T) {
+	_, err := decodeToolOutput(&mcp.CallToolResult{
+		IsError: true,
+		Content: []mcp.Content{&mcp.TextContent{Text: "the document is gone"}},
+	}, nil)
+	if err == nil || !strings.Contains(err.Error(), "the document is gone") {
+		t.Fatalf("got %v, want the error of the tool", err)
+	}
+}
+
 func TestResolveToolInputMappingValue_ObjectLiteral(t *testing.T) {
 	state := map[string]any{
 		"temp_url": "https://example.com/image.png",

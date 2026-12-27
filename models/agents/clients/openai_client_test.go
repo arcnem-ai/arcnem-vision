@@ -197,3 +197,49 @@ func TestResponsesStrictOutput(t *testing.T) {
 		t.Fatalf("unexpected response: %s", response.Choices[0].Content)
 	}
 }
+
+func TestOpenAISaysWhyAnAnswerCannotBeUsed(t *testing.T) {
+	failed := func(code string) string {
+		return `{"id":"r","status":"failed","error":{"code":"` + code + `","message":"private text"},"output":[]}`
+	}
+	for _, tc := range []struct{ name, reply, want string }{
+		{"cut off", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[]}`, "incomplete"},
+		{"stopped by a filter", `{"status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}`, "refused"},
+		{"cancelled", `{"status":"cancelled","output":[]}`, "incomplete"},
+		{"empty", `{"status":"completed","output":[]}`, "invalid_response"},
+		{"unknown content", `{"status":"completed","output":[{"type":"message","content":[{"type":"output_audio"}]}]}`, "invalid_response"},
+		{"unknown item", `{"status":"completed","output":[{"type":"web_search_call"}]}`, "invalid_response"},
+		{"broken tool call", `{"status":"completed","output":[{"type":"function_call","name":"route","arguments":"{}"}]}`, "invalid_response"},
+		{"failed without a reason", `{"status":"failed","output":[]}`, "failed"},
+		{"failed for another reason", failed("vector_store_timeout"), "failed"},
+		{"failed for an image", failed("image_parse_error"), "unsupported_input"},
+		{"failed for the content of an image", failed("image_content_policy_violation"), "refused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model, requests := contractModel(t, providerFixtures[0], http.StatusOK, tc.reply)
+			_, err := model.GenerateContent(context.Background(), []llms.MessageContent{llms.TextParts(llms.ChatMessageTypeHuman, "Hi")})
+			if err == nil || !strings.Contains(err.Error(), "(status="+tc.want+")") || len(*requests) != 1 {
+				t.Fatalf("got %v after %d requests, want status=%s", err, len(*requests), tc.want)
+			}
+		})
+	}
+}
+
+// An outage or a limit inside a 200 answer is the same as one with its own HTTP status.
+func TestOpenAIFailedAnswerIsRepeatedLikeItsHTTPStatus(t *testing.T) {
+	for code, want := range map[string]string{"server_error": "500", "rate_limit_exceeded": "429"} {
+		reply := `{"id":"r","status":"failed","error":{"code":"` + code + `","message":"private text"},"output":[]}`
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, reply)
+		}))
+		defer server.Close()
+		cfg := openai.DefaultConfig("test-key")
+		cfg.BaseURL = server.URL
+		model := &OpenAIClient{client: openai.NewClientWithConfig(cfg), model: "test-model"}
+		_, err := model.GenerateContent(context.Background(), []llms.MessageContent{llms.TextParts(llms.ChatMessageTypeHuman, "Hi")})
+		if status, again := classifyProviderError(context.Background(), err); status != want || !again {
+			t.Errorf("%s: got status=%s repeated=%v, want %s and a repeat", code, status, again, want)
+		}
+	}
+}

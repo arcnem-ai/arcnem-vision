@@ -117,6 +117,11 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.stored[r.URL.Path] = string(body)
 			f.mu.Unlock()
 			w.Header().Set("ETag", `"etag-1"`)
+		case r.Method == http.MethodDelete:
+			f.mu.Lock()
+			delete(f.stored, r.URL.Path)
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
 		case strings.HasPrefix(r.URL.Path, "/bucket/") && strings.HasSuffix(r.URL.Path, ".jpg"):
 			w.Header().Set("Content-Type", "image/jpeg")
 			_, _ = w.Write(f.jpeg)

@@ -380,7 +380,7 @@ Notes:
 - `organizationId` is only needed when there is no authenticated dashboard session context.
 - `query` is optional.
 - Search always includes lexical ranking, and finds a picture by a part of its file name.
-- When `DOCUMENT_SEARCH_MODE=hybrid`, the API also blends in semantic description matches when embeddings are available.
+- When `DOCUMENT_SEARCH_MODE=hybrid`, the API also blends in semantic description matches when embeddings are available. When OpenAI does not embed the query within 10 seconds, the answer has the text matches only. If there are none, the search fails instead of saying that nothing was found. Without `OPENAI_API_KEY` a hybrid search always fails.
 
 Response fields include:
 

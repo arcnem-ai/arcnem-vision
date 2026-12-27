@@ -138,6 +138,7 @@ func (e *ModelResponseError) Error() string { return e.Message }
 const (
 	modelResponseRefused    = "refused"
 	modelResponseIncomplete = "incomplete"
+	modelResponseFailed     = "failed"
 	modelResponseInvalid    = "invalid_response"
 	modelInputUnsupported   = "unsupported_input"
 )

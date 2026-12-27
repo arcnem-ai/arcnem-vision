@@ -247,11 +247,7 @@ func (m *OpenRouterClient) GenerateContent(ctx context.Context, messages []llms.
 	}
 	choice, err := responsesChoice(response.Output)
 	if err != nil {
-		var responseErr *ModelResponseError
-		if errors.As(err, &responseErr) {
-			return nil, responseErr
-		}
-		return nil, &ModelResponseError{Status: modelResponseInvalid, Message: err.Error()}
+		return nil, err
 	}
 	choice.GenerationInfo = info
 	s.rememberResponses(messages, append(input, response.Output...), choice)
