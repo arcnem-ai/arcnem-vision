@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
@@ -41,17 +40,10 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			input.ModelProvider,
 			input.ModelName,
 			input.ModelVersion,
+			"ocr",
 		)
 		if err != nil {
 			return nil, CreateDocumentOCROutput{}, err
-		}
-		if model.Type == nil || strings.ToLower(strings.TrimSpace(*model.Type)) != "ocr" {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf(
-				"model %s/%s version=%q is not an ocr model",
-				model.Provider,
-				model.Name,
-				model.Version,
-			)
 		}
 
 		cfg, err := parseOCRModelConfig(model.Config)
