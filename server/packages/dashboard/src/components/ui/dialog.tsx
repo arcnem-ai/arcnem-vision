@@ -83,7 +83,7 @@ export function Dialog({
 						if (!isDialogOpen()) lastControl?.focus();
 					}}
 					className={cn(
-						"fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-background shadow-float outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0",
+						"fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-background raised outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0",
 						className,
 					)}
 				>

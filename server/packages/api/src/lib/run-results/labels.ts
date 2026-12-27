@@ -1,3 +1,5 @@
+const withOCR = (words: string) => words.replace(/\bocr\b/gi, "OCR");
+
 // "prices_readable" and "pricesReadable" become "Prices readable".
 export function humanize(key: string) {
 	const words = key
@@ -5,13 +7,15 @@ export function humanize(key: string) {
 		.replace(/[_\-\s]+/g, " ")
 		.trim()
 		.toLowerCase();
-	return words.charAt(0).toUpperCase() + words.slice(1);
+	return withOCR(words.charAt(0).toUpperCase() + words.slice(1));
 }
 
 // The name of a step inside a sentence, without the word for its node type.
 export function nodeLabel(nodeKey: string) {
 	const words = humanize(nodeKey).toLowerCase();
-	return words.replace(/ (supervisor|worker|specialist)$/, "") || words;
+	return withOCR(
+		words.replace(/ (supervisor|worker|specialist)$/, "") || words,
+	);
 }
 
 // What tells one member of a supervisor from the others:

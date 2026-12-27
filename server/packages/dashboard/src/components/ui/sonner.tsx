@@ -12,9 +12,13 @@ export function Toaster() {
 			className="pointer-events-auto"
 			style={
 				{
-					"--normal-bg": "var(--background)",
-					"--normal-border": "var(--border)",
+					"--normal-bg": "var(--raised)",
+					"--normal-border": "var(--raised-border)",
 					"--normal-text": "var(--foreground)",
+					// The close button has the grays of sonner, which know only light.
+					"--gray2": "var(--raised-muted)",
+					"--gray5": "var(--raised-border)",
+					"--gray12": "var(--foreground)",
 					"--border-radius": "var(--radius-lg)",
 					fontFamily: "inherit",
 				} as CSSProperties

@@ -202,7 +202,7 @@ export function WorkflowCanvasStage({
 			onPointerDown={onStartPan}
 			onWheel={onCanvasWheel}
 			// Clip, not hidden: a hidden overflow still scrolls to a focused node.
-			className="relative h-72 cursor-grab touch-none overflow-clip bg-muted outline-none active:cursor-grabbing lg:h-auto lg:min-h-0 lg:flex-1"
+			className="relative h-72 cursor-grab touch-none overflow-clip bg-canvas outline-none active:cursor-grabbing lg:h-auto lg:min-h-0 lg:flex-1"
 		>
 			<div
 				className="pointer-events-none absolute top-0 left-0 origin-top-left"
@@ -256,7 +256,7 @@ export function WorkflowCanvasStage({
 					label ? (
 						<span
 							key={key}
-							className="absolute -translate-x-1/2 -translate-y-1/2 bg-muted px-1 text-xs whitespace-nowrap text-secondary-foreground"
+							className="absolute -translate-x-1/2 -translate-y-1/2 bg-canvas px-1 text-xs whitespace-nowrap text-secondary-foreground"
 							style={{ left: middle.x, top: middle.y }}
 						>
 							{label}

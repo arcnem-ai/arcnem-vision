@@ -13,10 +13,12 @@ import {
 export function useLoaded<T>(load: () => Promise<T>, failure: string) {
 	const [data, setData] = useState<T | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [isLoading, setIsLoading] = useState(true);
 	const requestRef = useRef(0);
 
 	const start = useEffectEvent(async () => {
 		const request = ++requestRef.current;
+		setIsLoading(true);
 		try {
 			const loaded = await load();
 			if (requestRef.current !== request) return;
@@ -24,6 +26,8 @@ export function useLoaded<T>(load: () => Promise<T>, failure: string) {
 			setError(null);
 		} catch {
 			if (requestRef.current === request) setError(failure);
+		} finally {
+			if (requestRef.current === request) setIsLoading(false);
 		}
 	});
 	const [reloads, setReloads] = useState(0);
@@ -34,5 +38,5 @@ export function useLoaded<T>(load: () => Promise<T>, failure: string) {
 		void start();
 	}, [reloads]);
 
-	return { data, setData, error, reload };
+	return { data, setData, error, isLoading, reload };
 }

@@ -14,10 +14,20 @@ Calm and exact: white ground, thin lines, one typeface, and the pictures bring t
 | `muted-foreground` | `#666c78` | `#8d929b` | Quiet facts: times, counts, sizes |
 | `primary` | `#15171a` | `#ececee` | The one main button of a screen |
 | `here` | `#ff1a1a` | `#ff1a1a` | The red of the logo: "you are here" |
+| `raised`, `raised-muted`, `raised-border` | `#ffffff`, `#f4f5f7`, `#e7e9ec` | `#1a1c1f`, `#25282c`, `#33373d` | Background, `muted` and `border` inside what floats: menus, dialogs, toasts, nodes |
+| `canvas` | `#f4f5f7` | `#0c0d0f` | The ground of the workflow editor |
+
+A picture has a quiet edge, `picture-edge`, so white paper does not run into a white page.
 
 On a picture, three values are the same in both themes: `outline` (white) with `outline-edge` and `outline-glow` (dark) for the outline of a finding, and `dim` for the picture around the chosen one.
 
-Red never means "wrong". **Failed** and **Needs review** have an icon and a word. Text has a contrast of at least 4.5 to 1. The dark values are ready, but nothing turns them on yet.
+Red never means "wrong". **Failed** and **Needs review** have an icon and a word. Text has a contrast of at least 4.5 to 1 in both themes.
+
+## Light and dark
+
+- The dashboard follows the system until somebody chooses **Light** or **Dark** in the account menu. The browser remembers the choice, and sign-in follows it too.
+- `src/lib/theme.ts` holds the one script that sets the theme. It runs in the head, so a reload never flashes the other one. A screen has no color for one theme only.
+- A shadow does not show on a dark page. What floats has the class `raised`: in dark it is lighter, and so are the lines, fields and chosen rows inside it.
 
 ## Type, space, corners, icons
 
@@ -34,9 +44,18 @@ Red never means "wrong". **Failed** and **Needs review** have an icon and a word
 - At rest, only what the answer was decided from has an outline. The chosen finding is alone, and the rest of the picture is dim.
 - A label never covers an outlined area and never leaves the picture. At rest, plain text has no label, because the picture already says it. Without room for all labels, none is shown at rest.
 
+## Small moments
+
+About 200 ms each, never in the way, and off for people who ask for less motion.
+
+- **Opening**: a picture grows from where it was pressed into its place on its page. The page shows the same file at once, so nothing flashes in between.
+- **A new answer** arrives in the order of the steps: the description, the outlines one after the other, each from corner to corner, and the answer last. An answer that was seen before is just there, and a slow part never holds it back for more than 0.4 s.
+- **Pointing**: the mouse and the arrow keys move one choice. The last one used counts, and the list scrolls to it.
+- **Empty**: the outline of the first picture is drawn the same way.
+
 ## The workflow editor
 
-- Nodes are white with a thin line, all of one size, and their icon tells the type. Only the selected one has the red bar at its left, because red is "you are here".
+- Nodes are lighter than the canvas and have a thin line, all of one size, and their icon tells the type. Only the selected one has the red bar at its left, because red is "you are here".
 - The canvas opens with the whole workflow, or with its start when the names would be too small to read. It stays as the person left it after that.
 - The panel at the right shows the selected node, or the name and the start of the workflow when none is selected.
 - The latest run is on the nodes: **Running**, **Done** or **Failed**, each with an icon and a word. The line below the canvas says where it is, and hides it.

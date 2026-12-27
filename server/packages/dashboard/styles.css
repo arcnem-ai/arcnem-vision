@@ -3,8 +3,7 @@
 @import "@fontsource-variable/inter";
 
 /* The one source of the look. docs/dashboard-look.md says what each value is
-   for. Dark is complete, but nothing sets data-theme yet: the switch comes with
-   the dark theme check. */
+   for. The script of src/lib/theme.ts sets data-theme before the first paint. */
 :root {
 	color-scheme: light;
 	--background: #ffffff;
@@ -18,7 +17,13 @@
 	--ring: #15171a;
 	--here: #ff1a1a;
 	--overlay: rgb(10 12 16 / 0.42);
+	/* What floats, and what lies on the canvas of the editor. */
+	--raised: #ffffff;
+	--raised-muted: #f4f5f7;
+	--raised-border: #e7e9ec;
 	--float: 0 8px 24px rgb(10 12 16 / 0.12);
+	--canvas: #f4f5f7;
+	--picture-edge: rgb(10 12 16 / 0.08);
 	/* On a picture the theme does not matter, so dark does not change these. */
 	--outline: #ffffff;
 	--outline-edge: rgb(10 12 16 / 0.8);
@@ -38,7 +43,13 @@
 	--primary-foreground: #111214;
 	--ring: #ececee;
 	--overlay: rgb(0 0 0 / 0.6);
+	/* A shadow does not show on a dark page, so what floats is lighter. */
+	--raised: #1a1c1f;
+	--raised-muted: #25282c;
+	--raised-border: #33373d;
 	--float: 0 8px 24px rgb(0 0 0 / 0.5);
+	--canvas: #0c0d0f;
+	--picture-edge: rgb(255 255 255 / 0.08);
 }
 
 /* Tailwind's own colors, sizes, corners, shadows and blurs are off, so a class
@@ -86,7 +97,7 @@
 	--color-ring: var(--ring);
 	--color-here: var(--here);
 	--color-overlay: var(--overlay);
-	--shadow-float: var(--float);
+	--color-canvas: var(--canvas);
 }
 
 @layer base {
@@ -117,6 +128,21 @@
 	}
 }
 
+/* For all that floats: menus, dialogs, the chat. Everything inside takes these
+   colors too, so a field or a chosen row fits its ground. */
+@utility raised {
+	--background: var(--raised);
+	--muted: var(--raised-muted);
+	--border: var(--raised-border);
+	box-shadow: var(--float);
+}
+
+/* A quiet edge inside a picture, or white paper has none on a white page. */
+@utility picture-edge {
+	outline: 1px solid var(--picture-edge);
+	outline-offset: -1px;
+}
+
 /* The outline of a finding: a white line for dark pictures, with a thin dark edge
    that carries it on white ones. */
 @utility finding-outline {
@@ -133,11 +159,37 @@
 	box-shadow: 0 0 0 200vmax var(--dim);
 }
 
+/* An outline is drawn from its top left corner to the other one, and the rest of a
+   new answer fades in. --arrive says when. */
+@keyframes draw {
+	from {
+		clip-path: inset(-4px 100% 100% -4px);
+	}
+	to {
+		clip-path: inset(-4px);
+	}
+}
+
+@keyframes arrive {
+	from {
+		opacity: 0;
+	}
+}
+
+@utility draw {
+	animation: draw 200ms ease-out var(--arrive, 0ms) backwards;
+}
+
+@utility arrive {
+	animation: arrive 200ms ease-out var(--arrive, 0ms) backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	*,
 	::before,
 	::after {
 		animation-duration: 0.01ms;
+		animation-delay: 0s;
 		animation-iteration-count: 1;
 		transition-duration: 0.01ms;
 		scroll-behavior: auto;

@@ -21,7 +21,7 @@ export function MenuContent({
 				align="end"
 				sideOffset={8}
 				className={cn(
-					"z-50 max-h-(--radix-dropdown-menu-content-available-height) w-64 overflow-y-auto rounded-lg border bg-background p-1 shadow-float outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0",
+					"z-50 max-h-(--radix-dropdown-menu-content-available-height) w-64 overflow-y-auto rounded-lg border bg-background p-1 raised outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0",
 					className,
 				)}
 				{...props}

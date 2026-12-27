@@ -63,6 +63,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Several prices per image model.** `config.price` can be a list, for a host that bills images and text differently.
 - **The latest run on the canvas.** The editor marks each node of a workflow as running, done or failed, and a line below the canvas says where the run is.
 - **The first picture.** An empty project takes a picture and reads it with a workflow, or with a template when there is no workflow yet.
+- **A dark theme.** The dashboard follows the system until you choose **Light** or **Dark** in the account menu.
 
 ### Changed
 
@@ -97,6 +98,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Runs open only their own pictures.** The agents sign the address from the document. `initialState` does not set the run's documents, picture address, messages or turn count, and redirects are not followed.
 - **Pictures fit the memory.** A picture is measured before it is decoded, may have up to 50 megapixels, and each service decodes one at a time.
 - **A workflow has a highest number of steps.** `max_iterations` is at most 25.
+- **Small moments.** A picture opens from where it was pressed, a new answer arrives in the order of its steps, and pointing and the arrow keys move one choice. Reduced motion turns this off.
 
 ### Removed
 

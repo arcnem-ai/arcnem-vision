@@ -52,6 +52,7 @@ const pageGlobals: Record<string, unknown> = {
 	ResizeObserver: page.ResizeObserver,
 	getComputedStyle: page.getComputedStyle.bind(page),
 	CustomEvent: page.CustomEvent,
+	CSS: page.CSS,
 	EventSource: FakeEventSource,
 	scrollTo: () => {},
 	IS_REACT_ACT_ENVIRONMENT: true,
@@ -817,8 +818,63 @@ test("the arrow keys go through what was found, from one list to the next", asyn
 	expect(current()).toBe("Oranges98%");
 	await press("Home");
 	expect(current()).toBe("KIWI90%");
+
+	// The pointer and the keys share one place, and the last one used counts.
+	const point = async (text: string, movementX: number) => {
+		const row = [...container.querySelectorAll<HTMLElement>("[data-row]")].find(
+			(item) => item.textContent === text,
+		);
+		await act(async () => {
+			row?.dispatchEvent(
+				new page.PointerEvent("pointermove", {
+					bubbles: true,
+					pointerType: "mouse",
+					movementX,
+				}) as unknown as Event,
+			);
+		});
+	};
+	await point("Oranges98%", 3);
+	expect(current()).toBe("Oranges98%");
+	await press("ArrowUp");
+	expect(current()).toBe("KIWI90%");
+	// The list scrolled under a pointer that rests.
+	await point("Oranges98%", 0);
+	expect(current()).toBe("KIWI90%");
+
 	await press("Escape");
 	expect(current()).toBeNull();
+});
+
+test("a new answer waits for what was found, and an answer seen before does not", async () => {
+	const results = [{ ...priceResult, runId: "run-new" }];
+	answerDocumentDetails({ results });
+	let showFound = (_: { results: DocumentFindings[] }) => {};
+	answers.set(
+		documentsData.getDocumentFindings,
+		() =>
+			new Promise((resolve) => {
+				showFound = resolve;
+			}),
+	);
+	const { container } = await mount(() => picturePage("a"));
+	expect(container.textContent).not.toContain("97% sure");
+	await act(async () => showFound({ results: [] }));
+	expect(container.textContent).toContain("97% sure");
+	expect(container.querySelector(".arrive")).not.toBeNull();
+
+	await unmount?.();
+	const { container: again } = await mount(() => picturePage("a"));
+	expect(again.textContent).toContain("97% sure");
+});
+
+test("slow findings do not keep a new answer back for long", async () => {
+	answerDocumentDetails({ results: [{ ...priceResult, runId: "run-slow" }] });
+	answers.set(documentsData.getDocumentFindings, () => new Promise(() => {}));
+	const { container } = await mount(() => picturePage("a"));
+	expect(container.textContent).not.toContain("97% sure");
+	await act(async () => Bun.sleep(450));
+	expect(container.textContent).toContain("97% sure");
 });
 
 test("a result from before places shows its text and offers no outlines", async () => {

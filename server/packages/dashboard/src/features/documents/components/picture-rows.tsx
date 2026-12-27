@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import type { PictureRow } from "@/features/documents/picture-findings";
 import { cn } from "@/lib/utils";
 
@@ -10,19 +10,38 @@ const steps: Record<string, (index: number, last: number) => number> = {
 };
 
 /**
+ * A mouse that moves. When the list scrolls under a mouse at rest, the browser sends
+ * a move too, and that must not take the choice from the arrow keys.
+ */
+export function isPointing(event: PointerEvent) {
+	return (
+		event.pointerType === "mouse" &&
+		(event.movementX !== 0 || event.movementY !== 0)
+	);
+}
+
+/**
  * The arrow keys go through all rows inside, also from one list to the next, so one
  * press of Tab leaves them.
  */
-export function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
+export function moveBetweenRows(
+	event: KeyboardEvent<HTMLElement>,
+	onMove: (rowId: string) => void,
+) {
 	const step = steps[event.key];
 	if (!step || event.metaKey || event.ctrlKey || event.altKey) return;
 	const rows = [
 		...event.currentTarget.querySelectorAll<HTMLElement>("[data-row]"),
 	];
-	const index = rows.indexOf(event.target as HTMLElement);
-	if (index === -1) return;
+	if (!rows.includes(event.target as HTMLElement)) return;
+	// From the row that is shown, which can be the one under the pointer.
+	const index = rows.findIndex((row) => row.hasAttribute("aria-current"));
 	event.preventDefault();
-	rows[step(index, rows.length - 1)]?.focus();
+	const row = rows[step(index, rows.length - 1)];
+	if (!row?.dataset.row) return;
+	row.focus();
+	// The row can have the focus already, while the pointer chose another one.
+	onMove(row.dataset.row);
 }
 
 export function PictureRows({
@@ -88,10 +107,10 @@ export function PictureRows({
 										className,
 										"relative scroll-mt-[50dvh] -outline-offset-2 lg:scroll-mt-2",
 										isActive &&
-											"bg-muted font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-here",
+											"bg-muted font-medium before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-sm before:bg-here focus-visible:before:left-0.5",
 									)}
 									onPointerMove={(event) => {
-										if (event.pointerType === "mouse") onPoint(row);
+										if (isPointing(event)) onPoint(row);
 									}}
 									onFocus={() => onPick(row)}
 									onClick={() => onPick(row)}

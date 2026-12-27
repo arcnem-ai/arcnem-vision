@@ -12,7 +12,7 @@ import {
 	CircleCheck,
 	CircleMinus,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { Notice } from "@/components/ui/notice";
@@ -29,6 +29,7 @@ import {
 } from "@/features/documents/document-facts";
 import { useGalleryDocuments } from "@/features/documents/gallery-documents";
 import { toListFilters } from "@/features/documents/list-filters";
+import { findOpened } from "@/features/documents/opened-picture";
 import {
 	describeSureness,
 	listRows,
@@ -52,17 +53,21 @@ import type {
 	DocumentNeighbors,
 	DocumentResult,
 } from "@/features/documents/types";
+import { useArrival } from "@/features/documents/use-arrival";
 import { useLoaded } from "@/features/documents/use-loaded";
 import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
 import { dayAndTime, duration, fullTime } from "@/lib/time";
-import { errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 import { PublishAction, RunActions } from "./picture-actions";
 import { ModelResults, Part } from "./picture-details";
 import { moveBetweenRows, PictureRows } from "./picture-rows";
-import { PictureStage } from "./picture-stage";
+import { arrivalOf, PictureStage } from "./picture-stage";
+
+const pageGridClassName =
+	"grid items-start gap-x-6 lg:grid-cols-[minmax(0,906fr)_minmax(0,430fr)]";
 
 /** The page of one picture: what was asked, what the answer is, and where. */
 export function PicturePage({
@@ -92,7 +97,7 @@ export function PicturePage({
 	const loaded = {
 		document: useLoaded(
 			() => fetchDocument({ data }),
-			"This picture could not be loaded.",
+			"This picture could not be loaded",
 		),
 		results: useLoaded(
 			() => fetchResults({ data }),
@@ -134,6 +139,7 @@ export function PicturePage({
 	const [chosenKinds, setChosenKinds] = useState<PictureRow["kind"][] | null>(
 		null,
 	);
+	const [opened, setOpened] = useState(() => findOpened(pictureId));
 	const listsRef = useRef<HTMLDivElement | null>(null);
 
 	const results = loaded.results.data?.results ?? [];
@@ -152,6 +158,13 @@ export function PicturePage({
 		null;
 	const outlinedKinds = chosenKinds ?? result?.decidedFrom ?? [];
 	const outlined = rows.filter((row) => outlinedKinds.includes(row.kind));
+	const arrival = useArrival(
+		result && result.state !== "running" ? result.runId : null,
+		!loaded.document.isLoading &&
+			!loaded.results.isLoading &&
+			!loaded.findings.isLoading,
+	);
+	const drawnCount = outlined.filter((row) => row.box).length;
 
 	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.documents, (event) => {
 		if (event.documentId === pictureId) reloadAll();
@@ -170,11 +183,12 @@ export function PicturePage({
 
 	// The list moves to the row of an area, and never the page: the picture would
 	// move away under the pointer.
+	const activeId = active?.id ?? null;
 	useEffect(() => {
 		const lists = listsRef.current;
-		if (!lists || !pointedId) return;
+		if (!lists || !activeId) return;
 		const row = lists.querySelector<HTMLElement>(
-			`[data-row="${CSS.escape(pointedId)}"]`,
+			`[data-row="${CSS.escape(activeId)}"]`,
 		);
 		if (!row) return;
 		const frame = lists.getBoundingClientRect();
@@ -183,7 +197,7 @@ export function PicturePage({
 		else if (place.bottom > frame.bottom) {
 			lists.scrollTop += place.bottom - frame.bottom + 8;
 		}
-	}, [pointedId]);
+	}, [activeId]);
 
 	const document =
 		loaded.document.data ??
@@ -194,14 +208,32 @@ export function PicturePage({
 	if (!document) {
 		return (
 			<>
-				<BackLink />
+				<div className="flex min-h-10 items-center">
+					<BackLink />
+				</div>
 				<div className="mt-6">
 					{loaded.document.error ? (
 						<Empty title={loaded.document.error}>
 							It may be gone, or it belongs to another organization.
 						</Empty>
 					) : (
-						<Skeleton className="aspect-3/2 w-full rounded-lg lg:w-2/3" />
+						<div className={pageGridClassName}>
+							{opened ? (
+								<PictureStage
+									src={opened.src}
+									alt="The picture"
+									rows={[]}
+									outlined={[]}
+									active={null}
+									opened={opened}
+									onPoint={() => {}}
+									onPick={() => {}}
+									onImageError={() => setOpened(null)}
+								/>
+							) : (
+								<Skeleton className="aspect-3/2 w-full rounded-lg" />
+							)}
+						</div>
 					)}
 				</div>
 			</>
@@ -249,7 +281,12 @@ export function PicturePage({
 	const hasNoAnswer =
 		loaded.results.data !== null && (!result || result.state === "failed");
 	const hasOutlines = rows.some((row) => row.box);
-	const pick = (row: PictureRow | null) => setPickedId(row?.id ?? null);
+	const pickId = (id: string | null) => {
+		setPickedId(id);
+		// The last thing the person did counts, also with the pointer at rest elsewhere.
+		setPointedId(null);
+	};
+	const pick = (row: PictureRow | null) => pickId(row?.id ?? null);
 	const point = (row: PictureRow | null) => setPointedId(row?.id ?? null);
 	const rowsProps = {
 		active,
@@ -284,7 +321,15 @@ export function PicturePage({
 						isSearchResult ? documents.map((item) => item.id) : null
 					}
 				/>
-				<div className="flex items-center gap-2 max-sm:basis-full">
+				<div
+					className={cn(
+						"flex items-center gap-2 max-sm:basis-full",
+						// Whether it is the first run or another one is not known yet.
+						loaded.results.data === null &&
+							loaded.results.error === null &&
+							"invisible",
+					)}
+				>
 					<RunActions
 						workflows={dashboard.workflows}
 						workflow={workflow}
@@ -316,17 +361,23 @@ export function PicturePage({
 				</Notice>
 			) : null}
 
-			<div className="grid items-start gap-x-6 lg:grid-cols-[minmax(0,906fr)_minmax(0,430fr)] lg:grid-rows-[auto_1fr]">
+			<div className={cn(pageGridClassName, "lg:grid-rows-[auto_1fr]")}>
 				<div className="sticky top-0 z-10 -mx-4 bg-background px-4 pb-3 sm:-mx-6 sm:px-6 lg:static lg:m-0 lg:p-0">
 					<PictureStage
-						src={document.thumbnailUrl}
+						src={opened?.src ?? document.thumbnailUrl}
 						alt={description ?? "The picture"}
 						rows={rows}
-						outlined={outlined}
+						outlined={arrival === "waiting" ? [] : outlined}
 						active={active}
+						opened={opened}
+						isArriving={arrival === "arriving"}
 						onPoint={point}
 						onPick={pick}
-						onImageError={loaded.document.reload}
+						onImageError={() => {
+							// The link of the list has ended. The page has a newer one.
+							if (opened) setOpened(null);
+							else loaded.document.reload();
+						}}
 					/>
 				</div>
 
@@ -336,7 +387,7 @@ export function PicturePage({
 					className="-mx-2 px-2 pt-2 lg:sticky lg:top-4 lg:row-span-2 lg:max-h-[max(520px,calc(100dvh-172px))] lg:overflow-y-auto lg:pt-0"
 					onKeyDown={(event) => {
 						if (event.key === "Escape") setPickedId(null);
-						moveBetweenRows(event);
+						moveBetweenRows(event, pickId);
 					}}
 					onBlur={(event) => {
 						if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -347,18 +398,28 @@ export function PicturePage({
 					<section className="pb-5">
 						{loaded.results.error ? (
 							<Notice tone="error">{loaded.results.error}</Notice>
-						) : loaded.results.data === null ? (
+						) : loaded.results.data === null || arrival === "waiting" ? (
 							<div className="space-y-2">
 								<Skeleton className="h-4 w-32" />
 								<Skeleton className="h-6 w-24" />
 								<Skeleton className="h-4 w-full" />
 							</div>
 						) : (
-							<Answer
-								result={result}
-								isRunningAgain={running !== null && running !== result}
-								hasWorkflows={dashboard.workflows.length > 0}
-							/>
+							<div
+								key={`${result?.runId} ${result?.state}`}
+								className={arrival === "arriving" ? "arrive" : undefined}
+								style={
+									{
+										"--arrive": `${arrivalOf(drawnCount, drawnCount || 1)}ms`,
+									} as CSSProperties
+								}
+							>
+								<Answer
+									result={result}
+									isRunningAgain={running !== null && running !== result}
+									hasWorkflows={dashboard.workflows.length > 0}
+								/>
+							</div>
 						)}
 					</section>
 					{loaded.findings.error ? (
@@ -385,7 +446,10 @@ export function PicturePage({
 					) : null}
 					<Part title="Description">
 						{loaded.document.data ? (
-							<p className="max-w-180 wrap-anywhere text-secondary-foreground">
+							<p
+								key={description}
+								className="arrive max-w-180 wrap-anywhere text-secondary-foreground"
+							>
 								{description ?? "No description yet."}
 							</p>
 						) : (

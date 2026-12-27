@@ -158,7 +158,7 @@ export function DocumentCollectionChat({
 					ref={openButtonRef}
 					variant="outline"
 					onClick={() => setIsOpen(true)}
-					className="fixed right-4 bottom-4 z-40 h-10 px-4 shadow-float sm:right-6 sm:bottom-6"
+					className="fixed right-4 bottom-4 z-40 h-10 px-4 raised sm:right-6 sm:bottom-6"
 				>
 					<MessageSquare />
 					Ask your pictures
@@ -171,7 +171,7 @@ export function DocumentCollectionChat({
 					onKeyDown={(event) => {
 						if (event.key === "Escape") close();
 					}}
-					className="fixed inset-x-3 bottom-3 z-40 flex h-[72dvh] flex-col rounded-lg border bg-background shadow-float sm:inset-x-auto sm:right-6 sm:bottom-6 sm:h-[min(720px,calc(100dvh-7rem))] sm:w-107.5"
+					className="fixed inset-x-3 bottom-3 z-40 flex h-[72dvh] flex-col rounded-lg border bg-background raised sm:inset-x-auto sm:right-6 sm:bottom-6 sm:h-[min(720px,calc(100dvh-7rem))] sm:w-107.5"
 				>
 					<div className="flex items-center gap-2 border-b py-3 pr-3 pl-4">
 						<div className="mr-auto min-w-0">

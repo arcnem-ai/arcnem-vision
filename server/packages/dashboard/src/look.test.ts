@@ -31,9 +31,7 @@ test("no color is named outside styles.css", () => {
 });
 
 test("gradients, glass and other sizes stay out", () => {
-	expect(found(/gradient|backdrop-blur|\bshadow-(?!float\b)[\w[]+/g)).toEqual(
-		[],
-	);
+	expect(found(/gradient|backdrop-blur|\bshadow-[\w[]+/g)).toEqual([]);
 	expect(
 		found(
 			/\btext-(?:\[|[2-9]xl\b)|\brounded(?:-[trblse]{1,2})?-(?:\[|xl\b|[2-9]xl\b)|\bfont-(?:bold|extrabold|black|light|thin|display|serif)\b/g,
@@ -75,7 +73,13 @@ test.each([
 	["light", light],
 	["dark", dark],
 ])("text can be read in %s", (_name, colors) => {
-	for (const ground of ["background", "muted"]) {
+	for (const ground of [
+		"background",
+		"muted",
+		"raised",
+		"raised-muted",
+		"canvas",
+	]) {
 		for (const text of [
 			"foreground",
 			"secondary-foreground",
@@ -93,7 +97,11 @@ test.each([
 	).toBeGreaterThanOrEqual(4.5);
 });
 
-test("nothing turns dark on yet", () => {
-	expect(found(/data-theme|dataset\.theme|\bdark:/g)).toEqual([]);
+test("one script sets the theme, and no screen has a color for one theme", () => {
+	expect(found(/data-theme|dataset\.theme|prefers-color-scheme/g)).toEqual([
+		"src/lib/theme.ts: prefers-color-scheme",
+		"src/lib/theme.ts: dataset.theme",
+	]);
+	expect(found(/\bdark:/g)).toEqual([]);
 	expect(styles).not.toContain("prefers-color-scheme");
 });

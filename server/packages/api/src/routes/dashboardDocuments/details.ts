@@ -202,7 +202,10 @@ export function registerDashboardDocumentDetailRoutes(
 				}),
 			});
 		} catch {
-			return c.json({ message: "Failed to enqueue workflow execution" }, 502);
+			return c.json(
+				{ message: "The workflow could not start. Try again in a moment." },
+				502,
+			);
 		}
 
 		return c.json({

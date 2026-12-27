@@ -1,4 +1,5 @@
 import { Table, TableCell, TableHead } from "@/components/ui/table";
+import { milliseconds } from "@/lib/time";
 
 const DECISION_PROVENANCE_PREFIX = "__decision:";
 
@@ -180,8 +181,8 @@ export function DecisionAnswers({ summary }: { summary: DecisionSummary }) {
 			</Table>
 			<p className="text-sm text-muted-foreground tabular-nums">
 				{summary.answeredBy ? `${summary.answeredBy} · ` : null}
-				{summary.inputTokens ?? "—"} input tokens ·{" "}
-				{summary.latencyMs === null ? "—" : `${summary.latencyMs}ms`}
+				{summary.inputTokens?.toLocaleString("en-US") ?? "—"} input tokens ·{" "}
+				{summary.latencyMs === null ? "—" : milliseconds(summary.latencyMs)}
 			</p>
 		</div>
 	);

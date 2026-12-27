@@ -7,6 +7,8 @@ export function ArchivedButton({ showArchived }: { showArchived: boolean }) {
 	return (
 		<Button
 			variant="ghost"
+			// Alone, its words end where the page ends.
+			className="last:-mr-3"
 			onClick={() =>
 				void navigate({
 					to: ".",

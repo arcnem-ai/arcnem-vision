@@ -79,7 +79,7 @@ export function FirstPicture({
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: the button inside does the same with the keyboard */}
 				<div
 					className={cn(
-						"grid aspect-322/190 place-items-center rounded-lg border transition-colors",
+						"draw grid aspect-322/190 place-items-center rounded-lg border transition-colors",
 						isOver && "border-foreground bg-muted",
 					)}
 					onDragOver={(event) => {

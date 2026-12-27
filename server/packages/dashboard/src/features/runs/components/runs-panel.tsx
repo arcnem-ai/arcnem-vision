@@ -12,6 +12,7 @@ import { Empty } from "@/components/ui/empty";
 import { FailedNotice, Notice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Thumbnail } from "@/features/documents/components/picture-image";
+import { rememberOpened } from "@/features/documents/opened-picture";
 import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
@@ -148,6 +149,13 @@ function RunRow({
 							params={{ pictureId: document.id }}
 							search={(previous) => ({ showArchived: previous.showArchived })}
 							className={buttonVariants({ variant: "outline" })}
+							onClick={(event) =>
+								rememberOpened(
+									event,
+									document.id,
+									event.currentTarget.closest("li"),
+								)
+							}
 						>
 							Open picture
 						</Link>

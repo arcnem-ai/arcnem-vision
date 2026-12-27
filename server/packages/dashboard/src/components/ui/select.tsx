@@ -40,7 +40,7 @@ export function SelectContent({
 				position="popper"
 				sideOffset={4}
 				className={cn(
-					"z-50 max-h-(--radix-select-content-available-height) max-w-[calc(100vw-32px)] min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border bg-background shadow-float data-[state=open]:animate-in data-[state=open]:fade-in-0",
+					"z-50 max-h-(--radix-select-content-available-height) max-w-[calc(100vw-32px)] min-w-(--radix-select-trigger-width) overflow-hidden rounded-lg border bg-background raised data-[state=open]:animate-in data-[state=open]:fade-in-0",
 					className,
 				)}
 				{...props}
