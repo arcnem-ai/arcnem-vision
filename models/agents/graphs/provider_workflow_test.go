@@ -1,7 +1,6 @@
 package graphs
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -45,7 +44,7 @@ func exampleWorkflowSnapshot(provider string, modelName string) *Snapshot {
 	}
 }
 
-func checkExampleWorkflow(t *testing.T, provider string, modelName string, baseURL string, imageURL string) map[string]any {
+func checkExampleWorkflow(t *testing.T, provider string, modelName string, baseURL string, storageURL string) map[string]any {
 	t.Helper()
 	runnable, err := buildGraphWithModelFactory(exampleWorkflowSnapshot(provider, modelName), nil, func(provider string, modelName string, _ string) (any, error) {
 		return clients.NewModelClientAt(provider, modelName, baseURL)
@@ -53,7 +52,8 @@ func checkExampleWorkflow(t *testing.T, provider string, modelName string, baseU
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := runnable.Invoke(context.Background(), map[string]any{"temp_url": imageURL})
+	ctx, link := imageRun(t, storageURL)
+	result, err := runnable.Invoke(ctx, map[string]any{"temp_url": link})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestExampleWorkflowRunsOnEachProvider(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 
-			result := checkExampleWorkflow(t, tc.provider, "test-model", server.URL, imageServer.URL+"/door.png")
+			result := checkExampleWorkflow(t, tc.provider, "test-model", server.URL, imageServer.URL)
 			if result["description"] != `{"people":0,"summary":"A red door"}` || result["caption"] != "A red door, closed." {
 				t.Fatalf("unexpected result: %v / %v", result["description"], result["caption"])
 			}

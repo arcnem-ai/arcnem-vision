@@ -1,3 +1,4 @@
+import { MAX_NODE_ITERATIONS } from "@arcnem-vision/shared";
 import { z } from "zod";
 
 export const generatedMappingEntrySchema = z.object({
@@ -19,7 +20,7 @@ export const generatedWorkflowNodeSchema = z.object({
 	model: z.string().default(""),
 	tools: z.array(z.string()).default([]),
 	systemMessage: z.string().default(""),
-	maxIterations: z.number().int().min(0).max(100).default(0),
+	maxIterations: z.number().int().min(0).max(MAX_NODE_ITERATIONS).default(0),
 	inputMode: z.enum(["", "image_url"]).default(""),
 	inputPrompt: z.string().default(""),
 	members: z.array(z.string()).default([]),

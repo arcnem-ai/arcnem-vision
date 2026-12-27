@@ -140,7 +140,7 @@ func buildWorkerAgentOptions(config workerAgentConfig) (int, []prebuilt.CreateAg
 		maxIterations = config.MaxIterations
 	}
 
-	return maxIterations, opts
+	return min(maxIterations, maxNodeIterations), opts
 }
 
 // buildAgentMap creates a ReAct agent via the prebuilt package. maxIterations

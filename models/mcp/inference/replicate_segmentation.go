@@ -14,7 +14,11 @@ import (
 	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 )
 
-const segmentationDownloadTimeout = 30 * time.Second
+const (
+	segmentationDownloadTimeout = 30 * time.Second
+	// resultMaxBytes limits a file that a model host made.
+	resultMaxBytes = 128 * 1024 * 1024
+)
 
 // replicateSegmentationConfig says where the model's output has its result.
 type replicateSegmentationConfig struct {
@@ -84,7 +88,7 @@ func (s *replicateSegmenter) segmentation(ctx context.Context, output any) (*Seg
 }
 
 func downloadOverlay(ctx context.Context, link string) (*OverlayImage, error) {
-	data, contentType, err := downloadURL(ctx, link, imageMaxDownloadBytes)
+	data, contentType, err := downloadURL(ctx, link, resultMaxBytes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to download segmented image: %w", err)
 	}
@@ -146,7 +150,7 @@ func resolveSegmentationResult(ctx context.Context, rawOutput any, cfg replicate
 		if !ok {
 			return nil, fmt.Errorf("result path %q is not a string url: %T", cfg.ResultPath, value)
 		}
-		body, _, err := downloadURL(ctx, resultURL, imageMaxDownloadBytes)
+		body, _, err := downloadURL(ctx, resultURL, resultMaxBytes)
 		if err != nil {
 			return nil, fmt.Errorf("failed to download segmentation json: %w", err)
 		}

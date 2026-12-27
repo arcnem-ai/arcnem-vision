@@ -3,6 +3,7 @@ package graphs
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
@@ -18,6 +19,22 @@ const (
 	defaultSupervisorTimeout       = 60 * time.Second
 	defaultMemberWorkerTimeout     = 120 * time.Second
 )
+
+// CallerState copies the state that a caller gave a run, without the keys that
+// only the run itself may set: its documents, its messages and its turn count.
+func CallerState(given map[string]any) map[string]any {
+	state := maps.Clone(given)
+	if state == nil {
+		state = make(map[string]any)
+	}
+	for _, key := range []string{
+		"document_id", "document_ids", "documents", "temp_url", "messages",
+		supervisorNextKey, supervisorIterationKey,
+	} {
+		delete(state, key)
+	}
+	return state
+}
 
 type supervisorConfig struct {
 	clients.GenerationConfig

@@ -73,5 +73,16 @@ func RegisterJobs(
 		return fmt.Errorf("register fail-stale-runs: %w", err)
 	}
 
+	deleteUnconfirmedUploadsWithContext := WithJobContext(dbClient, s3Client, mcpClient, DeleteUnconfirmedUploads)
+	if _, err := inngestgo.CreateFunction(inngestClient, inngestgo.FunctionOpts{
+		ID:      "delete-unconfirmed-uploads",
+		Retries: inngestgo.IntPtr(graphRunRepeats),
+	},
+		inngestgo.CronTrigger(unconfirmedUploadSchedule),
+		deleteUnconfirmedUploadsWithContext,
+	); err != nil {
+		return fmt.Errorf("register delete-unconfirmed-uploads: %w", err)
+	}
+
 	return nil
 }

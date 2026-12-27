@@ -31,10 +31,10 @@ Arcnem Vision is designed to run as a single-tenant deployment per operator. Org
 - Deployments must set every secret themselves. The values in the `.env` examples are for local development only.
 - `API_DEBUG` bypasses session checks and relaxes API key checks for the local seed. `WEBHOOK_ALLOW_PRIVATE_DESTINATIONS` allows `http://` and private webhook receivers. Both are local-only: the API refuses to start with either enabled unless `BETTER_AUTH_BASE_URL` is a local `http://` URL.
 - `AUTH_ENABLE_SIGN_UP` and `AUTH_ENABLE_ORGANIZATION_CREATION` have no defaults. Set them to `false` unless open registration is intended, because signed-up users can spend your model provider credits.
-- API request bodies are limited to 1 MiB. Uploads go straight to object storage and are checked against the 10 MiB limit when they are acknowledged.
+- API request bodies are limited to 1 MiB. Uploads go straight to object storage. A link stores only the declared size and type, up to 10 MiB, and both are checked again when the upload is acknowledged.
 
 ## Known limitations
 
-- A presigned upload URL stays valid for 5 minutes. During that window the uploader can overwrite an object after it has been acknowledged. Processing caps and downscales what it reads.
-- Presigned uploads that are never acknowledged, and webhook delivery history, are kept indefinitely.
+- A presigned upload URL stays valid for 5 minutes, also after the upload is acknowledged. It then writes only to a waiting place that nothing reads and that is emptied after a day.
+- Webhook delivery history is kept indefinitely.
 - Signed download URLs for documents last 5 minutes. The ones a workflow run makes for its tools last 15 minutes. None can be revoked before it expires.

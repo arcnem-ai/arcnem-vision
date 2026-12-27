@@ -31,7 +31,6 @@ uploadRouter.post(
 			if (!verifiedKey) throw new Error("Expected API key");
 
 			const dbClient = c.get("dbClient");
-			const s3Client = c.get("s3Client");
 			const [uploadTarget] = await dbClient
 				.select({
 					organizationId: organizations.id,
@@ -61,7 +60,7 @@ uploadRouter.post(
 			}
 
 			const body = await readJSONBody(c.req);
-			const { contentType, visibility } = parsePresignRequestBody(body);
+			const { contentType, size, visibility } = parsePresignRequestBody(body);
 			console.info("Issuing presigned upload", {
 				apiKeyId: verifiedKey.id,
 				contentType,
@@ -71,9 +70,9 @@ uploadRouter.post(
 			return c.json(
 				await issuePresignedUpload({
 					dbClient,
-					s3Client,
 					target: uploadTarget,
 					contentType,
+					size,
 					documentVisibility: visibility ?? "org",
 				}),
 			);

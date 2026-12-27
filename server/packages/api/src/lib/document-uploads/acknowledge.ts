@@ -4,9 +4,10 @@ import {
 	DASHBOARD_REALTIME_REASON,
 } from "@arcnem-vision/shared";
 import { and, eq } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import { Data, Effect, Result } from "effect";
 import {
 	ALLOWED_IMAGE_MIME_TYPES,
+	INCOMING_PREFIX,
 	MAX_UPLOAD_SIZE_BYTES,
 } from "@/constants/uploads";
 import { publishDashboardRealtimeEvent } from "@/lib/dashboard-realtime";
@@ -25,7 +26,9 @@ import {
 } from "./processing-event";
 import {
 	DatabaseFailed,
+	ObjectNotFound,
 	queryDatabase,
+	StorageFailed,
 	UploadDatabase,
 	UploadEvents,
 	UploadStorage,
@@ -66,8 +69,8 @@ function isDuplicateDocument(error: unknown): boolean {
 	return false;
 }
 
-// Checks the stored object itself: presign only saw the size the client
-// declared, and a presigned PUT does not enforce it.
+// Checks the stored object itself, so a storage that does not enforce the size
+// and type of the link changes nothing.
 export const statUploadedObject = Effect.fn("statUploadedObject")(function* (
 	objectKey: string,
 ) {
@@ -129,13 +132,40 @@ export const statUploadedObject = Effect.fn("statUploadedObject")(function* (
 	} satisfies VerifiedUploadObject;
 });
 
+// Moves the uploaded object to its object key and records it as a document. The
+// row lock covers the copy, so no other acknowledgement can replace the object of
+// a document. After the copy, the upload link reaches nothing that is used.
 const createDocumentAndVerifyUpload = Effect.fn(
 	"createDocumentAndVerifyUpload",
-)(function* (upload: PendingUpload, verifiedObject: VerifiedUploadObject) {
+)(function* (upload: PendingUpload) {
 	const db = yield* UploadDatabase;
-	return yield* Effect.tryPromise({
+	const storage = yield* UploadStorage;
+	const incomingKey = `${INCOMING_PREFIX}${upload.objectKey}`;
+	const placeObject = storage
+		.copy(incomingKey, upload.objectKey)
+		.pipe(
+			Effect.andThen(statUploadedObject(upload.objectKey)),
+			Effect.provideService(UploadStorage, storage),
+		);
+	const acknowledged = yield* Effect.tryPromise({
 		try: () =>
 			db.transaction(async (tx) => {
+				const [issued] = await tx
+					.select({ id: presignedUploads.id })
+					.from(presignedUploads)
+					.where(
+						and(
+							eq(presignedUploads.id, upload.id),
+							eq(presignedUploads.status, "issued"),
+						),
+					)
+					.for("update");
+				if (!issued) throw new UploadNoLongerIssued();
+
+				const placed = await Effect.runPromise(Effect.result(placeObject));
+				if (Result.isFailure(placed)) throw placed.failure;
+				const verifiedObject = placed.success;
+
 				const [createdDocument] = await tx
 					.insert(documents)
 					.values({
@@ -156,14 +186,9 @@ const createDocumentAndVerifyUpload = Effect.fn(
 				const [verifiedUpload] = await tx
 					.update(presignedUploads)
 					.set({ status: "verified" })
-					.where(
-						and(
-							eq(presignedUploads.id, upload.id),
-							eq(presignedUploads.status, "issued"),
-						),
-					)
+					.where(eq(presignedUploads.id, upload.id))
 					.returning({ id: presignedUploads.id });
-				if (!verifiedUpload) throw new UploadNoLongerIssued();
+				if (!verifiedUpload) throw new Error("Failed to verify upload");
 
 				return {
 					documentId: createdDocument.id,
@@ -172,15 +197,34 @@ const createDocumentAndVerifyUpload = Effect.fn(
 			}),
 		catch: (cause) => cause,
 	}).pipe(
-		Effect.mapError((cause) =>
-			cause instanceof UploadNoLongerIssued || isDuplicateDocument(cause)
+		Effect.mapError((cause) => {
+			if (
+				cause instanceof ObjectNotFound ||
+				cause instanceof StorageFailed ||
+				cause instanceof UploadRejected
+			) {
+				return cause;
+			}
+			return cause instanceof UploadNoLongerIssued || isDuplicateDocument(cause)
 				? new UploadAlreadyAcknowledged({ uploadId: upload.id })
 				: new DatabaseFailed({
 						operation: "create document and verify upload",
 						cause,
-					}),
+					});
+		}),
+	);
+	// What stays behind is deleted after a day.
+	yield* storage.delete(incomingKey).pipe(
+		Effect.catch((error) =>
+			Effect.sync(() =>
+				console.error("Failed to delete incoming upload", {
+					objectKey: incomingKey,
+					error: error.cause,
+				}),
+			),
 		),
 	);
+	return acknowledged;
 });
 
 const enqueueDocumentProcessing = Effect.fn("enqueueDocumentProcessing")(
@@ -299,11 +343,7 @@ export const replayAcknowledgedUpload = Effect.fn("replayAcknowledgedUpload")(
 export const acknowledgePresignedUpload = Effect.fn(
 	"acknowledgePresignedUpload",
 )(function* (upload: PendingUpload, queueProcessing: QueueProcessing) {
-	const verifiedObject = yield* statUploadedObject(upload.objectKey);
-	const acknowledged = yield* createDocumentAndVerifyUpload(
-		upload,
-		verifiedObject,
-	);
+	const acknowledged = yield* createDocumentAndVerifyUpload(upload);
 
 	yield* Effect.promise(() =>
 		publishDashboardRealtimeEvent(

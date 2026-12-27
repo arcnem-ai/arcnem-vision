@@ -7,14 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"testing"
 
 	"github.com/tmc/langchaingo/llms"
 )
 
 // The process dies in a model call after the supervisor has read the photo. The
-// next process has only the recorded steps and a newly signed link.
+// next process has only the recorded steps and signs a link of its own.
 func TestContinuedSupervisorRunGetsItsImageBackPostgres(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cutOffCall int
@@ -28,19 +27,20 @@ func TestContinuedSupervisorRunGetsItsImageBackPostgres(t *testing.T) {
 
 			photo := append([]byte{0xff, 0xd8, 0xff, 0xe0}, "photo"...)
 			want := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(photo)
-			var links []string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				links = append(links, r.URL.RawQuery)
+			downloads := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				downloads++
 				w.Header().Set("Content-Type", "image/jpeg")
 				_, _ = w.Write(photo)
 			}))
 			defer server.Close()
+			run, link := imageRun(t, server.URL)
 
 			var calls []string
 			attempt := func(number int) (RunOutcome, error) {
 				t.Helper()
 				*dead = false
-				ctx, cancel := context.WithCancel(context.Background())
+				ctx, cancel := context.WithCancel(run)
 				defer cancel()
 				runnable, err := buildGraphWithModelFactory(imageSupervisorSnapshot(), nil, func(_ string, modelName string, _ string) (any, error) {
 					return &scriptedLLM{generate: func(_ context.Context, messages []llms.MessageContent, _ ...llms.CallOption) (*llms.ContentResponse, error) {
@@ -66,7 +66,7 @@ func TestContinuedSupervisorRunGetsItsImageBackPostgres(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				state := map[string]any{"temp_url": server.URL + "/bucket/photo.jpg?X-Amz-Signature=" + strconv.Itoa(number)}
+				state := map[string]any{"temp_url": link}
 				tracker, err := NewRunTrackerWithOptions(tx, "", "org", state, RunTrackerOptions{RunID: runID})
 				if err != nil {
 					t.Fatal(err)
@@ -87,8 +87,8 @@ func TestContinuedSupervisorRunGetsItsImageBackPostgres(t *testing.T) {
 			if !slices.Equal(calls, tc.calls) {
 				t.Errorf("model calls = %v, want %v", calls, tc.calls)
 			}
-			if want := []string{"X-Amz-Signature=1", "X-Amz-Signature=2"}; !slices.Equal(links, want) {
-				t.Errorf("downloads = %v, want one per process with its own link: %v", links, want)
+			if downloads != 2 {
+				t.Errorf("%d downloads, want one per process", downloads)
 			}
 		})
 	}

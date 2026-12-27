@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	_ "image/gif"
@@ -26,16 +27,20 @@ import (
 const (
 	defaultMaxBytes         = 8 * 1024 * 1024
 	defaultMaxDimension     = 2048
-	defaultMaxDownloadBytes = 128 * 1024 * 1024
+	defaultMaxDownloadBytes = 32 * 1024 * 1024
 	defaultMinDimension     = 256
 	defaultScaleStep        = 0.85
 	maxScalePasses          = 8
 
-	// maxPixels is the largest size of a 200 megapixel phone sensor. Decoding
-	// takes memory for every pixel, whatever the file size, and running out of
-	// it ends the process with every run in it.
-	maxPixels = 16384 * 12288
+	// maxPixels has room for a 50 megapixel phone sensor. Decoding takes memory
+	// for every pixel, whatever the file size: up to 16 bytes, so 770 MB here.
+	// Running out of it ends the process with every run in it.
+	maxPixels = 8192 * 6144
 )
+
+// decoding lets one image of the process be in memory as pixels at a time, so
+// the memory for it does not grow with the number of runs.
+var decoding sync.Mutex
 
 var defaultJPEGQualities = []int{85, 75, 65, 55, 45, 35}
 
@@ -141,6 +146,8 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 		return unchanged, nil
 	}
 
+	decoding.Lock()
+	defer decoding.Unlock()
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil && mayPass {
 		// The model may still read a photo that is cut off or in a rare encoding.
@@ -294,7 +301,11 @@ func downloadImageOnce(ctx context.Context, imageURL string, options PrepareOpti
 	}
 	req.Header.Set("Accept", "image/*")
 
-	resp, err := options.HTTPClient.Do(req)
+	// The storage answers itself. A redirect would lead to an address that
+	// nobody checked, so it counts as an answer without the image.
+	client := *options.HTTPClient
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to download image %w", s3.DownloadError(imageURL, err))
 	}

@@ -129,6 +129,11 @@ func (r redirectTransport) RoundTrip(request *http.Request) (*http.Response, err
 	return r.next.RoundTrip(request)
 }
 
+// No storage runs at this address. A test that needs one sets its own.
+const defaultStorageEndpoint = "http://localhost:9000"
+
+var storageEndpoint = defaultStorageEndpoint
+
 func newLifecycle(t *testing.T) *lifecycle {
 	t.Helper()
 	l := &lifecycle{db: migratedTestDatabase(t)}
@@ -179,7 +184,7 @@ func newLifecycle(t *testing.T) *lifecycle {
 		"INNGEST_DEV": eventAPI.URL, "INNGEST_APP_ID": "lifecycle", "INNGEST_SERVE_ORIGIN": "http://localhost",
 		"INNGEST_EVENT_KEY": "test", "INNGEST_SIGNING_KEY": "", "REDIS_URL": "",
 		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "bucket",
-		"S3_ENDPOINT": "http://localhost:9000", "S3_REGION": "auto",
+		"S3_ENDPOINT": storageEndpoint, "S3_REGION": "auto",
 		"OPENAI_API_KEY": "test-key", "MCP_SERVER_URL": mcpAPI.URL,
 	} {
 		t.Setenv(key, value)

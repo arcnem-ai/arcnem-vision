@@ -76,7 +76,7 @@ func TestPrepareImageBytes_PassesOnALargePhotoThatDoesNotDecode(t *testing.T) {
 
 // Decoding takes memory for every pixel, so a tiny file can end the process.
 func TestPrepareImageBytes_RefusesTooManyPixelsWithoutDecoding(t *testing.T) {
-	for _, size := range [][2]uint32{{16384, 12289}, {65535, 65535}, {1 << 30, 1}, {1<<31 - 1, 1<<31 - 1}} {
+	for _, size := range [][2]uint32{{8192, 6145}, {16384, 12288}, {65535, 65535}, {1 << 30, 1}, {1<<31 - 1, 1<<31 - 1}} {
 		src := pngHeader(size[0], size[1])
 		for name, options := range map[string]PrepareOptions{
 			"within the byte limit": {},
@@ -93,9 +93,9 @@ func TestPrepareImageBytes_RefusesTooManyPixelsWithoutDecoding(t *testing.T) {
 }
 
 func TestPrepareImageBytes_AcceptsThePixelsOfAPhonePhoto(t *testing.T) {
-	// The largest size of a 200 megapixel sensor. There is only a header, so the
+	// A 50 megapixel sensor has at most this size. There is only a header, so the
 	// image is passed on like any other that does not decode.
-	src := pngHeader(16384, 12288)
+	src := pngHeader(8192, 6144)
 	prepared, err := PrepareImageBytes(src, "image/png", PrepareOptions{})
 	if err != nil || !bytes.Equal(prepared.Data, src) {
 		t.Fatalf("got %+v, %v", prepared, err)

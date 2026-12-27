@@ -33,6 +33,37 @@ describe("normalizeGraphData", () => {
 		expect(result.edges).toEqual([{ fromNode: "start", toNode: "END" }]);
 	});
 
+	test("limits the model turns of a node", () => {
+		const save = (nodeType: string, max_iterations: number) => () =>
+			normalizeGraphData({
+				entryNode: "start",
+				nodes: [
+					{
+						nodeKey: "start",
+						nodeType,
+						x: 0,
+						y: 0,
+						modelId,
+						config: {
+							max_iterations,
+							...(nodeType === "supervisor" ? { members: ["helper"] } : {}),
+						},
+					},
+					...(nodeType === "supervisor"
+						? [{ nodeKey: "helper", nodeType: "worker", x: 0, y: 0, modelId }]
+						: []),
+				],
+				edges:
+					nodeType === "worker" ? [{ fromNode: "start", toNode: "END" }] : [],
+			});
+		for (const nodeType of ["worker", "supervisor"]) {
+			expect(save(nodeType, 25)).not.toThrow();
+			expect(save(nodeType, 26)).toThrow(
+				'Node "start" max_iterations must be 25 or less.',
+			);
+		}
+	});
+
 	test("accepts a supervisor graph without explicit END edges", () => {
 		const result = normalizeGraphData({
 			entryNode: "quality_review_supervisor",

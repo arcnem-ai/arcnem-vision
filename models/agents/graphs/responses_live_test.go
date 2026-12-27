@@ -84,7 +84,8 @@ func TestLiveResponses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err = node.Fn(ctx, map[string]any{"image": server.URL})
+	imageCtx, link := imageRun(t, server.URL)
+	result, err = node.Fn(imageCtx, map[string]any{"image": link})
 	if err != nil {
 		t.Fatal(err)
 	}

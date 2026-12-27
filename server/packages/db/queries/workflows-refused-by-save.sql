@@ -4,7 +4,8 @@
 --   PGOPTIONS='-c default_transaction_read_only=on' \
 --     psql "$DATABASE_URL" -f workflows-refused-by-save.sql
 --
--- A listed workflow still opens, and it already fails when it runs. A listed
+-- A listed workflow still opens, and it already fails when it runs, except for
+-- max_iterations: the agents run it with the highest limit. A listed
 -- template still opens, but no workflow can start from it until it is repaired.
 --
 -- The rules are those of packages/shared/src/dashboard/workflow-agent-rules.ts.
@@ -145,6 +146,11 @@ problems AS (
 	FROM fields
 	WHERE strict AND NOT is_root AND types ? 'array'
 		AND coalesce(jsonb_typeof(field->'items'), 'null') = 'null'
+	UNION ALL
+	SELECT kind, id, node_key, 'max_iterations must be 25 or less'
+	FROM nodes
+	WHERE CASE jsonb_typeof(config->'max_iterations')
+		WHEN 'number' THEN (config->>'max_iterations')::numeric > 25 ELSE false END
 	UNION ALL
 	SELECT kind, id, trim(member), format('is a member of several supervisors: %s',
 		string_agg(DISTINCT node_key, ', '))

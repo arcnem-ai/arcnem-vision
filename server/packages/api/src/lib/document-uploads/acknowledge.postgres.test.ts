@@ -12,6 +12,7 @@ import {
 } from "./acknowledge";
 import {
 	EnqueueFailed,
+	ObjectNotFound,
 	UploadDatabase,
 	type UploadEvent,
 	UploadEvents,
@@ -83,19 +84,30 @@ async function seedIssuedUpload(db: PGDB) {
 	return { ...upload, visibility: "org" as const };
 }
 
-const storage = Layer.succeed(
-	UploadStorage,
-	UploadStorage.of({
-		stat: () =>
-			Effect.succeed({
-				size: 1024,
-				lastModified: new Date("2026-09-01T00:00:00Z"),
-				etag: '"etag"',
-				type: "image/png",
-			}),
-		delete: () => Effect.void,
-	}),
-);
+const uploadStorage = (calls: string[] = [], options = { missing: false }) =>
+	Layer.succeed(
+		UploadStorage,
+		UploadStorage.of({
+			copy: (from, to) =>
+				Effect.suspend(() => {
+					calls.push(`copy ${from} ${to}`);
+					return options.missing
+						? Effect.fail(new ObjectNotFound({ objectKey: from }))
+						: Effect.void;
+				}),
+			stat: () =>
+				Effect.succeed({
+					size: 1024,
+					lastModified: new Date("2026-09-01T00:00:00Z"),
+					etag: '"etag"',
+					type: "image/png",
+				}),
+			delete: (objectKey) =>
+				Effect.sync(() => {
+					calls.push(`delete ${objectKey}`);
+				}),
+		}),
+	);
 
 async function readUpload(db: PGDB, id: string) {
 	const [row] = await db
@@ -137,6 +149,7 @@ function run<A, E>(
 	db: PGDB,
 	events: Layer.Layer<UploadEvents>,
 	effect: Effect.Effect<A, E, UploadStorage | UploadDatabase | UploadEvents>,
+	storage = uploadStorage(),
 ) {
 	return Effect.runPromise(
 		effect.pipe(
@@ -148,6 +161,44 @@ function run<A, E>(
 }
 
 describePostgres("workflow-key upload acknowledgement", () => {
+	test("moves the object once to a key that no link can write", async () => {
+		await withRollback(async (db) => {
+			const upload = await seedIssuedUpload(db);
+			const calls: string[] = [];
+			const acknowledge = () =>
+				run(
+					db,
+					recordingEvents(0).layer,
+					acknowledgeWorkflowUpload(
+						{ ...upload, status: "issued", processingQueuedAt: null },
+						queueProcessing,
+					),
+					uploadStorage(calls),
+				);
+			await acknowledge();
+			// The second one read the upload before the first one ended.
+			await acknowledge();
+			expect(calls).toEqual([
+				`copy incoming/${upload.objectKey} ${upload.objectKey}`,
+				`delete incoming/${upload.objectKey}`,
+			]);
+		});
+	});
+
+	test("an upload without its object stays unconfirmed", async () => {
+		await withRollback(async (db) => {
+			const upload = await seedIssuedUpload(db);
+			const failure = await run(
+				db,
+				recordingEvents(0).layer,
+				Effect.flip(acknowledgePresignedUpload(upload, queueProcessing)),
+				uploadStorage([], { missing: true }),
+			);
+			expect(failure).toBeInstanceOf(ObjectNotFound);
+			expect((await readUpload(db, upload.id)).status).toBe("issued");
+		});
+	});
+
 	test("a repeated acknowledgement retries a failed enqueue once", async () => {
 		await withRollback(async (db) => {
 			const upload = await seedIssuedUpload(db);

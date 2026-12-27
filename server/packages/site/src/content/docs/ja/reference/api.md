@@ -26,8 +26,10 @@ curl -X POST http://localhost:3000/api/uploads/presign \
 ### 2. ストレージへ直接アップロード
 
 ```bash
-curl -X PUT "${UPLOAD_URL}" --data-binary @photo.png
+curl -X PUT "${UPLOAD_URL}" -H "Content-Type: image/png" --data-binary @photo.png
 ```
+
+このURLで保存できるのは、指定した `contentType` と `size` に完全に一致するファイルだけです。それ以外はストレージが拒否します。同じ `Content-Type` ヘッダーを付けてください。
 
 ### 3. アップロードを確定
 
@@ -41,6 +43,8 @@ curl -X POST http://localhost:3000/api/uploads/ack \
 3番目の `ack` の後で、API はオブジェクトを検証し、ドキュメントを作成し、`document/process.upload` を発火します。以後は、そのワークフローキーに割り当てられたワークフローが読み込まれ、OCR、説明文生成、埋め込み、分岐、セグメンテーションなどが実行されます。
 
 レスポンスには `processing.status`（`queued`、`skipped`（`workflow_unavailable`）、`failed`（`processing_enqueue_failed`））が含まれます。確定は繰り返しても安全です。同じ `objectKey` をもう一度送ると同じドキュメントが返り、キューへの登録が再試行されます。処理がキューに登録された後は、確定を繰り返してもイベントは再送されません。また、イベントIDはドキュメントごとに固定されています。再試行によってアップロードが二重に処理されることはありません。
+
+確定すると、ファイルはURLから書き込めない場所へ移されるため、そのURLでドキュメントを変更することはできません。24時間以内に確定されなかったアップロードは削除されます。
 
 ## サービスAPI
 

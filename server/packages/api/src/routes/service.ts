@@ -176,17 +176,16 @@ serviceRouter.post(
 	async (c) => {
 		try {
 			const dbClient = c.get("dbClient");
-			const s3Client = c.get("s3Client");
 			const body = c.req.valid("json");
-			const { contentType, visibility } = parsePresignRequestBody(body);
+			const { contentType, size, visibility } = parsePresignRequestBody(body);
 			const uploadTarget = await getServiceUploadTarget(c);
 
 			return c.json(
 				await issuePresignedUpload({
 					dbClient,
-					s3Client,
 					target: uploadTarget,
 					contentType,
+					size,
 					documentVisibility: visibility ?? "private",
 				}),
 			);

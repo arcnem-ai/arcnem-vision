@@ -1,7 +1,6 @@
 package graphs
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -49,7 +48,8 @@ func runExampleDecision(t *testing.T, node *SnapshotNode, baseURL string) (map[s
 	if err != nil {
 		t.Fatal(err)
 	}
-	delta, err := built.Fn(context.Background(), map[string]any{"temp_url": images.URL + "/photo.jpg"})
+	ctx, link := imageRun(t, images.URL)
+	delta, err := built.Fn(ctx, map[string]any{"temp_url": link})
 	if err != nil {
 		t.Fatal(err)
 	}

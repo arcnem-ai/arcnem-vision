@@ -67,42 +67,52 @@ func (s mcpExecutionScope) signDocument(ctx context.Context, document authorized
 	return s.s3.PresignDownload(ctx, document.Bucket, document.ObjectKey, 15*time.Minute)
 }
 
-// SignRecordedLinks gives the links to the run's documents in a recorded state
-// delta a new signature. The record keeps them without one, and a node that
-// follows can need the image. Only documents that the run may read are signed.
-// The object decides the match and not the host, because the MCP service, which
-// made the link, can reach the storage under another name.
-func SignRecordedLinks(ctx context.Context, delta map[string]any) error {
+// SignRunImage returns a newly signed address of the run's document that link
+// names, and false when it names none. The address comes from the document's row,
+// so the one in link is never opened. The object decides the match and not the
+// host, because the MCP service, which makes links too, can reach the storage
+// under another name.
+func SignRunImage(ctx context.Context, link string) (string, bool, error) {
 	scope, ok := ctx.Value(mcpScopeKey{}).(mcpExecutionScope)
 	if !ok || scope.db == nil || scope.s3 == nil {
-		return nil
+		return "", false, nil
 	}
-	paths := make(map[string]string)
-	for key, value := range delta {
-		text, ok := value.(string)
-		if !ok || !(strings.HasPrefix(text, "http://") || strings.HasPrefix(text, "https://")) {
-			continue
-		}
-		if link, err := url.Parse(text); err == nil {
-			paths[key] = link.Path
-		}
-	}
-	if len(paths) == 0 {
-		return nil
+	parsed, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", false, nil
 	}
 	documents, err := scope.authorizedDocuments(ctx)
 	if err != nil {
-		return err
+		return "", false, err
 	}
-	for key, path := range paths {
-		for _, document := range documents {
-			if path != "/"+document.Bucket+"/"+document.ObjectKey && path != "/"+document.ObjectKey {
-				continue
-			}
-			if delta[key], err = scope.signDocument(ctx, document); err != nil {
-				return fmt.Errorf("sign document %s: %w", document.DocumentID, err)
-			}
-			break
+	for _, document := range documents {
+		if parsed.Path != "/"+document.Bucket+"/"+document.ObjectKey && parsed.Path != "/"+document.ObjectKey {
+			continue
+		}
+		signed, err := scope.signDocument(ctx, document)
+		if err != nil {
+			return "", false, fmt.Errorf("sign document %s: %w", document.DocumentID, err)
+		}
+		return signed, true, nil
+	}
+	return "", false, nil
+}
+
+// SignRecordedLinks gives the links to the run's documents in a recorded state
+// delta a new signature. The record keeps them without one, and a node that
+// follows can need the image.
+func SignRecordedLinks(ctx context.Context, delta map[string]any) error {
+	for key, value := range delta {
+		text, ok := value.(string)
+		if !ok {
+			continue
+		}
+		signed, found, err := SignRunImage(ctx, text)
+		if err != nil {
+			return err
+		}
+		if found {
+			delta[key] = signed
 		}
 	}
 	return nil

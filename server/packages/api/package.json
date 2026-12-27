@@ -23,6 +23,7 @@
 		"@modelcontextprotocol/client": "^2.2.0",
 		"@modelcontextprotocol/server": "^2.2.0",
 		"@tanstack/ai": "^0.63.0",
+		"aws4fetch": "1.0.20",
 		"better-auth": "^1.7.7",
 		"deepagents": "^1.14.1",
 		"drizzle-orm": "0.45.3",

@@ -37,7 +37,7 @@ export function registerDashboardDocumentUploadRoutes(
 				const requestedProject = readId(c, "projectId", projectId);
 				if (!requestedProject.ok) return requestedProject.response;
 
-				const { contentType } = parsePresignRequestBody(body);
+				const { contentType, size } = parsePresignRequestBody(body);
 				const dbClient = c.get("dbClient");
 				const uploadTarget = await findDashboardProjectUploadTarget(
 					dbClient,
@@ -63,13 +63,13 @@ export function registerDashboardDocumentUploadRoutes(
 				return c.json(
 					await issuePresignedUpload({
 						dbClient,
-						s3Client: c.get("s3Client"),
 						target: {
 							...uploadTarget,
 							apiKeyId: null,
 							objectKeySource: "dashboard",
 						},
 						contentType,
+						size,
 						documentVisibility: "org",
 					}),
 				);

@@ -1,5 +1,6 @@
 export type ParsedPresignRequest = {
 	contentType: string;
+	size: number;
 	visibility?: "private" | "org" | "public";
 };
 

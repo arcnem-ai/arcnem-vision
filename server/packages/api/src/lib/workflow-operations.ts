@@ -13,6 +13,7 @@ import {
 	findUnfitModelNode,
 	getCompatibleDecisionModels,
 	getCompatibleWorkerModels,
+	MAX_NODE_ITERATIONS,
 	normalizeGraphData,
 	normalizePersistedWorkflowNodeConfig,
 	normalizeWorkflowFields,
@@ -462,6 +463,7 @@ const generationConfig = {
 		.number()
 		.int()
 		.nonnegative()
+		.max(MAX_NODE_ITERATIONS)
 		.optional()
 		.describe(
 			"Limits the model turns of the node, and also the tool calls of a worker. 0 or omitted uses the default, which is 10 for a worker.",

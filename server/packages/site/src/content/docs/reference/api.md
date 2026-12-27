@@ -27,8 +27,10 @@ curl -X POST http://localhost:3000/api/uploads/presign \
 ### 2. Upload directly to storage
 
 ```bash
-curl -X PUT "${UPLOAD_URL}" --data-binary @photo.png
+curl -X PUT "${UPLOAD_URL}" -H "Content-Type: image/png" --data-binary @photo.png
 ```
+
+The link stores one file of exactly the declared `contentType` and `size`; the storage refuses anything else. Send the same `Content-Type` header.
 
 ### 3. Acknowledge the upload
 
@@ -42,6 +44,8 @@ curl -X POST http://localhost:3000/api/uploads/ack \
 After step 3, the API verifies the object, creates the document, and emits `document/process.upload`. The agents service loads the workflow key's bound workflow and executes it.
 
 The response includes `processing.status`: `queued`, `skipped` (`workflow_unavailable`) or `failed` (`processing_enqueue_failed`). Acknowledgement is safe to repeat. Sending the same `objectKey` again returns the same document and retries the enqueue. Once processing has been queued, a repeated acknowledgement doesn't send the event again, and the event ID is stable per document. A retry never queues the upload twice.
+
+Acknowledgement moves the file to a place that the link cannot write, so the link cannot change the document. An upload that is not acknowledged within 24 hours is deleted.
 
 ## Service API
 
