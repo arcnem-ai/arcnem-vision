@@ -166,6 +166,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A tool without output fields can fail.** Its error now fails the step.
 - **Two organizations in two tabs.** A list always belongs to the organization that its page shows. After a switch in another tab the page loads itself again. The dashboard's list requests take an optional `organizationId`, and answer 409 when it is not the active one.
 - **A hidden tab** asks for its list once when you come back to it.
+- **A short run ends well when two clocks differ.** The end of a run comes from the clock of the database, like its start. Before, a run that took less time than the difference between the clocks of the agents and the database could not be saved as finished, and was marked failed later.
 
 ## 0.3.0 (2026-12-19)
 

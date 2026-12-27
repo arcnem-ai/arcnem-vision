@@ -478,7 +478,7 @@ func TestRepeatSignsARecordedImageLinkAgainPostgres(t *testing.T) {
 	mustExec(t, l.db, `UPDATE agent_graph_nodes SET config = '{"input_mode":"image_url"}' WHERE node_key = 'summarize'`)
 	execution := l.start("process-document-upload", uploadEvent())
 	execution.kill(t, "describe")
-	mustExec(t, l.db, `UPDATE agent_graph_run_steps SET finished_at = now(), state_delta = '{"description":"http://minio.invalid/bucket/a.png"}'`)
+	mustExec(t, l.db, `UPDATE agent_graph_run_steps SET finished_at = started_at, state_delta = '{"description":"http://minio.invalid/bucket/a.png"}'`)
 	execution.finish(t)
 
 	// No storage runs here, so the host in the error shows which link was used.
