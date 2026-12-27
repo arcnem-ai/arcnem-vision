@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0028` before you start the new API and agents.
+- Apply the migrations `0017` to `0029` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -47,6 +47,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
   ```
 - The storage key of the MCP service must be allowed to delete objects. Without that, the picture of a mask whose segmentation was not saved stays in the bucket, and the log says so.
 - **A workflow that cannot run is refused.** Every run of a stored workflow with a node that leads nowhere, or with a `pattern` that Go cannot compile, now fails before its first model call. List them with `server/packages/db/queries/workflows-refused-by-save.sql` and repair them before you deploy the agents.
+- Migration `0029` lets a review say wrong. It adds the columns `verdict`, `note`, `correct_answer`, `answer`, `question`, `node_key`, `model_provider`, `model_name`, `undone_at` and `undone_by_user_id` to `agent_graph_run_reviews`, and replaces the unique index on `run_id` by one on the reviews that stand. It deletes no rows; every existing review says right.
 
 ### Added
 

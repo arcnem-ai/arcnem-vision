@@ -61,7 +61,7 @@ export async function reviewRun(
 		? await db
 				.insert(agentGraphRunReviews)
 				.values({ runId, userId })
-				.onConflictDoNothing({ target: agentGraphRunReviews.runId })
+				.onConflictDoNothing()
 				.returning({ id: agentGraphRunReviews.id })
 		: await db
 				.delete(agentGraphRunReviews)
