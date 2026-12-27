@@ -12,15 +12,16 @@ const TableNameDocumentOcrResult = "document_ocr_results"
 
 // DocumentOcrResult mapped from table <document_ocr_results>
 type DocumentOcrResult struct {
-	ID            string    `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()" json:"id"`
-	DocumentID    string    `gorm:"column:document_id;type:uuid;not null" json:"document_id"`
-	ModelID       string    `gorm:"column:model_id;type:uuid;not null" json:"model_id"`
-	Input         string    `gorm:"column:input;type:jsonb;not null;default:{}" json:"input"`
-	Text          string    `gorm:"column:text;type:text;not null" json:"text"`
-	AvgConfidence *int32    `gorm:"column:avg_confidence;type:integer" json:"avg_confidence"`
-	Result        string    `gorm:"column:result;type:jsonb;not null" json:"result"`
-	CreatedAt     time.Time `gorm:"column:created_at;type:timestamp without time zone;not null;default:now()" json:"created_at"`
-	UpdatedAt     time.Time `gorm:"column:updated_at;type:timestamp without time zone;not null;default:now()" json:"updated_at"`
+	ID             string    `gorm:"column:id;type:uuid;primaryKey;default:uuidv7()" json:"id"`
+	DocumentID     string    `gorm:"column:document_id;type:uuid;not null" json:"document_id"`
+	ModelID        string    `gorm:"column:model_id;type:uuid;not null" json:"model_id"`
+	Input          string    `gorm:"column:input;type:jsonb;not null;default:{}" json:"input"`
+	Text           string    `gorm:"column:text;type:text;not null" json:"text"`
+	AvgConfidence  *int32    `gorm:"column:avg_confidence;type:integer" json:"avg_confidence"`
+	Result         string    `gorm:"column:result;type:jsonb;not null" json:"result"`
+	CreatedAt      time.Time `gorm:"column:created_at;type:timestamp without time zone;not null;default:now()" json:"created_at"`
+	UpdatedAt      time.Time `gorm:"column:updated_at;type:timestamp without time zone;not null;default:now()" json:"updated_at"`
+	IdempotencyKey *string   `gorm:"column:idempotency_key;type:text" json:"idempotency_key"`
 }
 
 // TableName DocumentOcrResult's table name

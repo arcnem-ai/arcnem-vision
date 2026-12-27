@@ -76,13 +76,11 @@ export const documents = pgTable(
 			table.bucket,
 			table.objectKey,
 		),
-		index("documents_organization_id_idx").on(table.organizationId),
 		index("documents_organization_id_id_idx").on(
 			table.organizationId,
 			table.id,
 		),
 		index("documents_project_id_idx").on(table.projectId),
-		index("documents_api_key_id_idx").on(table.apiKeyId),
 		index("documents_api_key_id_id_idx").on(table.apiKeyId, table.id),
 		index("documents_api_key_created_at_idx").on(
 			table.apiKeyId,
@@ -257,6 +255,8 @@ export const documentSegmentations = pgTable(
 			.references(() => models.id, { onDelete: "restrict" }),
 		input: jsonb("input").notNull().default("{}"),
 		result: jsonb("result").notNull(),
+		// Names the call that wrote the row, so a repeated call finds it.
+		idempotencyKey: text("idempotency_key"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 		updatedAt: timestamp("updated_at")
 			.defaultNow()
@@ -264,9 +264,6 @@ export const documentSegmentations = pgTable(
 			.notNull(),
 	},
 	(table) => [
-		index("document_segmentations_source_document_id_idx").on(
-			table.sourceDocumentId,
-		),
 		index("document_segmentations_segmented_document_id_idx").on(
 			table.segmentedDocumentId,
 		),
@@ -275,6 +272,9 @@ export const documentSegmentations = pgTable(
 			table.sourceDocumentId,
 			table.modelId,
 		),
+		uniqueIndex("document_segmentations_document_idempotency_key_uidx")
+			.on(table.sourceDocumentId, table.idempotencyKey)
+			.where(sql`${table.idempotencyKey} is not null`),
 	],
 );
 
@@ -293,6 +293,8 @@ export const documentOCRResults = pgTable(
 		...textSearchColumns(),
 		avgConfidence: integer("avg_confidence"),
 		result: jsonb("result").notNull(),
+		// Names the call that wrote the row, so a repeated call finds it.
+		idempotencyKey: text("idempotency_key"),
 		createdAt: timestamp("created_at").defaultNow().notNull(),
 		updatedAt: timestamp("updated_at")
 			.defaultNow()
@@ -300,7 +302,6 @@ export const documentOCRResults = pgTable(
 			.notNull(),
 	},
 	(table) => [
-		index("document_ocr_results_document_id_idx").on(table.documentId),
 		index("document_ocr_results_model_id_idx").on(table.modelId),
 		index("document_ocr_results_text_search_idx").using(
 			"gin",
@@ -311,6 +312,9 @@ export const documentOCRResults = pgTable(
 			table.documentId,
 			table.createdAt,
 		),
+		uniqueIndex("document_ocr_results_document_idempotency_key_uidx")
+			.on(table.documentId, table.idempotencyKey)
+			.where(sql`${table.idempotencyKey} is not null`),
 	],
 );
 

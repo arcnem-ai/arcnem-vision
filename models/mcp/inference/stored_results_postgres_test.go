@@ -12,8 +12,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
@@ -67,10 +69,21 @@ var storedModels = map[string]storedModel{
 
 // fakeHosts stands in for Replicate, its file host and the object storage.
 type fakeHosts struct {
-	t      *testing.T
-	jpeg   []byte
+	t    *testing.T
+	jpeg []byte
+	// beforePrediction runs before a prediction is answered, if it is set.
+	beforePrediction func()
+
+	// mu guards the fields below; tool calls can overlap.
+	mu     sync.Mutex
 	calls  []string
 	stored map[string]string
+}
+
+func (f *fakeHosts) record(call string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
 }
 
 const testVectorHead = "0.125,-3.5e-07,1,0.1234567890123"
@@ -90,7 +103,9 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case host == "":
 		switch {
 		case r.Method == http.MethodPut:
+			f.mu.Lock()
 			f.stored[r.URL.Path] = string(body)
+			f.mu.Unlock()
 			w.Header().Set("ETag", `"etag-1"`)
 		case r.URL.Path == "/source.jpg":
 			w.Header().Set("Content-Type", "image/jpeg")
@@ -111,16 +126,19 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !bytes.Contains(body, f.jpeg) {
 			f.t.Error("the uploaded file is not the source image")
 		}
-		f.calls = append(f.calls, "upload")
+		f.record("upload")
 		reply(201, `{"id":"file-1","urls":{"get":"https://api.replicate.com/v1/files/file-1"}}`)
 	case r.Method == http.MethodDelete && r.URL.Path == "/v1/files/file-1":
-		f.calls = append(f.calls, "delete")
+		f.record("delete")
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/predictions/dots-1":
-		f.calls = append(f.calls, "poll")
+		f.record("poll")
 		reply(200, `{"id":"dots-1","status":"succeeded","output":{"text":"Total  12 ","avg_confidence":0.84,"word_confidences":[{"word":"Total","confidence":0.9}]}}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/predictions"):
-		f.calls = append(f.calls, r.URL.Path+" wait="+r.Header.Get("Prefer")+" "+string(body))
+		f.record(r.URL.Path + " wait=" + r.Header.Get("Prefer") + " " + string(body))
+		if f.beforePrediction != nil {
+			f.beforePrediction()
+		}
 		switch {
 		case strings.Contains(r.URL.Path, "openai/clip"):
 			reply(201, `{"status":"succeeded","output":{"embedding":`+testVectorJSON()+`}}`)
@@ -153,33 +171,24 @@ func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return s.base.RoundTrip(r)
 }
 
-// The expected calls and rows below are what the tools sent and stored before
-// the providers moved behind this package. They must not change with the rows'
-// adapter names, so the check runs with the rows of both sides of the release.
-func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
-	databaseURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("TEST_DATABASE_URL is not set")
-	}
-	separator := "?"
-	if strings.Contains(databaseURL, "?") {
-		separator = "&"
-	}
-
+// startFakeHosts sends the tools' requests to a fake server and their rows to
+// databaseURL.
+func startFakeHosts(t *testing.T, databaseURL string) (*fakeHosts, string) {
+	t.Helper()
 	var source bytes.Buffer
 	if err := jpeg.Encode(&source, image.NewRGBA(image.Rect(0, 0, 8, 6)), nil); err != nil {
 		t.Fatal(err)
 	}
 	hosts := &fakeHosts{t: t, jpeg: source.Bytes(), stored: map[string]string{}}
 	server := httptest.NewServer(hosts)
-	defer server.Close()
+	t.Cleanup(server.Close)
 	serverURL, _ := url.Parse(server.URL)
 	realTransport := http.DefaultTransport
 	http.DefaultTransport = toServer{server: serverURL, base: realTransport}
-	defer func() { http.DefaultTransport = realTransport }()
+	t.Cleanup(func() { http.DefaultTransport = realTransport })
 
 	for name, value := range map[string]string{
-		"DATABASE_URL":         databaseURL + separator + "search_path=" + testSchema,
+		"DATABASE_URL":         databaseURL,
 		"REPLICATE_API_TOKEN":  "test-token",
 		"REDIS_URL":            "",
 		"S3_ACCESS_KEY_ID":     "test",
@@ -191,6 +200,24 @@ func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
 	} {
 		t.Setenv(name, value)
 	}
+	return hosts, server.URL
+}
+
+// newToolsDatabase makes a schema with the tables of the image tools, and sends
+// the tools' requests to a fake server. NewPGClient connects once per process, so
+// every test here uses this schema.
+func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts, string) {
+	t.Helper()
+	databaseURL := os.Getenv("TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("TEST_DATABASE_URL is not set")
+	}
+	separator := "?"
+	if strings.Contains(databaseURL, "?") {
+		separator = "&"
+	}
+
+	hosts, serverURL := startFakeHosts(t, databaseURL+separator+"search_path="+testSchema)
 	db, err := dbclient.NewPGClient()
 	if err != nil {
 		t.Fatal(err)
@@ -205,7 +232,7 @@ func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
 	// tables would not reach them.
 	exec("DROP SCHEMA IF EXISTS " + testSchema + " CASCADE")
 	exec("CREATE SCHEMA " + testSchema)
-	defer exec("DROP SCHEMA " + testSchema + " CASCADE")
+	t.Cleanup(func() { exec("DROP SCHEMA " + testSchema + " CASCADE") })
 	const times = ", created_at timestamp NOT NULL DEFAULT now(), updated_at timestamp NOT NULL DEFAULT now())"
 	const id = " (id uuid PRIMARY KEY DEFAULT uuidv7(), "
 	exec("CREATE TABLE models" + id + "provider text, name text, version text, type text, embedding_dim int, input_schema jsonb, output_schema jsonb, config jsonb" + times)
@@ -214,7 +241,42 @@ func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
 	exec("CREATE TABLE document_ocr_results" + id + "document_id uuid, model_id uuid, input jsonb, text text, avg_confidence int, result jsonb" + times)
 	exec("CREATE TABLE document_embeddings" + id + "document_id uuid, model_id uuid, embedding_dim int, embedding text, UNIQUE (document_id, model_id, embedding_dim)" + times)
 	exec("CREATE TABLE document_description_embeddings" + id + "document_description_id uuid, model_id uuid, embedding_dim int, embedding text, UNIQUE (document_description_id, model_id, embedding_dim)" + times)
+	for _, statement := range idempotencyMigrations(t) {
+		exec(statement)
+	}
+	return db, exec, hosts, serverURL
+}
 
+var idempotencyStatement = regexp.MustCompile(`"document_(ocr_results|segmentations)".*"idempotency_key"`)
+
+// idempotencyMigrations returns the statements of the repository's migrations
+// that keep a repeated call from writing twice, so the checks run with the real
+// index.
+func idempotencyMigrations(t *testing.T) (statements []string) {
+	t.Helper()
+	files, err := filepath.Glob("../../../server/packages/db/src/migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no migrations found: %v", err)
+	}
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for statement := range strings.SplitSeq(string(content), "--> statement-breakpoint") {
+			if idempotencyStatement.MatchString(statement) {
+				statements = append(statements, statement)
+			}
+		}
+	}
+	return statements
+}
+
+// The expected calls and rows below are what the tools sent and stored before
+// the providers moved behind this package. They must not change with the rows'
+// adapter names, so the check runs with the rows of both sides of the release.
+func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
+	db, exec, hosts, serverURL := newToolsDatabase(t)
 	session := connectTools(t)
 	for _, rows := range []string{"rows as they are today", "rows after the migration"} {
 		t.Run(rows, func(t *testing.T) {
@@ -232,7 +294,7 @@ func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
 			}
 			exec("INSERT INTO documents (id, bucket, object_key, content_type, etag, size_bytes, last_modified_at, visibility, organization_id, project_id) VALUES (?, 'bucket', 'source.jpg', 'image/jpeg', 'e', 1, now(), 'org', ?, ?)",
 				testDocumentID, testDocumentID, testDocumentID)
-			checkStoredResults(t, db, session, hosts, server.URL)
+			checkStoredResults(t, db, session, hosts, serverURL)
 		})
 	}
 }

@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0021` before you start the new API and agents.
+- Apply the migrations `0017` to `0022` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -21,6 +21,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - With `DOCUMENT_SEARCH_MODE=hybrid`, saving a description now makes one OpenAI embedding request. Set `lexical` to make none.
 - To use Gemini models, set `GEMINI_API_KEY` on the agents, and on the API if chat or drafting uses them. The catalog gains four `GOOGLE` chat models and the `GOOGLE` / `gemini-decision-2` decision model.
 - **The dashboard no longer forwards `/api/dashboard/*` (breaking).** Nothing in the dashboard used it. A script that called the dashboard's address for these requests must call the API. Sign-in, chat and live updates work as before.
+- Migration `0022` adds `idempotency_key` to `document_ocr_results` and `document_segmentations`, and drops 19 repeated indexes. It deletes no rows and locks the affected tables for a short time. The agents and the MCP service can start in either order after it.
 
 ### Added
 
@@ -66,6 +67,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A supervisor that finishes at once.** A run whose supervisor answers `FINISH` on its first turn completes instead of failing.
 - **One model per similarity ranking.** Similar descriptions, and a workflow key's similar documents, no longer mix the distances of two embedding models.
 - **Workflows with parallel nodes.** Nodes that start at the same moment can no longer end the agents process.
+- **OCR and segmentation write once.** A repeated step gets the result that is already stored. A failure while a segmentation is saved no longer leaves a mask that looks like an uploaded document.
 
 ## 0.3.0 (2026-12-19)
 

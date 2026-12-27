@@ -49,7 +49,6 @@ export const agentGraphTemplates = pgTable(
 			.notNull(),
 	},
 	(t) => [
-		index("agent_graph_templates_organization_id_idx").on(t.organizationId),
 		index("agent_graph_templates_organization_archived_at_idx").on(
 			t.organizationId,
 			t.archivedAt,
@@ -82,9 +81,6 @@ export const agentGraphTemplateVersions = pgTable(
 			t.agentGraphTemplateId,
 			t.version,
 		),
-		index("agent_graph_template_versions_template_id_idx").on(
-			t.agentGraphTemplateId,
-		),
 	],
 );
 
@@ -115,7 +111,6 @@ export const agentGraphs = pgTable(
 			.notNull(),
 	},
 	(t) => [
-		index("agent_graphs_organization_id_idx").on(t.organizationId),
 		index("agent_graphs_organization_archived_at_idx").on(
 			t.organizationId,
 			t.archivedAt,
@@ -173,7 +168,6 @@ export const agentGraphNodeTools = pgTable(
 			t.agentGraphNodeId,
 			t.toolId,
 		),
-		index("agent_graph_node_tools_graph_node_id_idx").on(t.agentGraphNodeId),
 		index("agent_graph_node_tools_tool_id_idx").on(t.toolId),
 	],
 );
@@ -198,11 +192,6 @@ export const agentGraphEdges = pgTable(
 			t.agentGraphId,
 			t.fromNode,
 			t.toNode,
-		),
-		index("agent_graph_edges_graph_id_idx").on(t.agentGraphId),
-		index("agent_graph_edges_graph_from_node_idx").on(
-			t.agentGraphId,
-			t.fromNode,
 		),
 		index("agent_graph_edges_graph_to_node_idx").on(t.agentGraphId, t.toNode),
 		check("agent_graph_edges_from_not_end", sql`${t.fromNode} <> 'END'`),
@@ -289,8 +278,6 @@ export const agentGraphRunSteps = pgTable(
 			t.runId,
 			t.stepOrder,
 		),
-		index("agent_graph_run_steps_run_id_idx").on(t.runId),
-		index("agent_graph_run_steps_run_id_order_idx").on(t.runId, t.stepOrder),
 		check("agent_graph_run_steps_step_order_positive", sql`${t.stepOrder} > 0`),
 		check(
 			"agent_graph_run_steps_finished_after_started",

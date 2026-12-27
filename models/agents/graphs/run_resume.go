@@ -98,6 +98,9 @@ func withRecordedSteps(nodeKey string, sharesMessages bool, run nodeFunc) nodeFu
 		}
 
 		step := tracker.startStep(nodeKey)
+		if step.row != nil {
+			ctx = clients.ContextWithStepID(ctx, step.row.ID)
+		}
 		var delta map[string]any
 		err := ctx.Err()
 		if err == nil {
