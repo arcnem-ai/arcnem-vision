@@ -92,7 +92,7 @@ export type DashboardOrganizationResolution =
 			organizationId: string;
 	  }
 	| {
-			status: 400 | 403;
+			status: 400 | 401;
 			message: string;
 	  };
 

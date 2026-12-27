@@ -38,7 +38,8 @@ func buildDocumentContextScope(input ReadDocumentContextInput) (ChatDocumentScop
 	scope := input.Scope
 	scope.DocumentIDs = intersectDocumentIDs(scope.DocumentIDs, documentIDs)
 	if len(scope.DocumentIDs) == 0 {
-		scope.DocumentIDs = documentIDs
+		// An empty list means "every document" to the query, so stop here.
+		return ChatDocumentScope{}, false
 	}
 
 	return scope, true

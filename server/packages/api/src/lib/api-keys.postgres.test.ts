@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { hashAPIKey } from "@arcnem-vision/shared";
-import { TransactionRollbackError } from "drizzle-orm";
+import { eq, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { verifyAndConsumeAPIKey } from "./api-keys";
 
@@ -100,6 +100,38 @@ describePostgres("API key rate limit in PostgreSQL", () => {
 		await withRollback(async (db) => {
 			const rawKey = await seedKey(db, { requestCount: 3, lastRequest: start });
 			expect((await verifyAndConsumeAPIKey(db, rawKey, after(1))).ok).toBe(
+				true,
+			);
+		});
+	});
+});
+
+describePostgres("API key of an archived project in PostgreSQL", () => {
+	test("is refused without counting, and works again after a restore", async () => {
+		await withRollback(async (db) => {
+			const rawKey = await seedKey(db);
+			const first = await verifyAndConsumeAPIKey(db, rawKey, start);
+			if (!first.ok) throw new Error("the key of an active project must work");
+			const setArchivedAt = (archivedAt: Date | null) =>
+				db
+					.update(schema.projects)
+					.set({ archivedAt })
+					.where(eq(schema.projects.id, first.apiKey.projectId));
+
+			await setArchivedAt(start);
+			expect(await verifyAndConsumeAPIKey(db, rawKey, after(1))).toEqual({
+				ok: false,
+				status: 401,
+				message: "Unauthorized",
+			});
+			const [stored] = await db
+				.select({ requestCount: schema.apikeys.requestCount })
+				.from(schema.apikeys)
+				.where(eq(schema.apikeys.id, first.apiKey.id));
+			expect(stored.requestCount).toBe(1);
+
+			await setArchivedAt(null);
+			expect((await verifyAndConsumeAPIKey(db, rawKey, after(2))).ok).toBe(
 				true,
 			);
 		});
