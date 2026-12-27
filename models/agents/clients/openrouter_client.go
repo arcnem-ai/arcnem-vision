@@ -69,10 +69,6 @@ type OpenRouterClient struct {
 	routing map[string]any
 }
 
-func NewOpenRouterClient(modelName string) (*OpenRouterClient, error) {
-	return newOpenRouterClient(modelName, "")
-}
-
 func newOpenRouterClient(modelName string, baseURL string) (*OpenRouterClient, error) {
 	key, err := requireAPIKey(enums.ModelProviderOpenRouter)
 	if err != nil {
@@ -106,8 +102,6 @@ func (m *OpenRouterClient) Call(ctx context.Context, prompt string, options ...l
 	}
 	return r.Choices[0].Content, nil
 }
-
-func (m *OpenRouterClient) SupportsReasoning() bool { return true }
 
 // OpenRouterError is an error from OpenRouter or from the host it chose. It
 // holds no provider text, which can repeat the input.

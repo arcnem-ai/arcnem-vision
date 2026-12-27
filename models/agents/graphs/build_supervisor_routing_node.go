@@ -57,8 +57,6 @@ type SupervisorRoutingResult struct {
 	ConditionalEdgeFn func(ctx context.Context, state map[string]any) string
 	// Members is the ordered list of member worker keys.
 	Members []string
-	// Config is the parsed supervisor config.
-	Config supervisorConfig
 }
 
 // BuildSupervisorRoutingNode creates the supervisor routing node and conditional edge function.
@@ -95,6 +93,5 @@ func BuildSupervisorRoutingNode(
 		RoutingTimeout:    supervisorTimeout(cfg),
 		ConditionalEdgeFn: router.conditionalEdge,
 		Members:           cfg.Members,
-		Config:            cfg,
 	}, nil
 }

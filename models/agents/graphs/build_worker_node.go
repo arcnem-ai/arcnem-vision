@@ -57,12 +57,6 @@ func BuildWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *cli
 					return nil, fmt.Errorf("worker node %q: %w", snapshotNode.Node.NodeKey, err)
 				}
 			}
-			log.Printf(
-				"graph worker start node=%s max_iterations=%d input_len=%d",
-				snapshotNode.Node.NodeKey,
-				maxIterations,
-				len(input),
-			)
 
 			humanMessage, err := buildHumanInputMessage(ctx, input, inputConfig, "Analyze this image and provide a detailed description.")
 			if err != nil {
@@ -113,13 +107,6 @@ func BuildWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *cli
 			if err != nil {
 				return nil, fmt.Errorf("worker node %q: invalid structured output: %w", snapshotNode.Node.NodeKey, err)
 			}
-
-			log.Printf(
-				"graph worker end node=%s message_count=%d output_len=%d",
-				snapshotNode.Node.NodeKey,
-				len(messages),
-				len(output),
-			)
 
 			delta := map[string]any{}
 			if outputKey != nil {
@@ -174,11 +161,6 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 				return nil, fmt.Errorf("member worker %q: %w", nodeKey, err)
 			}
 
-			log.Printf(
-				"graph supervisor_member_start node=%s max_iterations=%d message_count=%d",
-				nodeKey, maxIterations, len(inputMessages),
-			)
-
 			result, err := baseAgent.Invoke(ctx, map[string]any{
 				"messages": inputMessages,
 			})
@@ -195,7 +177,6 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 				return nil, fmt.Errorf("member worker %q: %w", nodeKey, err)
 			}
 			if len(resultMessages) == 0 {
-				log.Printf("graph supervisor_member_end node=%s message_count=0", nodeKey)
 				return map[string]any{}, nil
 			}
 
@@ -206,7 +187,6 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 				outputMessages = resultMessages[len(inputMessages):]
 			}
 			if len(outputMessages) == 0 {
-				log.Printf("graph supervisor_member_end node=%s message_count=0", nodeKey)
 				return map[string]any{}, nil
 			}
 
@@ -232,11 +212,6 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 					return nil, fmt.Errorf("member worker %q: %w", nodeKey, err)
 				}
 			}
-
-			log.Printf(
-				"graph supervisor_member_end node=%s message_count=%d",
-				nodeKey, len(outputMessages),
-			)
 
 			return map[string]any{"messages": outputMessages}, nil
 		},

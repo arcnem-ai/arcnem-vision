@@ -11,6 +11,7 @@ type documentAndAgentGraphQuerySpec struct {
 	args      []any
 }
 
+// An archived workflow is not filtered out: it still runs.
 func buildDocumentAndAgentGraphQuerySpec(documentID uuid.UUID, agentGraphID *uuid.UUID) documentAndAgentGraphQuerySpec {
 	spec := documentAndAgentGraphQuerySpec{
 		graphJoin: "LEFT JOIN apikeys ak ON ak.id = d.api_key_id LEFT JOIN agent_graphs ag ON ag.id = ak.agent_graph_id",

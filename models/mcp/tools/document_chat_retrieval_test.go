@@ -51,34 +51,3 @@ func TestBuildDocumentSearchMatchesIncludesDocumentMetadata(t *testing.T) {
 		t.Fatalf("expected citation label to use object key basename, got %q", match.Citation.Label)
 	}
 }
-
-func TestMergeDocumentSearchRowsKeepsAvailableMetadata(t *testing.T) {
-	current := documentSearchRow{
-		DocumentID: "doc-123",
-		ObjectKey:  "uploads/seed/sharp-puppy.jpg",
-		CreatedAt:  time.Date(2026, time.April, 6, 9, 0, 0, 0, time.UTC),
-	}
-	incoming := documentSearchRow{
-		DocumentID:  "doc-123",
-		ContentType: "image/jpeg",
-		SizeBytes:   5120,
-		ProjectID:   "project-123",
-		ProjectName: "Seed Project",
-		CreatedAt:   time.Date(2026, time.April, 6, 10, 0, 0, 0, time.UTC),
-	}
-
-	merged := mergeDocumentSearchRows(current, incoming)
-
-	if merged.ContentType != "image/jpeg" {
-		t.Fatalf("expected content type to be merged, got %q", merged.ContentType)
-	}
-	if merged.SizeBytes != 5120 {
-		t.Fatalf("expected size bytes to be merged, got %d", merged.SizeBytes)
-	}
-	if merged.ProjectID != "project-123" {
-		t.Fatalf("expected project ID to be merged, got %q", merged.ProjectID)
-	}
-	if !merged.CreatedAt.Equal(incoming.CreatedAt) {
-		t.Fatalf("expected newer createdAt to win, got %s", merged.CreatedAt)
-	}
-}

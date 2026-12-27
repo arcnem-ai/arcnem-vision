@@ -1,9 +1,11 @@
 package jobs
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
+	"github.com/arcnem-ai/arcnem-vision/models/agents/inputs"
 	"github.com/inngest/inngestgo"
 	"gorm.io/gorm"
 )
@@ -24,31 +26,37 @@ func RegisterJobs(
 	mcpClient *clients.MCPClient,
 	orgConcurrencyLimit int,
 ) error {
-	processDocumentUploadWithContext := WithJobContext(dbClient, s3Client, mcpClient, ProcessDocumentUpload)
+	processDocumentUpload := func(ctx context.Context, input inngestgo.Input[inputs.ProcessDocumentUploadInput]) (any, error) {
+		return ProcessDocumentUpload(ctx, dbClient, s3Client, mcpClient, input)
+	}
 	if _, err := inngestgo.CreateFunction(inngestClient, inngestgo.FunctionOpts{
 		ID:          "process-document-upload",
 		Concurrency: graphRunConcurrency(orgConcurrencyLimit),
 		Retries:     inngestgo.IntPtr(graphRunRepeats),
 	},
 		inngestgo.EventTrigger("document/process.upload", nil),
-		processDocumentUploadWithContext,
+		processDocumentUpload,
 	); err != nil {
 		return fmt.Errorf("register process-document-upload: %w", err)
 	}
 
-	executeWorkflowWithContext := WithJobContext(dbClient, s3Client, mcpClient, ExecuteWorkflow)
+	executeWorkflow := func(ctx context.Context, input inngestgo.Input[inputs.ExecuteWorkflowInput]) (any, error) {
+		return ExecuteWorkflow(ctx, dbClient, s3Client, mcpClient, input)
+	}
 	if _, err := inngestgo.CreateFunction(inngestClient, inngestgo.FunctionOpts{
 		ID:          "workflow-execute",
 		Concurrency: graphRunConcurrency(orgConcurrencyLimit),
 		Retries:     inngestgo.IntPtr(graphRunRepeats),
 	},
 		inngestgo.EventTrigger("workflow/execute", nil),
-		executeWorkflowWithContext,
+		executeWorkflow,
 	); err != nil {
 		return fmt.Errorf("register workflow-execute: %w", err)
 	}
 
-	closeFailedRunWithContext := WithJobContext(dbClient, s3Client, mcpClient, CloseFailedRun)
+	closeFailedRun := func(ctx context.Context, input inngestgo.Input[inputs.FailedFunctionInput]) (any, error) {
+		return CloseFailedRun(ctx, dbClient, input)
+	}
 	if _, err := inngestgo.CreateFunction(inngestClient, inngestgo.FunctionOpts{
 		ID:      "close-failed-run",
 		Retries: inngestgo.IntPtr(graphRunRepeats),
@@ -57,29 +65,33 @@ func RegisterJobs(
 			"event.data.function_id == '%[1]s-process-document-upload' || event.data.function_id == '%[1]s-workflow-execute'",
 			inngestClient.AppID(),
 		))),
-		closeFailedRunWithContext,
+		closeFailedRun,
 	); err != nil {
 		return fmt.Errorf("register close-failed-run: %w", err)
 	}
 
-	failStaleRunsWithContext := WithJobContext(dbClient, s3Client, mcpClient, FailStaleRuns)
+	failStaleRuns := func(ctx context.Context, _ inngestgo.Input[map[string]any]) (any, error) {
+		return FailStaleRuns(ctx, dbClient)
+	}
 	if _, err := inngestgo.CreateFunction(inngestClient, inngestgo.FunctionOpts{
 		ID:      "fail-stale-runs",
 		Retries: inngestgo.IntPtr(graphRunRepeats),
 	},
 		inngestgo.CronTrigger(staleRunSchedule),
-		failStaleRunsWithContext,
+		failStaleRuns,
 	); err != nil {
 		return fmt.Errorf("register fail-stale-runs: %w", err)
 	}
 
-	deleteUnconfirmedUploadsWithContext := WithJobContext(dbClient, s3Client, mcpClient, DeleteUnconfirmedUploads)
+	deleteUploads := func(ctx context.Context, _ inngestgo.Input[map[string]any]) (any, error) {
+		return DeleteUnconfirmedUploads(ctx, dbClient, s3Client)
+	}
 	if _, err := inngestgo.CreateFunction(inngestClient, inngestgo.FunctionOpts{
 		ID:      "delete-unconfirmed-uploads",
 		Retries: inngestgo.IntPtr(graphRunRepeats),
 	},
 		inngestgo.CronTrigger(unconfirmedUploadSchedule),
-		deleteUnconfirmedUploadsWithContext,
+		deleteUploads,
 	); err != nil {
 		return fmt.Errorf("register delete-unconfirmed-uploads: %w", err)
 	}

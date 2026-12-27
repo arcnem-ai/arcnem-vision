@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
-	"github.com/inngest/inngestgo"
 	"github.com/inngest/inngestgo/step"
 	"gorm.io/gorm"
 )
@@ -35,15 +34,7 @@ const unconfirmedUploads = `status = 'issued' AND created_at < now() - make_inte
 
 // DeleteUnconfirmedUploads deletes the uploads that were not confirmed within a
 // day, and everything that old in the place where upload links write.
-func DeleteUnconfirmedUploads(ctx context.Context, _ inngestgo.Input[map[string]any]) (any, error) {
-	db, ok := GetDBClient(ctx)
-	if !ok {
-		return nil, inngestgo.NoRetryError(fmt.Errorf("db not found in context"))
-	}
-	s3Client, ok := GetS3Client(ctx)
-	if !ok {
-		return nil, inngestgo.NoRetryError(fmt.Errorf("s3 not found in context"))
-	}
+func DeleteUnconfirmedUploads(ctx context.Context, db *gorm.DB, s3Client *clients.S3Client) (any, error) {
 	uploads, err := step.Run(ctx, "delete-unconfirmed-uploads", func(ctx context.Context) (int, error) {
 		return deleteUnconfirmedUploads(ctx, db, s3Client)
 	})

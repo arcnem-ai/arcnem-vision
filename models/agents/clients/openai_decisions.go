@@ -49,10 +49,6 @@ type OpenAIDecider struct {
 	httpClient *http.Client
 }
 
-func NewOpenAIDecider(modelName string) (*OpenAIDecider, error) {
-	return newOpenAIDecider(modelName, "")
-}
-
 func newOpenAIDecider(modelName string, baseURL string) (*OpenAIDecider, error) {
 	key, err := requireAPIKey(enums.ModelProviderOpenAI)
 	if err != nil {

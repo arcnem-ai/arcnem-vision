@@ -68,7 +68,7 @@ func TestOpenRouterDataPolicy(t *testing.T) {
 	}
 
 	t.Setenv("OPENROUTER_DATA_POLICY", "strict")
-	if _, err := NewOpenRouterClient("vendor/model"); err == nil || err.Error() != "OPENROUTER_DATA_POLICY must be zdr, deny or allow" {
+	if _, err := newOpenRouterClient("vendor/model", ""); err == nil || err.Error() != "OPENROUTER_DATA_POLICY must be zdr, deny or allow" {
 		t.Fatalf("a wrong policy must not be replaced: %v", err)
 	}
 }

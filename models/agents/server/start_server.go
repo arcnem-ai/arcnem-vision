@@ -28,13 +28,7 @@ func StartServer() error {
 	}
 	sentry.Close()
 
-	router := gin.Default()
-
-	router.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"status": "ok",
-		})
-	})
+	router := newRouter()
 
 	ctx := context.Background()
 
@@ -70,4 +64,20 @@ func StartServer() error {
 	go clients.SyncInngestFunctions(ctx, inngestHandler)
 
 	return router.Run()
+}
+
+// newRouter answers the health probe and logs every request that is not routine.
+// The probe and Inngest call all day, so their successful calls are left out.
+func newRouter() *gin.Engine {
+	router := gin.New()
+	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: func(c *gin.Context) bool {
+		path := c.Request.URL.Path
+		return c.Writer.Status() < http.StatusBadRequest && (path == "/health" || path == clients.InngestServePath)
+	}}), gin.Recovery())
+	router.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"status": "ok",
+		})
+	})
+	return router
 }

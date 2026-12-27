@@ -50,7 +50,7 @@ func TestLiveOpenRouter(t *testing.T) {
 		t.Run(modelName, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
-			model, err := clients.NewOpenRouterClient(modelName)
+			model, err := liveModel("OPENROUTER", modelName)
 			if err != nil {
 				t.Fatal(err)
 			}

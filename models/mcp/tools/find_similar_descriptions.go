@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,10 +38,7 @@ func RegisterFindSimilarDescriptions(server *mcp.Server) error {
 		}
 
 		out := FindSimilarOutput{Matches: results}
-		outJSON, _ := json.Marshal(out)
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: string(outJSON)}},
-		}, out, nil
+		return nil, out, nil
 	})
 
 	return nil

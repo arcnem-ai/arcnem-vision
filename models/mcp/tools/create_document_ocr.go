@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -100,10 +99,7 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 
 		publishDashboardOCREvent(ctx, *sourceDocument)
 
-		outJSON, _ := json.Marshal(out)
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: string(outJSON)}},
-		}, out, nil
+		return nil, out, nil
 	})
 
 	return nil

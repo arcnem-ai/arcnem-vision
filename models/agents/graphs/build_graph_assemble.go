@@ -11,8 +11,7 @@ type supervisorInfo struct {
 }
 
 type conditionInfo struct {
-	snapshotNode *SnapshotNode
-	result       *ConditionRoutingResult
+	result *ConditionRoutingResult
 }
 
 func collectRoutingNodeInfo(
@@ -77,7 +76,7 @@ func collectRoutingNodeInfo(
 					)
 				}
 			}
-			conditions[node.Node.NodeKey] = &conditionInfo{snapshotNode: node}
+			conditions[node.Node.NodeKey] = &conditionInfo{}
 		}
 	}
 

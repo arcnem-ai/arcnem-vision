@@ -45,10 +45,6 @@ type GoogleClient struct {
 	model   string
 }
 
-func NewGoogleClient(modelName string) (*GoogleClient, error) {
-	return newGoogleClient(modelName, "")
-}
-
 func newGoogleClient(modelName string, baseURL string) (*GoogleClient, error) {
 	key, err := requireAPIKey(enums.ModelProviderGoogle)
 	if err != nil {
@@ -72,8 +68,6 @@ func (m *GoogleClient) Call(ctx context.Context, prompt string, options ...llms.
 	}
 	return r.Choices[0].Content, nil
 }
-
-func (m *GoogleClient) SupportsReasoning() bool { return true }
 
 // ValidateGeneration refuses what no Gemini model has. A model record's
 // reasoning_efforts says which of the others one model has.

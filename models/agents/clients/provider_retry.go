@@ -3,7 +3,6 @@ package clients
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,8 +87,7 @@ func (m *retryingModel) GenerateContent(
 	// Every node's request passes here, so no text or tool result can take a
 	// storage link to a provider.
 	messages = withoutStorageLinks(messages)
-	requestBytes, requestHash := messageFingerprint(messages)
-	return runProviderCall(ctx, m.providerCallMetadata, requestBytes, requestHash, func(ctx context.Context) (*llms.ContentResponse, error) {
+	return runProviderCall(ctx, m.providerCallMetadata, func(ctx context.Context) (*llms.ContentResponse, error) {
 		return m.model.GenerateContent(ctx, messages, options...)
 	})
 }
@@ -100,22 +98,14 @@ func (m *retryingModel) Call(
 	options ...llms.CallOption,
 ) (string, error) {
 	prompt = s3.RemoveLinks(prompt)
-	hash := sha256.Sum256([]byte(prompt))
-	return runProviderCall(ctx, m.providerCallMetadata, len(prompt), fmt.Sprintf("%x", hash), func(ctx context.Context) (string, error) {
+	return runProviderCall(ctx, m.providerCallMetadata, func(ctx context.Context) (string, error) {
 		return m.model.Call(ctx, prompt, options...)
 	})
-}
-
-func (m *retryingModel) SupportsReasoning() bool {
-	reasoningModel, ok := m.model.(llms.ReasoningModel)
-	return ok && reasoningModel.SupportsReasoning()
 }
 
 func runProviderCall[T any](
 	ctx context.Context,
 	model providerCallMetadata,
-	requestBytes int,
-	requestHash string,
 	call func(context.Context) (T, error),
 ) (T, error) {
 	var zero T
@@ -127,7 +117,7 @@ func runProviderCall[T any](
 		result, err := call(callCtx)
 		status, retryable := classifyProviderError(ctx, err)
 		log.Printf(
-			"provider request execution=%q node=%q provider=%q model=%q attempt=%d max_attempts=%d status=%q%s latency_ms=%d request_bytes=%d request_sha256=%s",
+			"provider request execution=%q node=%q provider=%q model=%q attempt=%d max_attempts=%d status=%q%s latency_ms=%d",
 			diagnosticValue(executionID),
 			diagnosticValue(model.node),
 			diagnosticValue(model.provider),
@@ -137,8 +127,6 @@ func runProviderCall[T any](
 			status,
 			errorCodeField(err),
 			time.Since(startedAt).Milliseconds(),
-			requestBytes,
-			requestHash,
 		)
 		if err == nil {
 			return result, nil
@@ -255,9 +243,8 @@ func (d *retryingDecider) Decide(ctx context.Context, request DecisionRequest) (
 	if request.JSON != nil {
 		request.JSON = json.RawMessage(s3.RemoveLinks(string(request.JSON)))
 	}
-	requestBytes, requestHash := decisionFingerprint(request)
 	var lastErr error
-	result, err := runProviderCall(ctx, d.providerCallMetadata, requestBytes, requestHash, func(ctx context.Context) (*DecisionResult, error) {
+	result, err := runProviderCall(ctx, d.providerCallMetadata, func(ctx context.Context) (*DecisionResult, error) {
 		result, err := d.decider.Decide(ctx, request)
 		lastErr = err
 		return result, err
@@ -274,15 +261,6 @@ func (d *retryingDecider) Decide(ctx context.Context, request DecisionRequest) (
 		return nil, err
 	}
 	return result, nil
-}
-
-func decisionFingerprint(request DecisionRequest) (int, string) {
-	payload, err := json.Marshal(request)
-	if err != nil {
-		return 0, "unavailable"
-	}
-	hash := sha256.Sum256(payload)
-	return len(payload), fmt.Sprintf("%x", hash)
 }
 
 func classifyProviderError(ctx context.Context, err error) (string, bool) {
@@ -334,15 +312,6 @@ func providerHTTPStatus(err error) int {
 		return failure.httpStatus()
 	}
 	return 0
-}
-
-func messageFingerprint(messages []llms.MessageContent) (int, string) {
-	payload, err := json.Marshal(messages)
-	if err != nil {
-		return 0, "unavailable"
-	}
-	hash := sha256.Sum256(payload)
-	return len(payload), fmt.Sprintf("%x", hash)
 }
 
 func diagnosticValue(value string) string {
