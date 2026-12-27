@@ -770,6 +770,63 @@ describe("rules of the agents", () => {
 		}
 	});
 
+	test("rejects a pattern that the agents cannot compile", () => {
+		for (const pattern of [
+			"^(?=.*\\d).+$",
+			"(?<!a)b",
+			"(a)\\1",
+			"\\u0041",
+			"(open",
+			"a{1001}",
+		]) {
+			const property = { type: "string", pattern };
+			expect(save(withProperty(property))).toThrow(
+				/"value" "pattern" must be a regular expression that Go supports/,
+			);
+			expect(save(withProperty({ type: "array", items: property }))).toThrow(
+				/"value\[\]" "pattern"/,
+			);
+		}
+		// Go supports these; the regular expressions of JavaScript do not.
+		for (const pattern of ["", "(?i)^yes$", "(?P<year>\\d{4})", "\\Aa\\z"]) {
+			expect(save(withProperty({ type: "string", pattern }))).not.toThrow();
+		}
+	});
+
+	test("rejects a node that leads nowhere", () => {
+		const graph = (nodeType: string, edges: [string, string][]) => ({
+			name: "Dead end",
+			entryNode: "start",
+			nodes: [
+				worker("start"),
+				{
+					...worker("stop"),
+					nodeType,
+					...(nodeType === "tool" ? { modelId: null, toolIds: [toolId] } : {}),
+				},
+			],
+			edges: edges.map(([fromNode, toNode]) => ({ fromNode, toNode })),
+		});
+		for (const nodeType of ["worker", "tool"]) {
+			const deadEnd = graph(nodeType, [
+				["start", "END"],
+				["start", "stop"],
+			]);
+			expect(() => normalizeGraphData(deadEnd)).toThrow(
+				'Node "stop" leads nowhere. Connect it to another node or to END.',
+			);
+			expect(parseWorkflowTemplateSnapshot(deadEnd)?.name).toBe("Dead end");
+			expect(() =>
+				normalizeGraphData(
+					graph(nodeType, [
+						["start", "stop"],
+						["stop", "END"],
+					]),
+				),
+			).not.toThrow();
+		}
+	});
+
 	const twoSupervisors = {
 		name: "Shared worker",
 		entryNode: "first",

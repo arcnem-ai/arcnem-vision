@@ -82,6 +82,10 @@ func buildGraphWithModelFactory(
 		return nil, err
 	}
 
+	if err := validateNoDeadEnds(agentGraphSnapshot, supervisors, conditions, supervisorMembers); err != nil {
+		return nil, err
+	}
+
 	// If any supervisor exists, auto-register the message AppendReducer
 	// so workers and supervisors can share conversation history.
 	if len(supervisors) > 0 {

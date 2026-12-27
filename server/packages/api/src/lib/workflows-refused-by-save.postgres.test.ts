@@ -53,6 +53,31 @@ const WORKER_CONFIGS: WorkflowNodeConfig[] = [
 	property({ type: "string", minLength: 1.5 }),
 	property({ type: "string", maxLength: 10 }),
 	property({ type: "string", pattern: null }),
+	property({ type: "string", pattern: "" }),
+	property({ type: "string", pattern: "^(?=.*\\d).+$" }),
+	property({ type: "string", pattern: "a(?!b)" }),
+	property({ type: "string", pattern: "(?<=a)b" }),
+	property({ type: "string", pattern: "(?<!a)b" }),
+	property({ type: "string", pattern: "(a)\\1" }),
+	property({ type: "string", pattern: "(?P<a>a)(?P=a)" }),
+	property({ type: "string", pattern: "(?<a>a)\\k<a>" }),
+	property({ type: "string", pattern: "\\u0041" }),
+	property({ type: "string", pattern: "[\\d\\1]" }),
+	// Go supports these.
+	property({ type: "string", pattern: "\\(?=a" }),
+	property({ type: "string", pattern: "[(?=a)]" }),
+	property({ type: "string", pattern: "[]\\](?=a)]" }),
+	property({ type: "string", pattern: "[[:alpha:](?=]" }),
+	property({ type: "string", pattern: "\\Q(?=\\1\\E\\\\1" }),
+	property({ type: "string", pattern: "(?i)(?P<a>a)(?<b>b)(?:c)(?s-i:.)" }),
+	property({
+		type: "string",
+		pattern: "\\A\\x41\\x{1F600}\\012\\pL\\p{Greek}\\/\\z",
+	}),
+	property({
+		type: "array",
+		items: { type: "string", pattern: "a(?!b)" },
+	}),
 	property({ type: ["string", "null"], enum: ["low", null] }),
 	property({ type: "integer", enum: [1] }),
 	property({ type: "number", minimum: 0.5, maximum: 1 }),
@@ -138,7 +163,23 @@ describePostgres("the query for stored workflows that a save refuses", () => {
 						],
 						[{ fromNode: "first", toNode: "second" }],
 					);
+				const fork = (second: object, edges: string[][] = []) =>
+					graph(
+						[node("first"), node("second", second)],
+						[["first", "END"], ["first", "second"], ...edges].map(
+							([fromNode = "", toNode = ""]) => ({ fromNode, toNode }),
+						),
+					);
+				const toolNode = {
+					nodeType: "tool",
+					modelId: null,
+					toolIds: [tools.createDocOCR],
+				};
 				const both = [
+					fork({}),
+					fork({}, [["second", "END"]]),
+					fork(toolNode),
+					fork(toolNode, [["second", "END"]]),
 					...WORKER_CONFIGS.map((config) => graph([node("first", { config })])),
 					supervisors("shared"),
 					supervisors("other"),

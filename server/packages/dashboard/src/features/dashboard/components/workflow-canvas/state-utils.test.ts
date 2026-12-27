@@ -291,7 +291,10 @@ describe("validateCanvasGraph", () => {
 					config: {},
 				},
 			],
-			edges: [{ fromNode: "worker_a", toNode: "END" }],
+			edges: [
+				{ fromNode: "worker_a", toNode: "END" },
+				{ fromNode: "save_summary", toNode: "END" },
+			],
 			modelCatalog: baseModelCatalog,
 			toolCatalog: [
 				{
@@ -686,6 +689,18 @@ describe("the canvas and the API refuse the same graphs", () => {
 				[{ fromNode: "start", toNode: "END" }],
 			),
 		).toMatch(/Unreachable: stray/);
+	});
+
+	test("a node that leads nowhere", () => {
+		expect(
+			validate(
+				[worker("start"), worker("stop")],
+				[
+					{ fromNode: "start", toNode: "END" },
+					{ fromNode: "start", toNode: "stop" },
+				],
+			),
+		).toMatch(/"stop" leads nowhere/);
 	});
 
 	test("an output_schema that a worker cannot read", () => {

@@ -46,6 +46,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
      OR (lower(btrim(type)) = 'embedding' AND provider <> 'OPENAI' AND NOT config ? 'embedding_adapter');
   ```
 - The storage key of the MCP service must be allowed to delete objects. Without that, the picture of a mask whose segmentation was not saved stays in the bucket, and the log says so.
+- **A workflow that cannot run is refused.** Every run of a stored workflow with a node that leads nowhere, or with a `pattern` that Go cannot compile, now fails before its first model call. List them with `server/packages/db/queries/workflows-refused-by-save.sql` and repair them before you deploy the agents.
 
 ### Added
 
@@ -118,6 +119,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **The internal MCP service checks its callers.** It answers only the API and the agents, which send `MCP_INTERNAL_TOKEN`. The organization of a tool call comes from a signed value, and each document and description must belong to it. The image tools take the address of a picture from the document; `temp_url` in a stored workflow stays valid and is not sent.
 - **Package updates.** Better Auth 1.7.31, the MCP TypeScript SDK 2.6, Hono 4.13.27, Zod 4.6.7, Vite 8.4 and undici 8.14.
 - **The adapter comes only from the model's record.** The MCP service no longer guesses it from the provider, the name of the model or `ocr_adapter`.
+- **A workflow that cannot run is refused** when it is saved and when a run starts: one with a node that leads nowhere, or with an `output_schema` `pattern` that Go cannot compile. Before, only a run that reached the node or the field failed.
 
 ### Removed
 

@@ -4,14 +4,19 @@
 --   PGOPTIONS='-c default_transaction_read_only=on' \
 --     psql "$DATABASE_URL" -f workflows-refused-by-save.sql
 --
--- A listed workflow still opens, and it already fails when it runs, except for
--- max_iterations: the agents run it with the highest limit. A listed
--- template still opens, but no workflow can start from it until it is repaired.
+-- A listed workflow still opens. Every run of it fails, except for
+-- max_iterations: the agents run it with the highest limit. Before the agents
+-- refused a node that leads nowhere and an unsupported pattern, only a
+-- run that reached that node or that field failed. A listed template still opens, but no workflow can start from it until it is repaired.
 --
 -- The rules are those of packages/shared/src/dashboard/workflow-agent-rules.ts.
 -- Templates now also go through the catalog check that workflows always had. Of
 -- that check this query covers models, tools and state reducers. It does not
 -- cover the other config values or what a model is able to do.
+--
+-- Of a pattern it lists the syntax that Go does not have: lookaheads,
+-- lookbehinds, back-references and unknown escapes. It does not list other
+-- mistakes, such as a missing parenthesis or [\b], which a save also refuses.
 
 WITH RECURSIVE nodes AS (
 	SELECT 'workflow' AS kind, graph.id, graph.name, graph.organization_id,
@@ -31,6 +36,26 @@ WITH RECURSIVE nodes AS (
 		CASE jsonb_typeof(version.snapshot->'nodes')
 			WHEN 'array' THEN version.snapshot->'nodes' ELSE '[]' END
 	) node
+),
+edges AS (
+	SELECT 'workflow' AS kind, agent_graph_id AS id, from_node FROM agent_graph_edges
+	UNION ALL
+	SELECT 'template', template.id, trim(edge->>'fromNode')
+	FROM agent_graph_templates template
+	JOIN agent_graph_template_versions version ON version.id = template.current_version_id
+	CROSS JOIN LATERAL jsonb_array_elements(
+		CASE jsonb_typeof(version.snapshot->'edges')
+			WHEN 'array' THEN version.snapshot->'edges' ELSE '[]' END
+	) edge
+),
+members AS (
+	SELECT kind, id, node_key AS supervisor, trim(member) AS node_key
+	FROM nodes
+	CROSS JOIN LATERAL jsonb_array_elements_text(
+		CASE jsonb_typeof(config->'members')
+			WHEN 'array' THEN config->'members' ELSE '[]' END
+	) member
+	WHERE node_type = 'supervisor'
 ),
 workers AS (
 	SELECT kind, id, node_key, config->'output_schema' AS output_schema,
@@ -152,16 +177,32 @@ problems AS (
 	WHERE CASE jsonb_typeof(config->'max_iterations')
 		WHEN 'number' THEN (config->>'max_iterations')::numeric > 25 ELSE false END
 	UNION ALL
-	SELECT kind, id, trim(member), format('is a member of several supervisors: %s',
-		string_agg(DISTINCT node_key, ', '))
+	SELECT kind, id, node_key, format('is a member of several supervisors: %s',
+		string_agg(DISTINCT supervisor, ', '))
+	FROM members
+	GROUP BY kind, id, node_key
+	HAVING count(DISTINCT supervisor) > 1
+	UNION ALL
+	SELECT kind, id, node_key, 'leads nowhere'
 	FROM nodes
-	CROSS JOIN LATERAL jsonb_array_elements_text(
-		CASE jsonb_typeof(config->'members')
-			WHEN 'array' THEN config->'members' ELSE '[]' END
-	) member
-	WHERE node_type = 'supervisor'
-	GROUP BY kind, id, trim(member)
-	HAVING count(DISTINCT node_key) > 1
+	WHERE node_type NOT IN ('supervisor', 'condition')
+		AND (kind, id, node_key) NOT IN (SELECT kind, id, node_key FROM members)
+		AND NOT EXISTS (SELECT FROM edges WHERE edges.kind = nodes.kind
+			AND edges.id = nodes.id AND edges.from_node = nodes.node_key)
+	UNION ALL
+	SELECT kind, id, node_key,
+		format('output_schema "%s" has a pattern that Go does not support', path)
+	FROM fields
+	-- Without quoted text and escaped punctuation, every backslash starts an
+	-- escape with a letter or a digit. In the groups, brackets are only text.
+	CROSS JOIN LATERAL regexp_replace(field->>'pattern',
+		'\\Q(?:(?!\\E).)*(?:\\E)?|\\[^[:alnum:]]', '_', 'g') escapes
+	CROSS JOIN LATERAL regexp_replace(escapes,
+		'\[\^?\]?(?:\[:\^?[a-z]+:\]|[^]])*\]', '_', 'g') groups
+	WHERE NOT is_root AND jsonb_typeof(field) = 'object'
+		AND jsonb_typeof(field->'pattern') = 'string'
+		AND (escapes ~ '\\(?![dDsSwWbBAzafnrtvpP0]|[1-7][0-7]|x[[:xdigit:]]{2}|x\{[[:xdigit:]]+\})'
+			OR groups ~ '\(\?(?!P?<\w+>|[imsU]*(?:-[imsU]+)?[:)])')
 	UNION ALL
 	SELECT kind, id, node_key, 'the model is not in the catalog or does not fit the node'
 	FROM nodes
