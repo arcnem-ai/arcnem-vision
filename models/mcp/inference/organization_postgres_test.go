@@ -13,7 +13,7 @@ import (
 // document its arguments name.
 func TestToolsServeOnlyTheSignedOrganizationPostgres(t *testing.T) {
 	w := newWriteOnceTest(t)
-	w.exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', ?, '', 'embedding', 768, ?::jsonb)", storedModels["clip"].name, storedModels["clip"].migrated)
+	w.exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', ?, '', 'embedding', 768, ?::jsonb)", storedModels["clip"].name, storedModels["clip"].config)
 	w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('OPENAI', 'writer', '', 'chat', '{}')")
 	w.exec("ALTER TABLE document_descriptions ADD COLUMN model_id uuid, ADD COLUMN text text, ADD COLUMN created_at timestamp DEFAULT now(), ADD COLUMN updated_at timestamp DEFAULT now(), ADD UNIQUE (document_id, model_id)")
 	w.exec("CREATE TABLE projects (id uuid, name text)")

@@ -11,12 +11,15 @@ import * as schema from "./schema";
 const databaseURL = process.env.TEST_DATABASE_URL;
 const describePostgres = databaseURL ? describe : describe.skip;
 
-const migration = readFileSync(
-	new URL("./migrations/0020_model-inference-adapters.sql", import.meta.url),
-	"utf8",
-).split("--> statement-breakpoint");
+const statementsOf = (file: string) =>
+	readFileSync(
+		new URL(`./migrations/${file}.sql`, import.meta.url),
+		"utf8",
+	).split("--> statement-breakpoint");
+const addNames = statementsOf("0020_model-inference-adapters");
+const removeOldName = statementsOf("0028_remove-ocr-adapter");
 
-// The configs that installations stored before that migration.
+// The configs that installations stored before the first of the two migrations.
 const storedConfigs = {
 	clip: {},
 	semanticSegmentation: {
@@ -45,8 +48,8 @@ const storedConfigs = {
 	},
 } as const;
 
-describePostgres("the model-inference-adapters migration", () => {
-	test("gives the stored image models the catalog's adapter names and changes no other row", async () => {
+describePostgres("the migrations of the adapter names", () => {
+	test("give the stored image models the catalog's configs and change no other row", async () => {
 		const client = drizzle({
 			connection: { connectionString: databaseURL as string },
 			casing: "snake_case",
@@ -73,31 +76,48 @@ describePostgres("the model-inference-adapters migration", () => {
 					config: {},
 				})
 				.onConflictDoNothing();
+			// The first migration does not know this reader, so it stays without a new name.
+			const unnamed = { ocr_adapter: "my_reader" };
+			await db.insert(models).values({
+				provider: "REPLICATE",
+				name: "test/unnamed-reader",
+				type: "ocr",
+				config: unnamed,
+			});
 			const rows = () => db.select().from(models).orderBy(asc(models.id));
-			const migrate = async () => {
-				for (const statement of migration) await db.execute(sql.raw(statement));
+			const migrate = async (statements: string[]) => {
+				for (const statement of statements)
+					await db.execute(sql.raw(statement));
 			};
 
 			const before = await rows();
-			await migrate();
-			const after = await rows();
-
+			await migrate(addNames);
+			const named = await rows();
 			for (const key of keys) {
-				const stored: Record<string, unknown> = storedConfigs[key];
-				// The previous MCP service still reads the old key.
-				const kept =
-					"ocr_adapter" in stored ? { ocr_adapter: stored.ocr_adapter } : {};
-				expect(after.find((row) => row.id === ids[key])?.config).toEqual({
+				expect(named.find((row) => row.id === ids[key])?.config).toEqual({
+					...storedConfigs[key],
 					...CATALOG_MODELS[key].config,
-					...kept,
 				});
+			}
+			await migrate(addNames);
+			expect(await rows()).toEqual(named);
+
+			await migrate(removeOldName);
+			const after = await rows();
+			for (const key of keys) {
+				expect(after.find((row) => row.id === ids[key])?.config).toEqual(
+					CATALOG_MODELS[key].config,
+				);
 			}
 			const imageModels = new Set<string>(keys.map((key) => ids[key]));
 			const others = (list: typeof before) =>
 				list.filter((row) => !imageModels.has(row.id));
 			expect(others(after)).toEqual(others(before));
+			expect(
+				after.find((row) => row.name === "test/unnamed-reader")?.config,
+			).toEqual(unnamed);
 
-			await migrate();
+			await migrate(removeOldName);
 			expect(await rows()).toEqual(after);
 		};
 		try {
