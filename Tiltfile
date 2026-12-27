@@ -16,7 +16,7 @@ dc_resource('storage',
 
 local_resource('inngest',
   # Agents run workflows; the API delivers webhooks.
-  serve_cmd='npx inngest-cli@latest dev -u http://localhost:3020/api/inngest -u http://localhost:3000/api/inngest',
+  serve_cmd='npx -y inngest-cli@latest dev -u http://localhost:3020/api/inngest -u http://localhost:3000/api/inngest',
   resource_deps=['agents'],
   labels=['infrastructure']
 )
@@ -51,7 +51,7 @@ local_resource('db_migrate',
 )
 
 local_resource('introspection',
-  cmd='cd models/db && go run cmd/introspect/main.go',
+  cmd='cd models/db && go run ./cmd/introspect',
   resource_deps=['db_migrate'],
   labels=['database'],
   trigger_mode=TRIGGER_MODE_MANUAL,

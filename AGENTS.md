@@ -30,7 +30,7 @@ Graphs use template/version and instance records. Worker, tool, supervisor, deci
 - Keep application-domain values such as `kind`, `status`, and `visibility` as text in the database and validate allowed values in application code, not enum-style database check constraints.
 - Text search reads the generated columns `search_english` and `search_simple` of descriptions and OCR results. Postgres writes them, so the generated Go models leave them out.
 - Generate a migration again instead of renaming it: Drizzle silently skips one whose time in `_journal.json` is not newer than the last applied one.
-- Seeds are for disposable local data. Do not run seeds or destructive test setup against a shared or production database.
+- Seeds are for disposable local data. `db:seed` refuses a database that is not local unless `SEED_ALLOW_REMOTE_DATABASE=true`. Do not run seeds or destructive test setup against a shared or production database.
 - `server/packages/db/src/workflow-definitions.ts` is the one definition of every example workflow. The local seed creates all of them; the bootstrap adds the ones that are missing, with their fixed IDs, and never changes an existing one. A changed definition therefore does not reach a workflow that already exists.
 
 ## Development

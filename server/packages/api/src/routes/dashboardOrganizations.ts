@@ -1,12 +1,12 @@
 import {
 	createOrganizationInputSchema,
+	createUniqueSlug,
 	getAuthFeatureFlags,
 	switchOrganizationInputSchema,
 } from "@arcnem-vision/shared";
 import { Hono } from "hono";
 import { proxyBetterAuthRequest } from "@/lib/better-auth-proxy";
 import { requireDashboardSessionContext } from "@/lib/dashboard-auth";
-import { createUniqueSlug } from "@/lib/management-utils";
 import { readDisplayName, readValidatedBody } from "@/lib/request-validation";
 import type { HonoServerContext } from "@/types/serverContext";
 

@@ -2,11 +2,16 @@ import { schema } from "@arcnem-vision/db";
 import {
 	createProjectInputSchema,
 	createServiceApiKeyInputSchema,
+	createUniqueSlug,
 	createWorkflowApiKeyInputSchema,
 	DEFAULT_SERVICE_API_KEY_PERMISSIONS,
 	DEFAULT_WORKFLOW_API_KEY_PERMISSIONS,
 	type GeneratedServiceAPIKey,
 	type GeneratedWorkflowAPIKey,
+	generatePlainAPIKey,
+	getAPIKeyPrefix,
+	getAPIKeyStart,
+	hashAPIKey,
 	setProjectArchivedInputSchema,
 	updateServiceApiKeyInputSchema,
 	updateWorkflowApiKeyInputSchema,
@@ -14,13 +19,6 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
-import {
-	createUniqueSlug,
-	generatePlainAPIKey,
-	getAPIKeyPrefix,
-	getAPIKeyStart,
-	hashAPIKey,
-} from "@/lib/management-utils";
 import { readDisplayName, readValidatedBody } from "@/lib/request-validation";
 import type { HonoServerContext } from "@/types/serverContext";
 

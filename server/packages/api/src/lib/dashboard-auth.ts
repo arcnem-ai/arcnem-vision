@@ -14,7 +14,6 @@ export type DashboardSessionOrganization = {
 
 export type DashboardSessionContext = {
 	source: "cookie" | "fallback" | "none";
-	sessionPreview: string | null;
 	session: {
 		id: string;
 		userId: string;
@@ -46,7 +45,6 @@ export async function getDashboardSessionContext(
 	if (!session || !user) {
 		return {
 			source: "none",
-			sessionPreview: null,
 			session: null,
 			user: null,
 			organizationId: null,
@@ -80,7 +78,6 @@ export async function getDashboardSessionContext(
 
 	return {
 		source,
-		sessionPreview: session.token ? `${session.token.slice(0, 10)}...` : null,
 		session: {
 			id: session.id,
 			userId: session.userId,

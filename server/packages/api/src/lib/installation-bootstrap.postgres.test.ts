@@ -4,8 +4,8 @@ import { schema } from "@arcnem-vision/db";
 import { CATALOG_MODELS, CATALOG_TOOLS } from "@arcnem-vision/db/catalog";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { EXAMPLE_WORKFLOWS } from "@arcnem-vision/db/workflow-definitions";
-import { and, eq, inArray, TransactionRollbackError } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { and, eq, inArray } from "drizzle-orm";
+import { withRollback } from "@/testing/with-rollback";
 import {
 	bootstrapInstallation,
 	requireFirstOwnerSettings,
@@ -16,24 +16,6 @@ import { getWorkflow } from "./workflow-operations";
 // Every test runs in a transaction that is rolled back.
 const databaseURL = process.env.TEST_DATABASE_URL;
 const describePostgres = databaseURL ? describe : describe.skip;
-
-async function withRollback(fn: (db: PGDB) => Promise<void>) {
-	const db = drizzle({
-		connection: { connectionString: databaseURL },
-		casing: "snake_case",
-		schema,
-	}) as PGDB;
-	try {
-		await db.transaction(async (tx) => {
-			await fn(tx as unknown as PGDB);
-			tx.rollback();
-		});
-	} catch (error) {
-		if (!(error instanceof TransactionRollbackError)) throw error;
-	} finally {
-		await db.$client.end();
-	}
-}
 
 // The shared test database may already hold owners. Removing their
 // memberships inside the rolled-back transaction gives an install with no owner. A

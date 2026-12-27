@@ -5,7 +5,6 @@ export type {
 	DocumentNeighbors,
 	DocumentPublication,
 	DocumentResult,
-	JSONValue,
 } from "@arcnem-vision/shared";
 
 export type DocumentItem = {

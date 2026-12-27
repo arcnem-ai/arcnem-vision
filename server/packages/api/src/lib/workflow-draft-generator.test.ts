@@ -238,34 +238,6 @@ describe("workflow draft generator helpers", () => {
 		expect(() => draftWith("send_email")).toThrow(/unknown tool/i);
 	});
 
-	test("fails clearly when a requested tool is unavailable", () => {
-		expect(() =>
-			materializeGeneratedWorkflowDraft({
-				generated: parseGeneratedPlan({
-					name: "Email Workflow",
-					description: "Try to email a summary.",
-					entryNode: "send_email",
-					nodes: [
-						{
-							nodeKey: "send_email",
-							nodeType: "tool",
-							inputKey: "",
-							outputKey: "",
-							tools: ["send_email"],
-							inputMappingEntries: [],
-							inputParamEntries: [],
-							outputMappingEntries: [],
-						},
-					],
-					edges: [{ fromNode: "send_email", toNode: "END" }],
-				}),
-				modelCatalog,
-				toolCatalog,
-				executionModelCatalog: [...executionModelCatalog],
-			}),
-		).toThrow(/unknown tool/i);
-	});
-
 	test("accepts a generated condition router", () => {
 		const draft = materializeGeneratedWorkflowDraft({
 			generated: parseGeneratedPlan({

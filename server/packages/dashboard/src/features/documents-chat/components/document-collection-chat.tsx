@@ -1,3 +1,5 @@
+import type { DocumentChatCitation } from "@arcnem-vision/shared";
+import { assistantSourcesEventSchema } from "@arcnem-vision/shared";
 import { fetchServerSentEvents, useChat } from "@tanstack/ai-react";
 import {
 	Loader2,
@@ -18,8 +20,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
-import type { DocumentChatCitation } from "@/features/documents-chat/types";
-import { assistantSourcesEventSchema } from "@/features/documents-chat/types";
 import { cn } from "@/lib/utils";
 
 const starterPrompts = [

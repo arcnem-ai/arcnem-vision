@@ -65,10 +65,6 @@ export const serviceUploadPresignRequestSchema = z.object({
 	visibility: z.enum(["private", "org", "public"]).optional(),
 });
 
-export type ServiceUploadPresignRequest = z.infer<
-	typeof serviceUploadPresignRequestSchema
->;
-
 export const serviceUploadPresignResponseSchema = z.object({
 	presignedUploadId: z.string().min(1),
 	objectKey: z.string().min(1),
@@ -77,10 +73,6 @@ export const serviceUploadPresignResponseSchema = z.object({
 	maxSizeBytes: z.number().int().positive(),
 	expiresInSeconds: z.number().int().positive(),
 });
-
-export type ServiceUploadPresignResponse = z.infer<
-	typeof serviceUploadPresignResponseSchema
->;
 
 export const SERVICE_IDEMPOTENCY_KEY_MAX_LENGTH = 200;
 
@@ -95,19 +87,11 @@ export const serviceUploadAcknowledgeRequestSchema = z.object({
 	idempotencyKey: serviceIdempotencyKeySchema.optional(),
 });
 
-export type ServiceUploadAcknowledgeRequest = z.infer<
-	typeof serviceUploadAcknowledgeRequestSchema
->;
-
 export const serviceUploadAcknowledgeResponseSchema = z.object({
 	status: z.literal("verified"),
 	documentId: z.string().min(1),
 	presignedUploadId: z.string().min(1),
 });
-
-export type ServiceUploadAcknowledgeResponse = z.infer<
-	typeof serviceUploadAcknowledgeResponseSchema
->;
 
 export const serviceWorkflowExecutionRequestSchema = z
 	.object({
@@ -153,18 +137,10 @@ export const serviceWorkflowExecutionItemSchema = z.object({
 	finalState: jsonValueSchema.nullable(),
 });
 
-export type ServiceWorkflowExecutionItem = z.infer<
-	typeof serviceWorkflowExecutionItemSchema
->;
-
 export const serviceDocumentVisibilityUpdateSchema = z.object({
 	documentIds: z.array(idInput("documentIds")).min(1),
 	visibility: z.enum(["private", "org", "public"]),
 });
-
-export type ServiceDocumentVisibilityUpdate = z.infer<
-	typeof serviceDocumentVisibilityUpdateSchema
->;
 
 export const serviceDocumentSearchRequestSchema = z.object({
 	query: z.string().trim().min(1),
@@ -172,16 +148,8 @@ export const serviceDocumentSearchRequestSchema = z.object({
 	limit: z.number().int().positive().max(8).optional(),
 });
 
-export type ServiceDocumentSearchRequest = z.infer<
-	typeof serviceDocumentSearchRequestSchema
->;
-
 export const serviceDocumentSearchResponseSchema =
 	searchDocumentsInScopeOutputSchema;
-
-export type ServiceDocumentSearchResponse = z.infer<
-	typeof serviceDocumentSearchResponseSchema
->;
 
 export const serviceDocumentItemSchema = z.object({
 	id: z.string().min(1),
@@ -204,25 +172,15 @@ export const serviceDocumentsResponseSchema = z.object({
 	nextCursor: z.string().nullable(),
 });
 
-export type ServiceDocumentsResponse = z.infer<
-	typeof serviceDocumentsResponseSchema
->;
-
 export const serviceErrorResponseSchema = z.object({
 	message: z.string().min(1),
 });
-
-export type ServiceErrorResponse = z.infer<typeof serviceErrorResponseSchema>;
 
 export const serviceDocumentSelectionErrorSchema =
 	serviceErrorResponseSchema.extend({
 		missingDocumentIds: z.array(z.string().min(1)).optional(),
 		maxDocumentCount: z.number().int().positive().optional(),
 	});
-
-export type ServiceDocumentSelectionError = z.infer<
-	typeof serviceDocumentSelectionErrorSchema
->;
 
 export const serviceWorkflowSummarySchema = z.object({
 	id: z.string().min(1),
@@ -232,14 +190,6 @@ export const serviceWorkflowSummarySchema = z.object({
 	updatedAt: z.string().min(1),
 });
 
-export type ServiceWorkflowSummary = z.infer<
-	typeof serviceWorkflowSummarySchema
->;
-
 export const serviceWorkflowsResponseSchema = z.object({
 	workflows: z.array(serviceWorkflowSummarySchema),
 });
-
-export type ServiceWorkflowsResponse = z.infer<
-	typeof serviceWorkflowsResponseSchema
->;

@@ -62,5 +62,3 @@ export const getRunsQuerySchema = z.object({
 	// Only the runs that a failing workflow's notice counts.
 	failingWorkflowId: idInput("failingWorkflow").optional(),
 });
-
-export type GetRunsQuery = z.infer<typeof getRunsQuerySchema>;

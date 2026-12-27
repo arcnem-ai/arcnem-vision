@@ -5,10 +5,13 @@ import {
 	createWorkflowTemplateSnapshot,
 	DEFAULT_SERVICE_API_KEY_PERMISSIONS,
 	DEFAULT_WORKFLOW_API_KEY_PERMISSIONS,
+	hashAPIKey,
 } from "@arcnem-vision/shared";
 import { S3Client } from "bun";
 import { eq, sql } from "drizzle-orm";
 import { type CatalogIds, ensureCatalog } from "./src/catalog";
+import { DB_ENV_VAR } from "./src/env/dbEnvVar";
+import { getDBEnvVar } from "./src/env/getDBEnvVar";
 import {
 	agentGraphRunSteps,
 	agentGraphRuns,
@@ -28,6 +31,7 @@ import {
 	webhookDeliveryAttempts,
 	webhookEndpoints,
 } from "./src/schema";
+import { assertSeedTargetAllowed } from "./src/seed-target";
 import { getDB } from "./src/server";
 import {
 	buildWorkflowDraft,
@@ -279,15 +283,6 @@ const seedWebhookBody = (run: {
 		},
 	});
 
-const hashApiKey = async (key: string): Promise<string> => {
-	const digest = await crypto.subtle.digest(
-		"SHA-256",
-		new TextEncoder().encode(key),
-	);
-
-	return Buffer.from(digest).toString("base64url");
-};
-
 const createDeterministicEmbedding = (
 	seed: string,
 	dim = seedDocumentEmbeddingDim,
@@ -442,15 +437,18 @@ const shareAsTemplate = async (
 };
 
 const seed = async () => {
-	const hashedPipelineApiKey = await hashApiKey(plainPipelineApiKey);
-	const hashedQualityReviewApiKey = await hashApiKey(plainQualityReviewApiKey);
-	const hashedSegmentationApiKey = await hashApiKey(plainSegmentationApiKey);
-	const hashedSemanticSegmentationApiKey = await hashApiKey(
+	// Before the first write: the storage uploads come before the database.
+	assertSeedTargetAllowed(getDBEnvVar(DB_ENV_VAR.DATABASE_URL));
+
+	const hashedPipelineApiKey = await hashAPIKey(plainPipelineApiKey);
+	const hashedQualityReviewApiKey = await hashAPIKey(plainQualityReviewApiKey);
+	const hashedSegmentationApiKey = await hashAPIKey(plainSegmentationApiKey);
+	const hashedSemanticSegmentationApiKey = await hashAPIKey(
 		plainSemanticSegmentationApiKey,
 	);
-	const hashedOCRConditionApiKey = await hashApiKey(plainOCRConditionApiKey);
-	const hashedOCRSupervisorApiKey = await hashApiKey(plainOCRSupervisorApiKey);
-	const hashedServiceApiKey = await hashApiKey(plainServiceApiKey);
+	const hashedOCRConditionApiKey = await hashAPIKey(plainOCRConditionApiKey);
+	const hashedOCRSupervisorApiKey = await hashAPIKey(plainOCRSupervisorApiKey);
+	const hashedServiceApiKey = await hashAPIKey(plainServiceApiKey);
 	const { bucket, client: s3Client } = getSeedS3Client();
 	const seedWebhookSigningSecretCiphertext = encryptSeedSigningSecret(
 		seedWebhookSigningSecret,
@@ -2262,11 +2260,16 @@ const seed = async () => {
 					projectId: project.id,
 					apiKeyId: serviceApiKey.id,
 					status: run.status,
+					// The shape of a service run: the pages of the pictures read
+					// the documents from the scope.
 					initialState: {
 						source: "seed service integration",
-						document_ids: seedDocumentsWithIds
-							.filter((document) => document.slug === run.slug)
-							.map((document) => document.documentId),
+						project_id: project.id,
+						scope: {
+							documentIds: seedDocumentsWithIds
+								.filter((document) => document.slug === run.slug)
+								.map((document) => document.documentId),
+						},
 					},
 					finalState: run.verdict
 						? { quality_review: `Verdict: ${run.verdict}` }
@@ -2465,9 +2468,6 @@ const seed = async () => {
 	console.log(`Session Token (dashboard): ${result.dashboardSession.token}`);
 	console.log(
 		`Session Expires At: ${result.dashboardSession.expiresAt.toISOString()}`,
-	);
-	console.log(
-		"Use this raw session token as DASHBOARD_SESSION_TOKEN in the API env for local debug session bootstrap.",
 	);
 	console.log(
 		`Organization: ${result.organization.slug} (${result.organization.id})`,

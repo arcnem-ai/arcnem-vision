@@ -6,9 +6,9 @@ import {
 	type DocumentFindings,
 	documentFindingsResponseSchema,
 } from "@arcnem-vision/shared";
-import { sql, TransactionRollbackError } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { sql } from "drizzle-orm";
 import { Hono } from "hono";
+import { withRollback } from "@/testing/with-rollback";
 import type { HonoServerContext } from "@/types/serverContext";
 import recorded from "../../../../../../models/mcp/inference/testdata/findings.json";
 
@@ -23,24 +23,6 @@ beforeAll(async () => {
 	process.env.S3_BUCKET ??= "test-bucket";
 	({ dashboardDocumentsRouter } = await import("../dashboardDocuments"));
 });
-
-async function withRollback(fn: (db: PGDB) => Promise<void>) {
-	const db = drizzle({
-		connection: { connectionString: databaseURL },
-		casing: "snake_case",
-		schema,
-	}) as PGDB;
-	try {
-		await db.transaction(async (tx) => {
-			await fn(tx as unknown as PGDB);
-			tx.rollback();
-		});
-	} catch (error) {
-		if (!(error instanceof TransactionRollbackError)) throw error;
-	} finally {
-		await db.$client.end();
-	}
-}
 
 async function seedOrganization(db: PGDB, userId: string) {
 	const [organization] = await db

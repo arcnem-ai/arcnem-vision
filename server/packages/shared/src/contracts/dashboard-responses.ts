@@ -18,12 +18,6 @@ export const projectSummarySchema = z.object({
 	slug: z.string().min(1),
 });
 
-export const workflowApiKeyResponseSchema = z.object({
-	id: z.string().min(1),
-	name: z.string().min(1),
-	agentGraphId: z.string().min(1),
-});
-
 export const archiveStateResponseSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
@@ -37,8 +31,6 @@ export const apiKeyUpdateResponseSchema = z.object({
 });
 
 export const generatedApiKeyResponseSchema = generatedApiKeySchema;
-export const generatedWorkflowApiKeyResponseSchema = generatedApiKeySchema;
-export const generatedServiceApiKeyResponseSchema = generatedApiKeySchema;
 
 export const workflowTemplateCreatedResponseSchema = z.object({
 	id: z.string().min(1),

@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { hashAPIKey } from "@arcnem-vision/shared";
-import { eq, TransactionRollbackError } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/node-postgres";
+import { eq } from "drizzle-orm";
+import { withRollback } from "@/testing/with-rollback";
 import { verifyAndConsumeAPIKey } from "./api-keys";
 
 // TEST_DATABASE_URL enables this check against a migrated PostgreSQL database.
@@ -14,24 +14,6 @@ const describePostgres = databaseURL ? describe : describe.skip;
 
 const start = new Date("2026-04-16T00:00:00.000Z");
 const after = (seconds: number) => new Date(start.getTime() + seconds * 1000);
-
-async function withRollback(fn: (db: PGDB) => Promise<void>) {
-	const db = drizzle({
-		connection: { connectionString: databaseURL },
-		casing: "snake_case",
-		schema,
-	}) as PGDB;
-	try {
-		await db.transaction(async (tx) => {
-			await fn(tx as unknown as PGDB);
-			tx.rollback();
-		});
-	} catch (error) {
-		if (!(error instanceof TransactionRollbackError)) throw error;
-	} finally {
-		await db.$client.end();
-	}
-}
 
 async function seedKey(
 	db: PGDB,

@@ -24,19 +24,12 @@ export const WEBHOOK_ATTEMPT_ERROR_CATEGORIES = [
 	"network",
 ] as const;
 
-export type WebhookEndpointStatus = (typeof WEBHOOK_ENDPOINT_STATUSES)[number];
-export type WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number];
-export type WebhookAttemptOutcome = (typeof WEBHOOK_ATTEMPT_OUTCOMES)[number];
 export type WebhookAttemptErrorCategory =
 	(typeof WEBHOOK_ATTEMPT_ERROR_CATEGORIES)[number];
 
 export const webhookEndpointCreateRequestSchema = z.object({
 	url: z.string().trim().min(1).max(2048),
 });
-
-export type WebhookEndpointCreateRequest = z.infer<
-	typeof webhookEndpointCreateRequestSchema
->;
 
 export const webhookEndpointSchema = z.object({
 	id: z.string().min(1),

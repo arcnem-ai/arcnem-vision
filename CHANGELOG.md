@@ -2,6 +2,10 @@
 
 Arcnem Vision follows [semantic versioning](https://semver.org/). Before 1.0, minor releases may include breaking changes, which are called out here.
 
+## Unreleased
+
+- **`db:seed` refuses a database that is not local**, because it empties every table it fills. Set `SEED_ALLOW_REMOTE_DATABASE=true` to seed another one.
+
 ## 0.4.0 (2026-12-27)
 
 The dashboard is new: it opens with what needs a person, each picture has a page of its own with its answer and the places on the picture, and a person can say whether an answer is right. Workflows, document chat and drafting run on Claude, Gemini and OpenRouter models beside OpenAI models, and decision nodes also on Gemini Decision and on Jev from TypeSafe AI. Runs end, continue after a restart and say why they failed.

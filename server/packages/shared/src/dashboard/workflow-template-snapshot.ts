@@ -4,6 +4,10 @@ import {
 	normalizeStoredGraphData,
 	normalizeWorkflowFields,
 } from "./workflow-normalization";
+import {
+	isPlainObject,
+	normalizePersistedWorkflowNodeConfig,
+} from "./workflow-normalization-shared";
 
 export type WorkflowTemplateSnapshot = {
 	name: string;
@@ -26,41 +30,6 @@ export type WorkflowTemplateSnapshot = {
 		toNode: string;
 	}>;
 };
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
-		return false;
-	}
-
-	const prototype = Object.getPrototypeOf(value);
-	return prototype === Object.prototype || prototype === null;
-}
-
-export function normalizePersistedWorkflowNodeConfig(
-	config: unknown,
-): WorkflowNodeConfig {
-	if (typeof config === "string") {
-		try {
-			const parsed = JSON.parse(config);
-			if (!isPlainObject(parsed)) {
-				return {};
-			}
-			const normalized = { ...(parsed as WorkflowNodeConfig) };
-			delete normalized.uiPosition;
-			return normalized;
-		} catch {
-			return {};
-		}
-	}
-
-	if (!isPlainObject(config)) {
-		return {};
-	}
-
-	const normalized = { ...(config as WorkflowNodeConfig) };
-	delete normalized.uiPosition;
-	return normalized;
-}
 
 export function normalizeWorkflowStateSchema(
 	stateSchema: unknown,
