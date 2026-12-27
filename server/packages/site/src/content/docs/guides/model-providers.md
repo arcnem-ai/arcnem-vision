@@ -28,7 +28,7 @@ Set the key of each provider you use, on each service that calls it:
 
 `GEMINI_API_KEY` is a Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey). Google Cloud credentials and `GOOGLE_API_KEY` are not read.
 
-Every service starts without provider keys. A missing or refused key is reported when a feature needs it, and the message names the setting, never the key. When the agents have no key for a workflow's model, an upload or dashboard run stops before it appears in the **Runs** tab; look for the message in the agents log.
+Every service starts without provider keys. A missing or refused key is reported when a feature needs it, and the message names the setting, never the key. When the agents have no key for a workflow's model, every run of it fails at once, and its error in the **Runs** tab names the missing setting.
 
 ## Workflows
 

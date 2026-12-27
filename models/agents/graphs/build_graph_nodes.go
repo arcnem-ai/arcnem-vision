@@ -37,7 +37,7 @@ func buildModelClients(
 			node.Model.Version,
 		)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create model client for %s: %w", key, err)
+			return nil, fmt.Errorf("model %s/%s: %w", node.Model.Provider, node.Model.Name, err)
 		}
 
 		modelClients[key] = client
@@ -235,7 +235,7 @@ func buildDecisionGraphNode(snapshotNode *SnapshotNode, newDecider deciderFactor
 	}
 	decider, err := newDecider(snapshotNode.Model)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create decider for %s/%s: %w", snapshotNode.Model.Provider, snapshotNode.Model.Name, err)
+		return nil, fmt.Errorf("model %s/%s: %w", snapshotNode.Model.Provider, snapshotNode.Model.Name, err)
 	}
 	return BuildDecisionNode(snapshotNode, clients.WithDeciderRetry(
 		decider,

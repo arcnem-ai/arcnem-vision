@@ -102,14 +102,6 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 	}
 
 	run, err := step.Run(ctx, "run-graph", func(ctx context.Context) (*uploadGraphRun, error) {
-		builtGraph, err := graphs.BuildGraph(result.GraphSnapshot, mcpClient)
-		if err != nil {
-			return nil, inngestgo.NoRetryError(fmt.Errorf("failed to build graph: %w", err))
-		}
-		if builtGraph == nil {
-			return nil, inngestgo.NoRetryError(fmt.Errorf("built graph is nil"))
-		}
-
 		// Presign here, after the concurrency slot is acquired, so a run that
 		// waited for its slot still gets a URL that has not expired.
 		initialState, err := uploadInitialState(ctx, s3Client, result.Document)
@@ -130,6 +122,13 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 		)
 		if err != nil {
 			return nil, trackerError(err)
+		}
+
+		// Build after the tracker made the run, so a workflow that cannot be
+		// built is a failed run that a person can see.
+		builtGraph, err := graphs.BuildGraph(result.GraphSnapshot, mcpClient)
+		if err != nil {
+			return &uploadGraphRun{RunID: tracker.RunID(), Outcome: graphs.FailedRun(err)}, nil
 		}
 
 		ctx = clients.ContextWithMCPExecutionScope(ctx, db, s3Client, result.Document.OrganizationID, result.Document.ProjectID, []string{result.Document.ID})
