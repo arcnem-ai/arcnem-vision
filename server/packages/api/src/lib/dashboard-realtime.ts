@@ -8,6 +8,10 @@ import {
 import { getRedisClient } from "@/clients/redis";
 import type { APIKeyUsage, VerifiedAPIKey } from "./api-keys";
 
+/** What an event of a run says about its documents: the only one, or nothing. */
+export const onlyDocumentId = (documentIds: string[]) =>
+	documentIds.length === 1 ? documentIds[0] : undefined;
+
 export async function publishDashboardRealtimeEvent(
 	input: DashboardRealtimeEventInput,
 ): Promise<void> {

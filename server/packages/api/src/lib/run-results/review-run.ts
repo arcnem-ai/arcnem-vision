@@ -6,9 +6,13 @@ import {
 	type RunReview,
 } from "@arcnem-vision/shared";
 import { eq, type SQL, sql } from "drizzle-orm";
-import { publishDashboardRealtimeEvent } from "@/lib/dashboard-realtime";
+import {
+	onlyDocumentId,
+	publishDashboardRealtimeEvent,
+} from "@/lib/dashboard-realtime";
 import {
 	type CurrentRun,
+	documentIdsOf,
 	queryRows,
 	reviewOf,
 	runAsJSON,
@@ -71,6 +75,8 @@ export async function reviewRun(
 					: DASHBOARD_REALTIME_REASON.runReviewUndone,
 				organizationId,
 				runId,
+				workflowId: before.workflow_id,
+				documentId: onlyDocumentId(documentIdsOf(before)),
 			}),
 		);
 	}

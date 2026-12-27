@@ -81,7 +81,7 @@ func TestNewRunTrackerClaimsAcceptedRunPostgres(t *testing.T) {
 		t.Run("claims a "+initial+" run", func(t *testing.T) {
 			run := newRun(initial)
 			published = nil
-			tracker, err := NewRunTrackerWithOptions(tx, graphID, "org", nil, RunTrackerOptions{RunID: run})
+			tracker, err := NewRunTrackerWithOptions(tx, graphID, "org", nil, RunTrackerOptions{RunID: run, DocumentID: "document-1"})
 			if err != nil {
 				t.Fatalf("NewRunTrackerWithOptions: %v", err)
 			}
@@ -94,6 +94,9 @@ func TestNewRunTrackerClaimsAcceptedRunPostgres(t *testing.T) {
 			}
 			if len(published) != 1 || published[0].Reason != realtime.DashboardReasonRunCreated || published[0].RunID != run {
 				t.Fatalf("expected one run-created event, got %#v", published)
+			}
+			if published[0].WorkflowID != graphID || published[0].DocumentID != "document-1" {
+				t.Fatalf("the event does not name its workflow and document: %#v", published[0])
 			}
 		})
 	}

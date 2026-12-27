@@ -7,6 +7,7 @@ import {
 import {
 	createContext,
 	type PropsWithChildren,
+	useCallback,
 	useContext,
 	useEffect,
 	useEffectEvent,
@@ -20,19 +21,22 @@ type DashboardRealtimeConnectionState =
 	| "open"
 	| "error";
 
+type EventListener = (event: DashboardRealtimeEvent) => void;
+
 type APIKeyUsage = { requestCount: number; lastRequest: string };
 
 type DashboardRealtimeContextValue = {
 	apiKeyUsage: Record<string, APIKeyUsage>;
 	connectionState: DashboardRealtimeConnectionState;
-	lastEvent: DashboardRealtimeEvent | null;
+	/** Calls the listener for every event until the returned function is called. */
+	listen: (listener: EventListener) => () => void;
 	reconnectCount: number;
 };
 
 const DashboardRealtimeContext = createContext<DashboardRealtimeContextValue>({
 	apiKeyUsage: {},
 	connectionState: "disabled",
-	lastEvent: null,
+	listen: () => () => {},
 	reconnectCount: 0,
 });
 
@@ -60,8 +64,16 @@ export function DashboardRealtimeProvider({
 		useState<DashboardRealtimeConnectionState>(
 			organizationId ? "connecting" : "disabled",
 		);
-	const [lastEvent, setLastEvent] = useState<DashboardRealtimeEvent | null>(
-		null,
+	// Not a state: React keeps only the last of two changes before a render.
+	const [listeners] = useState(() => new Set<EventListener>());
+	const listen = useCallback(
+		(listener: EventListener) => {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		[listeners],
 	);
 	const [reconnectCount, setReconnectCount] = useState(0);
 	// Kept here, because the panel that shows it is not mounted on every tab.
@@ -71,7 +83,6 @@ export function DashboardRealtimeProvider({
 	const hasOpenedRef = useRef(false);
 
 	useEffect(() => {
-		setLastEvent(null);
 		setReconnectCount(0);
 		setAPIKeyUsage({});
 		hasOpenedRef.current = false;
@@ -103,7 +114,7 @@ export function DashboardRealtimeProvider({
 			if (!parsed || parsed.organizationId !== organizationId) {
 				return;
 			}
-			setLastEvent(parsed);
+			for (const listener of [...listeners]) listener(parsed);
 
 			const { apiKeyId, occurredAt, requestCount } = parsed;
 			if (
@@ -127,11 +138,11 @@ export function DashboardRealtimeProvider({
 			eventSource.removeEventListener("dashboard-event", handleDashboardEvent);
 			eventSource.close();
 		};
-	}, [organizationId]);
+	}, [organizationId, listeners]);
 
 	return (
 		<DashboardRealtimeContext.Provider
-			value={{ apiKeyUsage, connectionState, lastEvent, reconnectCount }}
+			value={{ apiKeyUsage, connectionState, listen, reconnectCount }}
 		>
 			{children}
 		</DashboardRealtimeContext.Provider>
@@ -142,21 +153,22 @@ export function useDashboardRealtime() {
 	return useContext(DashboardRealtimeContext);
 }
 
-// Calls the handler once for each new event of the scope, and not for one from
-// before the panel was mounted: a panel catches up by itself when it opens.
+// Calls the handler once for each event of the scope while the panel is mounted.
+// A panel loads by itself when it opens.
 export function useDashboardRealtimeEvent(
 	scope: DashboardRealtimeScope,
 	onEvent: (event: DashboardRealtimeEvent) => void,
 ) {
-	const { lastEvent } = useDashboardRealtime();
-	const handledEventRef = useRef(lastEvent);
+	const { listen } = useDashboardRealtime();
 	const handleEvent = useEffectEvent(onEvent);
 
-	useEffect(() => {
-		if (lastEvent === handledEventRef.current) return;
-		handledEventRef.current = lastEvent;
-		if (lastEvent?.scope === scope) handleEvent(lastEvent);
-	}, [lastEvent, scope]);
+	useEffect(
+		() =>
+			listen((event) => {
+				if (event.scope === scope) handleEvent(event);
+			}),
+		[listen, scope],
+	);
 }
 
 // Calls the handler once after each reconnect, to catch up on missed events.

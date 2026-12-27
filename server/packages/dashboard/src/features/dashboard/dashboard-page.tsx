@@ -8,26 +8,27 @@ import { PictureSearch } from "@/features/dashboard/components/picture-search";
 import { SignIn } from "@/features/dashboard/components/sign-in";
 import { TopBar } from "@/features/dashboard/components/top-bar";
 import { WorkflowCanvasEditor } from "@/features/dashboard/components/workflow-canvas-editor";
-import { DashboardContext } from "@/features/dashboard/dashboard-context";
+import {
+	DashboardContext,
+	type LastLists,
+} from "@/features/dashboard/dashboard-context";
 import { useDashboardPageController } from "@/features/dashboard/dashboard-page-controller";
 import type { DashboardData } from "@/features/dashboard/types";
-import type { DocumentsResponse } from "@/features/documents/types";
 import { DashboardRealtimeProvider } from "@/features/realtime/dashboard-realtime-provider";
-import type { RunsResponse } from "@/features/runs/types";
 
 /** The frame around every section: the top bar, live updates and the editor. */
 export function DashboardPage({
 	dashboard,
-	documents,
-	runs,
 	showArchived,
 }: {
 	dashboard: DashboardData;
-	documents: DocumentsResponse | null;
-	runs: RunsResponse | null;
 	showArchived: boolean;
 }) {
 	const controller = useDashboardPageController(dashboard);
+	const [lastLists] = useState<LastLists>(() => ({
+		documents: new Map(),
+		runs: new Map(),
+	}));
 	const [searchRun, setSearchRun] = useState(0);
 	const role = dashboard.organizations.find(
 		(organization) => organization.id === dashboard.organization?.id,
@@ -75,8 +76,7 @@ export function DashboardPage({
 					<DashboardContext
 						value={{
 							dashboard,
-							documents,
-							runs,
+							lastLists,
 							showArchived,
 							searchRun,
 							library: controller.library,

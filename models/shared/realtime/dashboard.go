@@ -30,15 +30,18 @@ const (
 )
 
 type DashboardEvent struct {
-	Version             int    `json:"version"`
-	Scope               string `json:"scope"`
-	Reason              string `json:"reason"`
-	OrganizationID      string `json:"organizationId"`
-	OccurredAt          string `json:"occurredAt"`
+	Version        int    `json:"version"`
+	Scope          string `json:"scope"`
+	Reason         string `json:"reason"`
+	OrganizationID string `json:"organizationId"`
+	OccurredAt     string `json:"occurredAt"`
+	// DocumentID is, on an event of a run, the only document of the run. A run
+	// of several documents has none.
 	DocumentID          string `json:"documentId,omitempty"`
 	SourceDocumentID    string `json:"sourceDocumentId,omitempty"`
 	SegmentedDocumentID string `json:"segmentedDocumentId,omitempty"`
 	RunID               string `json:"runId,omitempty"`
+	WorkflowID          string `json:"workflowId,omitempty"`
 }
 
 var (

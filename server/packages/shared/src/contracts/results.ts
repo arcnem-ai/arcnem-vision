@@ -193,3 +193,24 @@ export const equalFailuresSchema = z.object({
 });
 
 export type EqualFailures = z.infer<typeof equalFailuresSchema>;
+
+export const getOverviewQuerySchema = z.object({
+	// The start of the day of the person, who can be in any time zone.
+	startOfToday: z.iso.datetime({
+		error: "startOfToday must be a UTC time such as 2026-12-24T00:00:00Z",
+	}),
+	needsLimit: z.number().int().min(1).max(100).optional(),
+});
+
+// Everything that the overview shows, in one answer.
+export const overviewSchema = z.object({
+	// The workflows that fail every time.
+	failing: z.array(failingWorkflowSchema),
+	needsPerson: resultsResponseSchema,
+	read: resultsResponseSchema,
+	// False when nothing was read today: `read` then has the latest before it.
+	isReadToday: z.boolean(),
+	hasPictures: z.boolean(),
+});
+
+export type Overview = z.infer<typeof overviewSchema>;

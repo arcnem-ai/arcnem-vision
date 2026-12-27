@@ -120,6 +120,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Package updates.** Better Auth 1.7.31, the MCP TypeScript SDK 2.6, Hono 4.13.27, Zod 4.6.7, Vite 8.4 and undici 8.14.
 - **The adapter comes only from the model's record.** The MCP service no longer guesses it from the provider, the name of the model or `ocr_adapter`.
 - **A workflow that cannot run is refused** when it is saved and when a run starts: one with a node that leads nowhere, or with an `output_schema` `pattern` that Go cannot compile. Before, only a run that reached the node or the field failed.
+- **The dashboard asks the server less often.** Open pages gather the events of a second, wait while nobody sees them, and reload only what an event can change. `GET /api/dashboard/overview` returns the whole overview in one answer, and the events of runs carry `workflowId` and `documentId`.
 
 ### Removed
 
