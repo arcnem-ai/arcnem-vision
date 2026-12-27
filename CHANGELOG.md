@@ -14,6 +14,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
 - The catalog gains four `ANTHROPIC` chat models and a `TYPESAFE` / `jev-1.16.0` decision model; the local seed and `bun run bootstrap` (part of `deploy:prepare`) add them.
 - To use models through OpenRouter, set `OPENROUTER_API_KEY` on the agents, and on the API if chat or drafting uses them. `OPENROUTER_DATA_POLICY` on both limits which hosts may see your images and text; without it, the strictest value `zdr` applies. The catalog gains no models: add the ones you want in the workflow editor. A Railway deployment from the published template needs both settings on `vision-api` and `vision-agents`.
+- `bun run bootstrap`, which `deploy:prepare` runs, adds seven example workflows to the first organization of the installation. They run only when you use them. Archive the ones that you do not want; the bootstrap does not bring them back.
 
 ### Added
 
@@ -24,6 +25,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Models through OpenRouter.** Worker and supervisor nodes, document chat and workflow drafting accept OpenRouter models. **Add a model from OpenRouter** in the node inspector adds one model by its ID and stores what its hosts can do. A node lists only the models that can do what it needs; saving a workflow and starting a run check the same.
 - **A limit on where images go.** With OpenRouter, a second company and the host it picks see your images. By default requests only go to hosts that OpenRouter lists for zero data retention. The Model Providers guide explains the settings and what a host may still keep.
 - **The model, host and cost of a call.** A node on OpenRouter records which model and host answered, the tokens, and the cost when OpenRouter reports it. Run details show it.
+- **Example workflows in a deployment.** The bootstrap adds the example workflows of the local seed that are missing, and never changes an existing one.
 
 ### Changed
 

@@ -1,15 +1,19 @@
 import { schema } from "@arcnem-vision/db";
-import { ensureCatalog } from "@arcnem-vision/db/catalog";
+import { type CatalogIds, ensureCatalog } from "@arcnem-vision/db/catalog";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { createUniqueSlug, type WorkflowDraft } from "@arcnem-vision/shared";
 import { eq, sql } from "drizzle-orm";
+import {
+	addExampleWorkflows,
+	findFirstOrganization,
+} from "@/lib/example-workflows";
 import { createWorkflow } from "@/lib/workflow-operations";
 
-// Prepares a deployment: the model and tool catalog on every run, and, while the
-// database has no owner, the first owner with an organization, project and one
-// starter workflow. Once any owner exists the owner step is skipped, so the
-// settings are needed only for the first deploy and changing them never creates
-// a second owner.
+// Prepares a deployment: the model and tool catalog and the missing example
+// workflows on every run, and, while the database has no owner, the first owner
+// with an organization, project and one starter workflow. Once any owner exists
+// the owner step is skipped, so the settings are needed only for the first deploy
+// and changing them never creates a second owner.
 
 export type BootstrapSettings = {
 	ownerEmail?: string | null;
@@ -21,7 +25,12 @@ type BootstrapInput = {
 	organizationName: string;
 };
 
-export type BootstrapResult =
+export type BootstrapResult = OwnerResult & {
+	// Names of the example workflows that were missing.
+	addedExamples: string[];
+};
+
+type OwnerResult =
 	| {
 			owner: "created";
 			ownerCreated: boolean;
@@ -30,7 +39,7 @@ export type BootstrapResult =
 			starterWorkflowId: string | null;
 	  }
 	| {
-			// An owner already existed, so nothing but the catalog was touched.
+			// An owner already existed, so its step changed nothing.
 			owner: "skipped";
 			// The configured email when it names none of the existing owners.
 			ignoredOwnerEmail: string | null;
@@ -68,9 +77,7 @@ export function requireFirstOwnerSettings(
 	};
 }
 
-function starterWorkflow(
-	catalog: Awaited<ReturnType<typeof ensureCatalog>>,
-): WorkflowDraft {
+function starterWorkflow(catalog: CatalogIds): WorkflowDraft {
 	const describeModel = catalog.models.gpt41Mini;
 	return {
 		name: "Describe and index images",
@@ -253,6 +260,11 @@ async function bootstrapSerialized(
 			owner: "skipped",
 			ignoredOwnerEmail:
 				configured && !ownerEmails.includes(configured) ? configured : null,
+			addedExamples: await addExampleWorkflows(
+				db,
+				catalog,
+				await findFirstOrganization(db),
+			),
 		};
 	}
 
@@ -272,12 +284,16 @@ async function bootstrapSerialized(
 		.from(schema.agentGraphs)
 		.where(eq(schema.agentGraphs.organizationId, owner.organizationId))
 		.limit(1);
-	if (anyWorkflow) return { ...result, starterWorkflowId: null };
-
-	const workflow = await createWorkflow(
-		db,
-		{ userId: owner.userId, organizationId: owner.organizationId },
-		starterWorkflow(catalog),
-	);
-	return { ...result, starterWorkflowId: workflow.id };
+	const starter = anyWorkflow
+		? null
+		: await createWorkflow(
+				db,
+				{ userId: owner.userId, organizationId: owner.organizationId },
+				starterWorkflow(catalog),
+			);
+	return {
+		...result,
+		starterWorkflowId: starter?.id ?? null,
+		addedExamples: await addExampleWorkflows(db, catalog, owner.organizationId),
+	};
 }

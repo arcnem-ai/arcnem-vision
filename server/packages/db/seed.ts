@@ -2,27 +2,17 @@ import { createCipheriv, randomBytes } from "node:crypto";
 import { extname } from "node:path";
 import {
 	createEnvVarGetter,
+	createWorkflowTemplateSnapshot,
 	DEFAULT_SERVICE_API_KEY_PERMISSIONS,
 	DEFAULT_WORKFLOW_API_KEY_PERMISSIONS,
 } from "@arcnem-vision/shared";
 import { S3Client } from "bun";
 import { eq, sql } from "drizzle-orm";
+import { type CatalogIds, ensureCatalog } from "./src/catalog";
 import {
-	deepseekOCRVersion,
-	dotsOCRVersion,
-	ensureCatalog,
-	langSegmentAnythingVersion,
-	semanticSegmentAnythingVersion,
-} from "./src/catalog";
-import {
-	agentGraphEdges,
-	agentGraphNodes,
-	agentGraphNodeTools,
 	agentGraphRunSteps,
 	agentGraphRuns,
 	agentGraphs,
-	agentGraphTemplates,
-	agentGraphTemplateVersions,
 	apikeys,
 	documentDescriptionEmbeddings,
 	documentDescriptions,
@@ -39,6 +29,16 @@ import {
 	webhookEndpoints,
 } from "./src/schema";
 import { getDB } from "./src/server";
+import {
+	buildWorkflowDraft,
+	EXAMPLE_WORKFLOWS,
+	imageQualityGateQuestions,
+	type WorkflowDefinitionKey,
+} from "./src/workflow-definitions";
+import {
+	insertWorkflowGraphFromSnapshot,
+	insertWorkflowTemplate,
+} from "./src/workflow-graph";
 
 const db = getDB();
 type SeedTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -386,175 +386,58 @@ const uploadSeedDocumentsToS3 = async (
 	);
 };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
-		return false;
-	}
-
-	const prototype = Object.getPrototypeOf(value);
-	return prototype === Object.prototype || prototype === null;
-}
-
-function normalizeSeedNodeConfig(config: unknown) {
-	if (!isPlainObject(config)) {
-		return {};
-	}
-
-	const normalized = { ...config };
-	delete normalized.uiPosition;
-	return normalized;
-}
-
-function parseSeedCanvasPosition(config: unknown, fallbackIndex: number) {
-	const fallback = {
-		x: 80 + (fallbackIndex % 4) * 220,
-		y: 80 + Math.floor(fallbackIndex / 4) * 140,
-	};
-
-	if (!isPlainObject(config) || !isPlainObject(config.uiPosition)) {
-		return fallback;
-	}
-
-	const x = config.uiPosition.x;
-	const y = config.uiPosition.y;
-
-	return {
-		x: typeof x === "number" ? Math.round(x) : fallback.x,
-		y: typeof y === "number" ? Math.round(y) : fallback.y,
-	};
-}
-
-const cloneWorkflowToTemplate = async (
+// Creates a workflow from its definition, with its fixed ID when it has one.
+const insertWorkflow = async (
 	tx: SeedTransaction,
-	input: {
-		workflowId: string;
-		organizationId?: string | null;
-		visibility?: string;
-	},
+	organizationId: string,
+	catalog: CatalogIds,
+	key: WorkflowDefinitionKey,
 ) => {
-	const sourceWorkflow = await tx.query.agentGraphs.findFirst({
-		where: (row, { eq }) => eq(row.id, input.workflowId),
-		columns: {
-			id: true,
-			name: true,
-			description: true,
-			entryNode: true,
-			stateSchema: true,
-		},
-		with: {
-			agentGraphNodes: {
-				columns: {
-					id: true,
-					nodeKey: true,
-					nodeType: true,
-					inputKey: true,
-					outputKey: true,
-					modelId: true,
-					config: true,
-				},
-				with: {
-					agentGraphNodeTools: {
-						columns: {
-							toolId: true,
-						},
-					},
-				},
-			},
-			agentGraphEdges: {
-				columns: {
-					fromNode: true,
-					toNode: true,
-				},
-			},
-		},
+	const snapshot = createWorkflowTemplateSnapshot(
+		buildWorkflowDraft(key, catalog),
+	);
+	const [workflow] = await tx
+		.insert(agentGraphs)
+		.values({
+			id: EXAMPLE_WORKFLOWS.find((example) => example.key === key)?.id,
+			name: snapshot.name,
+			description: snapshot.description,
+			entryNode: snapshot.entryNode,
+			stateSchema: snapshot.stateSchema,
+			organizationId,
+		})
+		.returning({ id: agentGraphs.id });
+	if (!workflow) throw new Error(`Failed to create workflow ${snapshot.name}`);
+	await insertWorkflowGraphFromSnapshot(tx, {
+		workflowId: workflow.id,
+		snapshot,
 	});
+	return { id: workflow.id, snapshot };
+};
 
-	if (!sourceWorkflow) {
-		throw new Error(
-			`Failed to load workflow ${input.workflowId} for template seeding`,
-		);
-	}
-
-	const snapshot = {
-		name: sourceWorkflow.name,
-		description: sourceWorkflow.description,
-		entryNode: sourceWorkflow.entryNode,
-		stateSchema: isPlainObject(sourceWorkflow.stateSchema)
-			? sourceWorkflow.stateSchema
-			: null,
-		nodes: sourceWorkflow.agentGraphNodes.map((node, index) => {
-			const position = parseSeedCanvasPosition(node.config, index);
-			return {
-				nodeKey: node.nodeKey,
-				nodeType: node.nodeType,
-				x: position.x,
-				y: position.y,
-				inputKey: node.inputKey,
-				outputKey: node.outputKey,
-				modelId: node.modelId,
-				toolIds: node.agentGraphNodeTools.map((toolLink) => toolLink.toolId),
-				config: normalizeSeedNodeConfig(node.config),
-			};
-		}),
-		edges: sourceWorkflow.agentGraphEdges.map((edge) => ({
-			fromNode: edge.fromNode,
-			toNode: edge.toNode,
-		})),
-	};
-
-	const [template] = await tx
-		.insert(agentGraphTemplates)
-		.values({
-			visibility: input.visibility ?? "organization",
-			organizationId: input.organizationId ?? null,
-		})
-		.returning({
-			id: agentGraphTemplates.id,
-		});
-	if (!template) {
-		throw new Error(
-			`Failed to create template for workflow ${sourceWorkflow.name}`,
-		);
-	}
-
-	const [templateVersion] = await tx
-		.insert(agentGraphTemplateVersions)
-		.values({
-			agentGraphTemplateId: template.id,
-			version: 1,
-			snapshot,
-		})
-		.returning({
-			id: agentGraphTemplateVersions.id,
-			version: agentGraphTemplateVersions.version,
-		});
-
-	if (!templateVersion) {
-		throw new Error(
-			`Failed to create template version for workflow ${sourceWorkflow.name}`,
-		);
-	}
-
-	await tx
-		.update(agentGraphTemplates)
-		.set({
-			currentVersionId: templateVersion.id,
-		})
-		.where(eq(agentGraphTemplates.id, template.id));
-
+const shareAsTemplate = async (
+	tx: SeedTransaction,
+	workflow: Awaited<ReturnType<typeof insertWorkflow>>,
+	organizationId: string,
+	visibility: "organization" | "public",
+) => {
+	const template = await insertWorkflowTemplate(tx, {
+		organizationId,
+		visibility,
+		snapshot: workflow.snapshot,
+	});
 	await tx
 		.update(agentGraphs)
 		.set({
 			agentGraphTemplateId: template.id,
-			agentGraphTemplateVersionId: templateVersion.id,
+			agentGraphTemplateVersionId: template.versionId,
 		})
-		.where(eq(agentGraphs.id, sourceWorkflow.id));
-
+		.where(eq(agentGraphs.id, workflow.id));
 	return {
 		id: template.id,
-		name: sourceWorkflow.name,
-		version: templateVersion.version,
-		sourceWorkflowId: sourceWorkflow.id,
+		name: workflow.snapshot.name,
+		version: 1,
+		sourceWorkflowId: workflow.id,
 	};
 };
 
@@ -808,13 +691,6 @@ const seed = async () => {
 		const langSegmentationModel = { id: catalog.models.langSegmentation };
 		const deepseekOCRModel = { id: catalog.models.deepseekOCR };
 		const dotsOCRModel = { id: catalog.models.dotsOCR };
-		const createDocDescTool = { id: catalog.tools.createDocDesc };
-		const createDocEmbTool = { id: catalog.tools.createDocEmb };
-		const createDocSegTool = { id: catalog.tools.createDocSeg };
-		const createDocOCRTool = { id: catalog.tools.createDocOCR };
-		const createDescEmbTool = { id: catalog.tools.createDescEmb };
-		const findSimilarDocsTool = { id: catalog.tools.findSimilarDocs };
-		const findSimilarDescsTool = { id: catalog.tools.findSimilarDescs };
 
 		const [serviceApiKey] = await tx
 			.insert(apikeys)
@@ -850,179 +726,12 @@ const seed = async () => {
 
 		// ── Agent Graph (workflow 1: describe → save → embed → find similar) ──
 
-		const [pipelineGraph] = await tx
-			.insert(agentGraphs)
-			.values({
-				name: "Document Processing Pipeline",
-				description:
-					"Describes a document image, saves the description, embeds both, and finds similar items.",
-				entryNode: "describe",
-				organizationId: organization.id,
-			})
-			.returning({ id: agentGraphs.id });
-		if (!pipelineGraph)
-			throw new Error("Failed to create pipeline agent graph");
-
-		// Node: describe (worker) — LLM describes the image
-		const [describeNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "describe",
-				nodeType: "worker",
-				inputKey: "temp_url",
-				outputKey: "description",
-				config: {
-					system_message:
-						"You are a document analysis assistant. Given an image URL of a document, return one concise plain-text paragraph describing key contents, layout, and any visible text. Keep the output to 50 words max (about 320 characters), and do not include markdown, bullet points, or URLs.",
-					max_iterations: 3,
-					input_mode: "image_url",
-					input_prompt:
-						"Describe this document image in one concise paragraph (max 50 words). Focus on layout, key text, and visual elements.",
-				},
-				agentGraphId: pipelineGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!describeNode) throw new Error("Failed to create describe node");
-
-		// Node: save_description (tool) — saves description to DB
-		const [saveDescNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "save_description",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						text: "description",
-						model_provider: "_const:OPENAI",
-						model_name: "_const:gpt-4.1-mini",
-						model_version: "_const:",
-					},
-					output_mapping: {
-						description_id: "document_description_id",
-					},
-				},
-				agentGraphId: pipelineGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!saveDescNode)
-			throw new Error("Failed to create save_description node");
-
-		// Node: embed_document (tool) — CLIP embed the document image
-		const [embedDocNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "embed_document",
-				nodeType: "tool",
-				config: {},
-				agentGraphId: pipelineGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!embedDocNode) throw new Error("Failed to create embed_document node");
-
-		// Node: embed_description (tool) — CLIP embed the description text
-		const [embedDescNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "embed_description",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						text: "description",
-						document_description_id: "document_description_id",
-					},
-				},
-				agentGraphId: pipelineGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!embedDescNode)
-			throw new Error("Failed to create embed_description node");
-
-		// Node: find_similar_docs (tool)
-		const [findDocsNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "find_similar_docs",
-				nodeType: "tool",
-				config: {},
-				agentGraphId: pipelineGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!findDocsNode)
-			throw new Error("Failed to create find_similar_docs node");
-
-		// Node: find_similar_descs (tool)
-		const [findDescsNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "find_similar_descs",
-				nodeType: "tool",
-				config: {},
-				agentGraphId: pipelineGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!findDescsNode)
-			throw new Error("Failed to create find_similar_descs node");
-
-		// ── Node-Tool associations ──
-
-		await tx.insert(agentGraphNodeTools).values([
-			{
-				agentGraphNodeId: saveDescNode.id,
-				toolId: createDocDescTool.id,
-			},
-			{
-				agentGraphNodeId: embedDocNode.id,
-				toolId: createDocEmbTool.id,
-			},
-			{
-				agentGraphNodeId: embedDescNode.id,
-				toolId: createDescEmbTool.id,
-			},
-			{
-				agentGraphNodeId: findDocsNode.id,
-				toolId: findSimilarDocsTool.id,
-			},
-			{
-				agentGraphNodeId: findDescsNode.id,
-				toolId: findSimilarDescsTool.id,
-			},
-		]);
-
-		// ── Edges (linear pipeline) ──
-
-		await tx.insert(agentGraphEdges).values([
-			{
-				fromNode: "describe",
-				toNode: "save_description",
-				agentGraphId: pipelineGraph.id,
-			},
-			{
-				fromNode: "save_description",
-				toNode: "embed_document",
-				agentGraphId: pipelineGraph.id,
-			},
-			{
-				fromNode: "embed_document",
-				toNode: "embed_description",
-				agentGraphId: pipelineGraph.id,
-			},
-			{
-				fromNode: "embed_description",
-				toNode: "find_similar_docs",
-				agentGraphId: pipelineGraph.id,
-			},
-			{
-				fromNode: "find_similar_docs",
-				toNode: "find_similar_descs",
-				agentGraphId: pipelineGraph.id,
-			},
-			{
-				fromNode: "find_similar_descs",
-				toNode: "END",
-				agentGraphId: pipelineGraph.id,
-			},
-		]);
+		const pipelineGraph = await insertWorkflow(
+			tx,
+			organization.id,
+			catalog,
+			"documentProcessingPipeline",
+		);
 
 		// ── Workflow API Key (workflow 1) ──
 
@@ -1142,73 +851,12 @@ const seed = async () => {
 
 		// ── Agent Graph (workflow 2: supervisor routes to good vs bad image-quality workers) ──
 
-		const [qualityReviewGraph] = await tx
-			.insert(agentGraphs)
-			.values({
-				name: "Image Quality Review",
-				description:
-					"Routes an uploaded image to either a good-quality reviewer or a bad-quality reviewer, then returns a detailed justification.",
-				entryNode: "quality_review_supervisor",
-				organizationId: organization.id,
-			})
-			.returning({ id: agentGraphs.id });
-		if (!qualityReviewGraph)
-			throw new Error("Failed to create quality review agent graph");
-
-		const [goodImageQualityWorkerNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "image_quality_good_worker",
-				nodeType: "worker",
-				config: {
-					system_message:
-						"You are the GOOD image-quality specialist. Use this route only when the image quality is acceptable for downstream document analysis. Given an image URL, explain in detail why the image is good enough. Cover sharpness/focus, exposure and contrast, framing/cropping, legibility of text, noise/compression artifacts, and whether the full document content appears captured. Mention minor flaws if present, but keep the final judgment clearly positive. End with a one-line verdict that starts with 'Verdict: GOOD'.",
-					max_iterations: 4,
-				},
-				agentGraphId: qualityReviewGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!goodImageQualityWorkerNode)
-			throw new Error("Failed to create image_quality_good_worker node");
-
-		const [badImageQualityWorkerNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "image_quality_bad_worker",
-				nodeType: "worker",
-				config: {
-					system_message:
-						"You are the BAD image-quality specialist. Use this route only when the image quality is not acceptable for downstream document analysis. Given an image URL, explain in detail why the image is bad. Be specific about failure points such as blur, motion blur, poor exposure, glare, cropping, skew/perspective distortion, low resolution, illegible text, and compression artifacts. Include concrete remediation steps so the user can retake the image successfully. End with a one-line verdict that starts with 'Verdict: BAD'.",
-					max_iterations: 4,
-				},
-				agentGraphId: qualityReviewGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!badImageQualityWorkerNode)
-			throw new Error("Failed to create image_quality_bad_worker node");
-
-		const [qualityReviewSupervisorNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "quality_review_supervisor",
-				nodeType: "supervisor",
-				inputKey: "temp_url",
-				outputKey: "quality_review",
-				config: {
-					members: ["image_quality_good_worker", "image_quality_bad_worker"],
-					input_mode: "image_url",
-					input_prompt:
-						"Route this image to exactly one specialist based on quality. After that specialist responds, finish.",
-					max_iterations: 10,
-				},
-				agentGraphId: qualityReviewGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!qualityReviewSupervisorNode)
-			throw new Error("Failed to create quality_review_supervisor node");
+		const qualityReviewGraph = await insertWorkflow(
+			tx,
+			organization.id,
+			catalog,
+			"imageQualityReview",
+		);
 
 		// No edges needed for supervisor graphs — BuildGraph auto-wires:
 		// - supervisor -> members (conditional edge from routing decision)
@@ -1554,118 +1202,12 @@ const seed = async () => {
 
 		// ── Agent Graph (workflow 3: language-prompted segmentation) ──
 
-		const [segmentationGraph] = await tx
-			.insert(agentGraphs)
-			.values({
-				name: "Document Segmentation Showcase",
-				description:
-					"Generates a short prompt from the image, runs prompt-based segmentation, and summarizes the derived output.",
-				entryNode: "suggest_segment_prompt",
-				organizationId: organization.id,
-			})
-			.returning({ id: agentGraphs.id });
-		if (!segmentationGraph) {
-			throw new Error("Failed to create segmentation agent graph");
-		}
-
-		const [suggestSegmentPromptNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "suggest_segment_prompt",
-				nodeType: "worker",
-				inputKey: "temp_url",
-				outputKey: "segmentation_prompt",
-				config: {
-					system_message:
-						"You create short segmentation prompts from images. Return only the most important visible subject as a concise noun phrase of one to four words. Do not add punctuation, explanations, or multiple options.",
-					max_iterations: 2,
-					input_mode: "image_url",
-					input_prompt:
-						"Look at this image and return the single best subject to segment as a short noun phrase.",
-				},
-				agentGraphId: segmentationGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!suggestSegmentPromptNode) {
-			throw new Error("Failed to create suggest_segment_prompt node");
-		}
-
-		const [langSegmentNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "lang_segment",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						model_provider: "_const:REPLICATE",
-						model_name: "_const:tmappdev/lang-segment-anything",
-						model_version: `_const:${langSegmentAnythingVersion}`,
-						input_params: {
-							text_prompt: "segmentation_prompt",
-						},
-					},
-					output_mapping: {
-						segmentation_id: "lang_segmentation_id",
-						segmented_document_id: "lang_segmented_document_id",
-						segmented_temp_url: "lang_segmented_temp_url",
-						result: "lang_segmentation_result",
-					},
-				},
-				agentGraphId: segmentationGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!langSegmentNode) {
-			throw new Error("Failed to create lang_segment node");
-		}
-
-		const [describeLangNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "describe_lang_segment",
-				nodeType: "worker",
-				inputKey: "lang_segmented_temp_url",
-				outputKey: "lang_segment_summary",
-				config: {
-					system_message:
-						"You are a segmentation analyst. Given a prompt-driven segmented image, explain what object the mask appears to isolate and whether the result is plausible. Keep the response to one concise paragraph.",
-					max_iterations: 3,
-					input_mode: "image_url",
-					input_prompt:
-						"Describe the prompt-driven segmentation result and the object it isolates.",
-				},
-				agentGraphId: segmentationGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!describeLangNode) {
-			throw new Error("Failed to create describe_lang_segment node");
-		}
-
-		await tx.insert(agentGraphNodeTools).values([
-			{
-				agentGraphNodeId: langSegmentNode.id,
-				toolId: createDocSegTool.id,
-			},
-		]);
-
-		await tx.insert(agentGraphEdges).values([
-			{
-				fromNode: "suggest_segment_prompt",
-				toNode: "lang_segment",
-				agentGraphId: segmentationGraph.id,
-			},
-			{
-				fromNode: "lang_segment",
-				toNode: "describe_lang_segment",
-				agentGraphId: segmentationGraph.id,
-			},
-			{
-				fromNode: "describe_lang_segment",
-				toNode: "END",
-				agentGraphId: segmentationGraph.id,
-			},
-		]);
+		const segmentationGraph = await insertWorkflow(
+			tx,
+			organization.id,
+			catalog,
+			"documentSegmentation",
+		);
 
 		const [segmentationApiKey] = await tx
 			.insert(apikeys)
@@ -1752,90 +1294,12 @@ const seed = async () => {
 
 		// ── Agent Graph (workflow 4: semantic segmentation) ──
 
-		const [semanticSegmentationGraph] = await tx
-			.insert(agentGraphs)
-			.values({
-				name: "Semantic Document Segmentation Showcase",
-				description:
-					"Runs semantic segmentation on an image and summarizes the derived segmented output.",
-				entryNode: "semantic_segment",
-				organizationId: organization.id,
-			})
-			.returning({ id: agentGraphs.id });
-		if (!semanticSegmentationGraph) {
-			throw new Error("Failed to create semantic segmentation agent graph");
-		}
-
-		const [semanticSegmentNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "semantic_segment",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						model_provider: "_const:REPLICATE",
-						model_name: "_const:cjwbw/semantic-segment-anything",
-						model_version: `_const:${semanticSegmentAnythingVersion}`,
-						input_params: {
-							output_json: true,
-						},
-					},
-					output_mapping: {
-						segmentation_id: "semantic_segmentation_id",
-						segmented_document_id: "semantic_segmented_document_id",
-						segmented_temp_url: "semantic_segmented_temp_url",
-						result: "semantic_segmentation_result",
-					},
-				},
-				agentGraphId: semanticSegmentationGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!semanticSegmentNode) {
-			throw new Error("Failed to create semantic_segment node");
-		}
-
-		const [describeSemanticSegmentNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "describe_semantic_segment",
-				nodeType: "worker",
-				inputKey: "semantic_segmented_temp_url",
-				outputKey: "semantic_segment_summary",
-				config: {
-					system_message:
-						"You are a segmentation analyst. Given a semantically segmented image, explain what regions or boundaries the mask appears to capture and whether the output looks coherent. Keep the response to one concise paragraph.",
-					max_iterations: 3,
-					input_mode: "image_url",
-					input_prompt:
-						"Describe the semantic segmentation result and the scene regions it appears to isolate.",
-				},
-				agentGraphId: semanticSegmentationGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!describeSemanticSegmentNode) {
-			throw new Error("Failed to create describe_semantic_segment node");
-		}
-
-		await tx.insert(agentGraphNodeTools).values([
-			{
-				agentGraphNodeId: semanticSegmentNode.id,
-				toolId: createDocSegTool.id,
-			},
-		]);
-
-		await tx.insert(agentGraphEdges).values([
-			{
-				fromNode: "semantic_segment",
-				toNode: "describe_semantic_segment",
-				agentGraphId: semanticSegmentationGraph.id,
-			},
-			{
-				fromNode: "describe_semantic_segment",
-				toNode: "END",
-				agentGraphId: semanticSegmentationGraph.id,
-			},
-		]);
+		const semanticSegmentationGraph = await insertWorkflow(
+			tx,
+			organization.id,
+			catalog,
+			"semanticDocumentSegmentation",
+		);
 
 		const [semanticSegmentationApiKey] = await tx
 			.insert(apikeys)
@@ -1922,175 +1386,12 @@ const seed = async () => {
 
 		// ── Agent Graph (workflow 5: deterministic OCR keyword routing) ──
 
-		const [ocrConditionGraph] = await tx
-			.insert(agentGraphs)
-			.values({
-				name: "OCR Keyword Condition Router",
-				description:
-					"Extracts OCR text, branches deterministically on keywords, and saves a specialist summary.",
-				entryNode: "extract_ocr",
-				organizationId: organization.id,
-			})
-			.returning({ id: agentGraphs.id });
-		if (!ocrConditionGraph) {
-			throw new Error("Failed to create OCR condition graph");
-		}
-
-		const [extractOCRNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "extract_ocr",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						model_provider: "_const:REPLICATE",
-						model_name: "_const:lucataco/deepseek-ocr",
-						model_version: `_const:${deepseekOCRVersion}`,
-						input_params: {
-							task_type: "_const:Convert to Markdown",
-						},
-					},
-					output_mapping: {
-						ocr_result_id: "ocr_result_id",
-						text: "ocr_text",
-						result: "ocr_raw_result",
-					},
-				},
-				agentGraphId: ocrConditionGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!extractOCRNode) {
-			throw new Error("Failed to create extract_ocr node");
-		}
-
-		const [routeKeywordNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "route_keyword",
-				nodeType: "condition",
-				outputKey: "contains_urgent",
-				config: {
-					source_key: "ocr_text",
-					operator: "contains",
-					value: "URGENT",
-					case_sensitive: false,
-					true_target: "urgent_notice_specialist",
-					false_target: "general_notice_specialist",
-				},
-				agentGraphId: ocrConditionGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!routeKeywordNode) {
-			throw new Error("Failed to create route_keyword node");
-		}
-
-		const [urgentNoticeSpecialistNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "urgent_notice_specialist",
-				nodeType: "worker",
-				inputKey: "ocr_text",
-				outputKey: "notice_summary",
-				config: {
-					system_message:
-						"You review OCR text for urgent operational notices. Summarize the alert, the action required, and the deadline in one concise paragraph.",
-					max_iterations: 3,
-					input_prompt:
-						"Summarize why this OCR result should be treated as urgent and what action it requires.",
-				},
-				agentGraphId: ocrConditionGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!urgentNoticeSpecialistNode) {
-			throw new Error("Failed to create urgent_notice_specialist node");
-		}
-
-		const [generalNoticeSpecialistNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "general_notice_specialist",
-				nodeType: "worker",
-				inputKey: "ocr_text",
-				outputKey: "notice_summary",
-				config: {
-					system_message:
-						"You review OCR text for routine notices. Summarize the main schedule or instruction in one concise paragraph without escalating urgency.",
-					max_iterations: 3,
-					input_prompt:
-						"Summarize the routine notice and the main instruction from this OCR result.",
-				},
-				agentGraphId: ocrConditionGraph.id,
-				modelId: gpt41MiniModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!generalNoticeSpecialistNode) {
-			throw new Error("Failed to create general_notice_specialist node");
-		}
-
-		const [saveNoticeSummaryNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "save_notice_summary",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						text: "notice_summary",
-						model_provider: "_const:OPENAI",
-						model_name: "_const:gpt-4.1-mini",
-						model_version: "_const:",
-					},
-				},
-				agentGraphId: ocrConditionGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!saveNoticeSummaryNode) {
-			throw new Error("Failed to create save_notice_summary node");
-		}
-
-		await tx.insert(agentGraphNodeTools).values([
-			{
-				agentGraphNodeId: extractOCRNode.id,
-				toolId: createDocOCRTool.id,
-			},
-			{
-				agentGraphNodeId: saveNoticeSummaryNode.id,
-				toolId: createDocDescTool.id,
-			},
-		]);
-
-		await tx.insert(agentGraphEdges).values([
-			{
-				fromNode: "extract_ocr",
-				toNode: "route_keyword",
-				agentGraphId: ocrConditionGraph.id,
-			},
-			{
-				fromNode: "route_keyword",
-				toNode: "urgent_notice_specialist",
-				agentGraphId: ocrConditionGraph.id,
-			},
-			{
-				fromNode: "route_keyword",
-				toNode: "general_notice_specialist",
-				agentGraphId: ocrConditionGraph.id,
-			},
-			{
-				fromNode: "urgent_notice_specialist",
-				toNode: "save_notice_summary",
-				agentGraphId: ocrConditionGraph.id,
-			},
-			{
-				fromNode: "general_notice_specialist",
-				toNode: "save_notice_summary",
-				agentGraphId: ocrConditionGraph.id,
-			},
-			{
-				fromNode: "save_notice_summary",
-				toNode: "END",
-				agentGraphId: ocrConditionGraph.id,
-			},
-		]);
+		const ocrConditionGraph = await insertWorkflow(
+			tx,
+			organization.id,
+			catalog,
+			"ocrKeywordRouter",
+		);
 
 		const [ocrConditionApiKey] = await tx
 			.insert(apikeys)
@@ -2236,161 +1537,12 @@ const seed = async () => {
 
 		// ── Agent Graph (workflow 6: OCR supervisor review) ──
 
-		const [ocrSupervisorGraph] = await tx
-			.insert(agentGraphs)
-			.values({
-				name: "OCR Review Supervisor",
-				description:
-					"Extracts OCR text with confidence metadata, routes it through an LLM supervisor, and saves the final review summary.",
-				entryNode: "extract_ocr_confident",
-				organizationId: organization.id,
-			})
-			.returning({ id: agentGraphs.id });
-		if (!ocrSupervisorGraph) {
-			throw new Error("Failed to create OCR supervisor graph");
-		}
-
-		const [extractOCRConfidentNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "extract_ocr_confident",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						model_provider: "_const:REPLICATE",
-						model_name: "_const:mind-ware/dots-ocr-with-confidence",
-						model_version: `_const:${dotsOCRVersion}`,
-						input_params: {
-							return_confidence: true,
-							confidence_threshold: 0.7,
-						},
-					},
-					output_mapping: {
-						ocr_result_id: "ocr_result_id",
-						text: "ocr_text",
-						avg_confidence: "ocr_avg_confidence",
-						result: "ocr_raw_result",
-					},
-				},
-				agentGraphId: ocrSupervisorGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!extractOCRConfidentNode) {
-			throw new Error("Failed to create extract_ocr_confident node");
-		}
-
-		const [billingOCRSpecialistNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "billing_ocr_specialist",
-				nodeType: "worker",
-				config: {
-					system_message:
-						"You are the billing OCR specialist. When the OCR text looks like an invoice, receipt, bill, or payment request, summarize the vendor, amount, due date, and next billing action in one concise paragraph.",
-					reasoning_effort: "low",
-					max_output_tokens: 4096,
-					max_iterations: 3,
-				},
-				agentGraphId: ocrSupervisorGraph.id,
-				modelId: gpt56LunaModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!billingOCRSpecialistNode) {
-			throw new Error("Failed to create billing_ocr_specialist node");
-		}
-
-		const [operationsOCRSpecialistNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "operations_ocr_specialist",
-				nodeType: "worker",
-				config: {
-					system_message:
-						"You are the operations OCR specialist. When the OCR text looks like a memo, checklist, schedule, or facilities instruction, summarize the operational action items, timing, and owner in one concise paragraph.",
-					reasoning_effort: "low",
-					max_output_tokens: 4096,
-					max_iterations: 3,
-				},
-				agentGraphId: ocrSupervisorGraph.id,
-				modelId: gpt56LunaModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!operationsOCRSpecialistNode) {
-			throw new Error("Failed to create operations_ocr_specialist node");
-		}
-
-		const [ocrReviewSupervisorNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "ocr_review_supervisor",
-				nodeType: "supervisor",
-				inputKey: "ocr_text",
-				outputKey: "ocr_review_summary",
-				config: {
-					members: ["billing_ocr_specialist", "operations_ocr_specialist"],
-					input_prompt:
-						"Route this OCR text to exactly one specialist. After the specialist responds, finish and hand off to save_review_summary.",
-					reasoning_effort: "low",
-					max_output_tokens: 4096,
-					max_iterations: 6,
-					finish_target: "save_review_summary",
-				},
-				agentGraphId: ocrSupervisorGraph.id,
-				modelId: gpt56LunaModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!ocrReviewSupervisorNode) {
-			throw new Error("Failed to create ocr_review_supervisor node");
-		}
-
-		const [saveReviewSummaryNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "save_review_summary",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						text: "ocr_review_summary",
-						model_provider: "_const:OPENAI",
-						model_name: "_const:gpt-5.6-luna",
-						model_version: "_const:",
-					},
-				},
-				agentGraphId: ocrSupervisorGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!saveReviewSummaryNode) {
-			throw new Error("Failed to create save_review_summary node");
-		}
-
-		await tx.insert(agentGraphNodeTools).values([
-			{
-				agentGraphNodeId: extractOCRConfidentNode.id,
-				toolId: createDocOCRTool.id,
-			},
-			{
-				agentGraphNodeId: saveReviewSummaryNode.id,
-				toolId: createDocDescTool.id,
-			},
-		]);
-
-		await tx.insert(agentGraphEdges).values([
-			{
-				fromNode: "extract_ocr_confident",
-				toNode: "ocr_review_supervisor",
-				agentGraphId: ocrSupervisorGraph.id,
-			},
-			{
-				fromNode: "ocr_review_supervisor",
-				toNode: "save_review_summary",
-				agentGraphId: ocrSupervisorGraph.id,
-			},
-			{
-				fromNode: "save_review_summary",
-				toNode: "END",
-				agentGraphId: ocrSupervisorGraph.id,
-			},
-		]);
+		const ocrSupervisorGraph = await insertWorkflow(
+			tx,
+			organization.id,
+			catalog,
+			"ocrReviewSupervisor",
+		);
 
 		const [ocrSupervisorApiKey] = await tx
 			.insert(apikeys)
@@ -2896,123 +2048,12 @@ const seed = async () => {
 
 		// ── Agent Graph (workflow 7: decision quality gate before OCR) ──
 
-		const [imageQualityGateGraph] = await tx
-			.insert(agentGraphs)
-			.values({
-				name: "Image Quality Gate",
-				description:
-					"Asks a decision model whether an uploaded image is sharp, then runs OCR only when the sharpness probability clears the threshold.",
-				entryNode: "quality_gate",
-				organizationId: organization.id,
-			})
-			.returning({ id: agentGraphs.id });
-		if (!imageQualityGateGraph) {
-			throw new Error("Failed to create image quality gate graph");
-		}
-
-		const imageQualityGateQuestions = [
-			{
-				name: "sharp",
-				type: "predicate",
-				instructions:
-					"The image is in focus and its text or main subject is sharp enough to read.",
-			},
-		];
-
-		const [qualityGateNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "quality_gate",
-				nodeType: "decision",
-				inputKey: "temp_url",
-				outputKey: "quality",
-				config: {
-					input_mode: "image_url",
-					questions: imageQualityGateQuestions,
-				},
-				agentGraphId: imageQualityGateGraph.id,
-				modelId: gpt6LunaDecisionsModel.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!qualityGateNode) {
-			throw new Error("Failed to create quality_gate node");
-		}
-
-		const [routeQualityNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "route_quality",
-				nodeType: "condition",
-				config: {
-					source_key: "quality",
-					source_path: "sharp.probability",
-					operator: "gte",
-					value: "0.8",
-					case_sensitive: false,
-					true_target: "extract_ocr",
-					false_target: "END",
-				},
-				agentGraphId: imageQualityGateGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!routeQualityNode) {
-			throw new Error("Failed to create route_quality node");
-		}
-
-		const [gatedExtractOCRNode] = await tx
-			.insert(agentGraphNodes)
-			.values({
-				nodeKey: "extract_ocr",
-				nodeType: "tool",
-				config: {
-					input_mapping: {
-						model_provider: "_const:REPLICATE",
-						model_name: "_const:lucataco/deepseek-ocr",
-						model_version: `_const:${deepseekOCRVersion}`,
-						input_params: {
-							task_type: "_const:Convert to Markdown",
-						},
-					},
-					output_mapping: {
-						ocr_result_id: "ocr_result_id",
-						text: "ocr_text",
-						result: "ocr_raw_result",
-					},
-				},
-				agentGraphId: imageQualityGateGraph.id,
-			})
-			.returning({ id: agentGraphNodes.id });
-		if (!gatedExtractOCRNode) {
-			throw new Error("Failed to create image quality gate extract_ocr node");
-		}
-
-		await tx.insert(agentGraphNodeTools).values({
-			agentGraphNodeId: gatedExtractOCRNode.id,
-			toolId: createDocOCRTool.id,
-		});
-
-		await tx.insert(agentGraphEdges).values([
-			{
-				fromNode: "quality_gate",
-				toNode: "route_quality",
-				agentGraphId: imageQualityGateGraph.id,
-			},
-			{
-				fromNode: "route_quality",
-				toNode: "extract_ocr",
-				agentGraphId: imageQualityGateGraph.id,
-			},
-			{
-				fromNode: "route_quality",
-				toNode: "END",
-				agentGraphId: imageQualityGateGraph.id,
-			},
-			{
-				fromNode: "extract_ocr",
-				toNode: "END",
-				agentGraphId: imageQualityGateGraph.id,
-			},
-		]);
+		const imageQualityGateGraph = await insertWorkflow(
+			tx,
+			organization.id,
+			catalog,
+			"imageQualityGate",
+		);
 
 		// ── Example Agent Graph Runs (image quality gate workflow) ──
 
@@ -3180,39 +2221,28 @@ const seed = async () => {
 		// Public templates remain owned by Seed Organization so the data matches
 		// the intended sharing model in the dashboard.
 		const workflowTemplates = [
-			await cloneWorkflowToTemplate(tx, {
-				workflowId: pipelineGraph.id,
-				organizationId: organization.id,
-				visibility: "public",
-			}),
-			await cloneWorkflowToTemplate(tx, {
-				workflowId: qualityReviewGraph.id,
-				organizationId: organization.id,
-				visibility: "public",
-			}),
-			await cloneWorkflowToTemplate(tx, {
-				workflowId: segmentationGraph.id,
-				organizationId: organization.id,
-			}),
-			await cloneWorkflowToTemplate(tx, {
-				workflowId: semanticSegmentationGraph.id,
-				organizationId: organization.id,
-			}),
-			await cloneWorkflowToTemplate(tx, {
-				workflowId: ocrConditionGraph.id,
-				organizationId: organization.id,
-				visibility: "public",
-			}),
-			await cloneWorkflowToTemplate(tx, {
-				workflowId: ocrSupervisorGraph.id,
-				organizationId: organization.id,
-				visibility: "public",
-			}),
-			await cloneWorkflowToTemplate(tx, {
-				workflowId: imageQualityGateGraph.id,
-				organizationId: organization.id,
-				visibility: "public",
-			}),
+			await shareAsTemplate(tx, pipelineGraph, organization.id, "public"),
+			await shareAsTemplate(tx, qualityReviewGraph, organization.id, "public"),
+			await shareAsTemplate(
+				tx,
+				segmentationGraph,
+				organization.id,
+				"organization",
+			),
+			await shareAsTemplate(
+				tx,
+				semanticSegmentationGraph,
+				organization.id,
+				"organization",
+			),
+			await shareAsTemplate(tx, ocrConditionGraph, organization.id, "public"),
+			await shareAsTemplate(tx, ocrSupervisorGraph, organization.id, "public"),
+			await shareAsTemplate(
+				tx,
+				imageQualityGateGraph,
+				organization.id,
+				"public",
+			),
 		];
 
 		// ── Workflow webhooks: service-key executions with delivery history ──

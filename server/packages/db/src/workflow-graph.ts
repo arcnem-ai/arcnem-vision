@@ -1,6 +1,7 @@
-import { schema } from "@arcnem-vision/db";
-import type { PGDB } from "@arcnem-vision/db/server";
 import type { WorkflowTemplateSnapshot } from "@arcnem-vision/shared";
+import { eq } from "drizzle-orm";
+import type { PGDB } from "./client/getDB";
+import * as schema from "./schema";
 
 type DatabaseTransaction = Parameters<Parameters<PGDB["transaction"]>[0]>[0];
 
@@ -76,4 +77,37 @@ export async function insertWorkflowGraphFromSnapshot(
 			})),
 		);
 	}
+}
+
+// Creates a template whose first version is the snapshot.
+export async function insertWorkflowTemplate(
+	tx: DatabaseTransaction,
+	input: {
+		organizationId: string;
+		visibility: string;
+		snapshot: WorkflowTemplateSnapshot;
+	},
+) {
+	const [template] = await tx
+		.insert(schema.agentGraphTemplates)
+		.values({
+			visibility: input.visibility,
+			organizationId: input.organizationId,
+		})
+		.returning({ id: schema.agentGraphTemplates.id });
+	if (!template) throw new Error("Failed to create workflow template.");
+	const [version] = await tx
+		.insert(schema.agentGraphTemplateVersions)
+		.values({
+			agentGraphTemplateId: template.id,
+			version: 1,
+			snapshot: input.snapshot,
+		})
+		.returning({ id: schema.agentGraphTemplateVersions.id });
+	if (!version) throw new Error("Failed to create workflow template version.");
+	await tx
+		.update(schema.agentGraphTemplates)
+		.set({ currentVersionId: version.id })
+		.where(eq(schema.agentGraphTemplates.id, template.id));
+	return { id: template.id, versionId: version.id };
 }

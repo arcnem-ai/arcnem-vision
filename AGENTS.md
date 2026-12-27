@@ -28,6 +28,7 @@ Graphs use template/version and instance records. Worker, tool, supervisor, deci
 - Use UUIDv7 for new primary keys. Keep embedding dimensions consistent with model metadata and vector indexes; current CLIP embeddings use 768 dimensions with HNSW cosine indexes.
 - Keep application-domain values such as `kind`, `status`, and `visibility` as text in the database and validate allowed values in application code, not enum-style database check constraints.
 - Seeds are for disposable local data. Do not run seeds or destructive test setup against a shared or production database.
+- `server/packages/db/src/workflow-definitions.ts` is the one definition of every example workflow. The local seed creates all of them; the bootstrap adds the ones that are missing, with their fixed IDs, and never changes an existing one. A changed definition therefore does not reach a workflow that already exists.
 
 ## Development
 

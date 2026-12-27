@@ -1,6 +1,10 @@
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
 import {
+	buildNodeConfig,
+	insertWorkflowGraphFromSnapshot,
+} from "@arcnem-vision/db/workflow-graph";
+import {
 	CONDITION_OPERATORS,
 	createWorkflowInputSchema,
 	DECISION_INPUT_MODES,
@@ -19,10 +23,6 @@ import { and, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { loadDashboardCatalog } from "./dashboard-state/catalog";
 import { ServiceError } from "./service-error";
-import {
-	buildNodeConfig,
-	insertWorkflowGraphFromSnapshot,
-} from "./workflow-graph-persistence";
 
 type WorkflowAccess = { userId: string; organizationId: string };
 type DatabaseTransaction = Parameters<Parameters<PGDB["transaction"]>[0]>[0];
@@ -231,23 +231,49 @@ export async function createWorkflow(
 	await validateWorkflowCatalog(db, snapshot.nodes);
 	return db.transaction(async (tx) => {
 		await requireWorkflowMembership(tx, access);
-		const [workflow] = await tx
-			.insert(schema.agentGraphs)
-			.values({
-				name: snapshot.name,
-				description: snapshot.description ?? "",
-				entryNode: snapshot.entryNode,
-				stateSchema: snapshot.stateSchema,
-				organizationId: access.organizationId,
-			})
-			.returning({ id: schema.agentGraphs.id, revision });
-		if (!workflow) throw new Error("Failed to create workflow.");
-		await insertWorkflowGraphFromSnapshot(tx, {
-			workflowId: workflow.id,
-			snapshot,
-		});
-		return workflow;
+		return insertWorkflow(tx, access.organizationId, snapshot);
 	});
+}
+
+// For the bootstrap, which acts for the deployment and not for a member: the
+// same validation as createWorkflow, with a fixed workflow ID.
+export async function createProvisionedWorkflow(
+	db: PGDB,
+	target: { id: string; organizationId: string },
+	rawInput: z.input<typeof createWorkflowInputSchema>,
+) {
+	const snapshot = normalizeWorkflowDefinition(
+		createWorkflowInputSchema.parse(rawInput),
+	);
+	await validateWorkflowCatalog(db, snapshot.nodes);
+	return db.transaction((tx) =>
+		insertWorkflow(tx, target.organizationId, snapshot, target.id),
+	);
+}
+
+async function insertWorkflow(
+	tx: DatabaseTransaction,
+	organizationId: string,
+	snapshot: ReturnType<typeof normalizeWorkflowDefinition>,
+	id?: string,
+) {
+	const [workflow] = await tx
+		.insert(schema.agentGraphs)
+		.values({
+			id,
+			name: snapshot.name,
+			description: snapshot.description ?? "",
+			entryNode: snapshot.entryNode,
+			stateSchema: snapshot.stateSchema,
+			organizationId,
+		})
+		.returning({ id: schema.agentGraphs.id, revision });
+	if (!workflow) throw new Error("Failed to create workflow.");
+	await insertWorkflowGraphFromSnapshot(tx, {
+		workflowId: workflow.id,
+		snapshot,
+	});
+	return workflow;
 }
 
 export async function updateWorkflow(
