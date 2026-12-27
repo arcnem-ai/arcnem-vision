@@ -124,3 +124,26 @@ export async function fetchDashboardAPI<T = Record<string, unknown>>(
 	const payload = (await response.json()) as unknown;
 	return responseSchema ? responseSchema.parse(payload) : (payload as T);
 }
+
+/**
+ * Loads what a page keeps under the organization that it shows. Null when that is
+ * not the active one any more, because the person switched, perhaps in another
+ * tab. The page then loads itself again.
+ */
+export async function fetchOfOrganization<T = Record<string, unknown>>(
+	/** Missing from a page that was opened before a release added it. */
+	organizationId: string | undefined,
+	path: string,
+	params: URLSearchParams,
+	init: DashboardAPIRequestInit,
+	responseSchema?: ZodType<T>,
+): Promise<T | null> {
+	const query = new URLSearchParams(params);
+	if (organizationId) query.set("organizationId", organizationId);
+	try {
+		return await fetchDashboardAPI(`${path}?${query}`, init, responseSchema);
+	} catch (error) {
+		if (error instanceof DashboardAPIError && error.status === 409) return null;
+		throw error;
+	}
+}

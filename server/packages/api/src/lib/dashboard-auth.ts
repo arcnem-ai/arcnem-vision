@@ -96,6 +96,19 @@ export async function getDashboardSessionContext(
 	};
 }
 
+/**
+ * Refuses a list for a page that shows another organization than the active one:
+ * the person can switch in a second tab. Null when the request may go on.
+ */
+export function refuseOtherOrganization(
+	c: Context<HonoServerContext>,
+	activeOrganizationId: string,
+) {
+	const shown = c.req.query("organizationId")?.trim();
+	if (!shown || shown === activeOrganizationId) return null;
+	return c.json({ message: "Another organization is active" }, 409);
+}
+
 export async function requireDashboardOrganizationContext(
 	c: Context<HonoServerContext>,
 ) {

@@ -6,7 +6,11 @@ import {
 } from "@arcnem-vision/shared";
 import type { DocumentsResponse } from "@/features/documents/types";
 import type { Overview } from "@/features/overview/types";
-import { DashboardAPIError, fetchDashboardAPI } from "@/lib/api-server";
+import {
+	DashboardAPIError,
+	fetchDashboardAPI,
+	fetchOfOrganization,
+} from "@/lib/api-server";
 
 // Only the handler of getOverview imports this file: exported
 // beside a server function, it would bring the code of the server into the browser.
@@ -28,7 +32,11 @@ function getResults(list: ResultList, limit: number, since?: string) {
 	);
 }
 
-export type OverviewInput = { startOfToday: string; needsLimit: number };
+export type OverviewInput = {
+	organizationId: string;
+	startOfToday: string;
+	needsLimit: number;
+};
 
 // The overview in parts, from an API that has no /dashboard/overview yet: the
 // services of a release do not switch at the same second.
@@ -58,14 +66,19 @@ async function getOverviewInParts({
 	return { failing, needsPerson, read, isReadToday, hasPictures };
 }
 
-export async function fetchOverview(input: OverviewInput): Promise<Overview> {
+/** Null when the session has another organization than the page. */
+export async function fetchOverview(
+	input: OverviewInput,
+): Promise<Overview | null> {
 	const params = new URLSearchParams({
 		startOfToday: input.startOfToday,
 		needsLimit: String(input.needsLimit),
 	});
 	try {
-		return await fetchDashboardAPI(
-			`/dashboard/overview?${params}`,
+		return await fetchOfOrganization(
+			input.organizationId,
+			"/dashboard/overview",
+			params,
 			failure,
 			overviewSchema,
 		);

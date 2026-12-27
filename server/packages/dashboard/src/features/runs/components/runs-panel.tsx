@@ -3,7 +3,7 @@ import {
 	DASHBOARD_REALTIME_SCOPE,
 	type EqualFailures,
 } from "@arcnem-vision/shared";
-import { Link, useHydrated } from "@tanstack/react-router";
+import { Link, useHydrated, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -29,6 +29,7 @@ import {
 import type { RunItem, RunsResponse } from "@/features/runs/types";
 import { useRunAgain } from "@/features/runs/use-run-again";
 import { duration, exactTime } from "@/lib/time";
+import { useIsMounted } from "@/lib/use-is-mounted";
 import { cn } from "@/lib/utils";
 
 function mergeRuns(primary: RunItem[], secondary: RunItem[]): RunItem[] {
@@ -223,6 +224,8 @@ export function RunsPanel({
 }) {
 	const fetchRun = useServerFn(getAgentGraphRun);
 	const fetchRuns = useServerFn(getAgentGraphRuns);
+	const router = useRouter();
+	const isMounted = useIsMounted();
 	const { askedRunIds, runAgain } = useRunAgain();
 	const [runs, setRuns] = useState<RunItem[]>(initialData?.runs ?? []);
 	const [nextCursor, setNextCursor] = useState<string | null>(
@@ -253,6 +256,12 @@ export function RunsPanel({
 			const result = await fetchRuns({
 				data: { organizationId, failures, failingWorkflowId },
 			});
+			if (!result) {
+				// The page shows the active organization after this.
+				if (isMounted()) await router.invalidate();
+				setLoadState((state) => (state === "loaded" ? state : "failed"));
+				return null;
+			}
 			setLoadState("loaded");
 			setRuns((prev) => mergeRuns(result.runs, prev));
 			// The older pages that are loaded stay below, and loading goes on there.
@@ -277,6 +286,7 @@ export function RunsPanel({
 			loadPage: refreshRecentRuns,
 			loadOne: refreshRunById,
 			askAgain: refreshSoon,
+			isMounted,
 		});
 	});
 	const refreshStepsSoon = useGathered<string>((runIds) => {
@@ -322,6 +332,10 @@ export function RunsPanel({
 					failingWorkflowId,
 				},
 			});
+			if (!result) {
+				if (isMounted()) await router.invalidate();
+				return;
+			}
 			setRuns((prev) => mergeRuns(prev, result.runs));
 			setNextCursor(result.nextCursor);
 		} catch {

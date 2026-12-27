@@ -7,7 +7,7 @@ import {
 } from "@arcnem-vision/shared";
 import type { AnyRouter } from "@tanstack/react-router";
 import { Window } from "happy-dom";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import type { WorkflowDraft } from "@/features/dashboard/types";
 import type {
 	DocumentFindings,
@@ -362,6 +362,7 @@ function gallery(
 	searchQuery = "",
 	searchRun = 0,
 	openPicture: ReactNode = null,
+	more: Partial<ComponentProps<typeof DocumentGalleryPanel>> = {},
 ) {
 	return (
 		<DocumentGalleryPanel
@@ -377,6 +378,7 @@ function gallery(
 			filters={{}}
 			onSearchChange={() => {}}
 			openPicture={openPicture}
+			{...more}
 		/>
 	);
 }
@@ -759,7 +761,10 @@ test("loaded pages stay when new pictures arrive", async () => {
 	]);
 
 	await click(buttonWith(container, "Load more"));
-	expect(calls.at(-1)?.data).toEqual({ cursor: "after-c" });
+	expect(calls.at(-1)?.data).toEqual({
+		organizationId: ORGANIZATION_ID,
+		cursor: "after-c",
+	});
 });
 
 test("many uploads in a second ask for the newest pictures once", async () => {
@@ -1270,6 +1275,175 @@ test("many runs in a second ask for the newest runs once", async () => {
 	expect(calls.map(({ fn }) => fn)).toEqual([runsData.getAgentGraphRuns]);
 });
 
+/** An answer that the test gives later. */
+function later<T>() {
+	const { promise, resolve } = Promise.withResolvers<T>();
+	return { promise, answer: (value: T) => act(async () => resolve(value)) };
+}
+
+const manyRuns = Array.from({ length: 300 }, (_, index) => ({
+	reason: "run-finished" as const,
+	runId: `run-${index}`,
+}));
+
+test.each(["", "red bike"])(
+	'300 runs behind a hidden tab make a few requests, searching for "%s"',
+	async (query) => {
+		answers.set(runsData.getAgentGraphRun, () => ({ document: { id: "a" } }));
+		answerDocumentDetails();
+		let answer: string | null = null;
+		answers.set(documentsData.getDocuments, () => ({
+			documents: ["b", "a"].map((id) => ({
+				...documentItem(id),
+				latestResult: answer && { state: "done", answer, question: "Sharp" },
+			})),
+			nextCursor: null,
+		}));
+		const { container } = await mount(() => gallery(null, null, query));
+		calls.length = 0;
+		try {
+			await hidePage(true);
+			answer = "Yes";
+			await send(...manyRuns);
+			await settle();
+			expect(calls).toHaveLength(0);
+		} finally {
+			await hidePage(false);
+		}
+		await settle();
+		await settle();
+		expect(calls.length).toBeLessThanOrEqual(3);
+		expect(container.textContent).toContain("YesSharp");
+		expect(shownDocuments(container)).toEqual(["about b", "about a"]);
+	},
+);
+
+test("a slow first page does not replace a newer list", async () => {
+	const first = later<unknown>();
+	const page = (...ids: string[]) => ({
+		documents: ids.map(documentItem),
+		nextCursor: null,
+	});
+	answers.set(documentsData.getDocuments, () => first.promise);
+	const { container } = await mount(() => gallery(null));
+	answers.set(documentsData.getDocuments, () => page("new", "a"));
+	await send({ reason: "document-created", documentId: "new" });
+	await settle();
+	expect(shownDocuments(container)).toEqual(["about new", "about a"]);
+	await first.answer(page("a"));
+	expect(shownDocuments(container)).toEqual(["about new", "about a"]);
+});
+
+test("a refresh before the first page of a filter drops the pictures of the last one", async () => {
+	const first = later<unknown>();
+	const page = (...ids: string[]) => ({
+		documents: ids.map(documentItem),
+		nextCursor: null,
+	});
+	answers.set(documentsData.getDocuments, () => page("elsewhere"));
+	let filters = {};
+	const { container, render } = await mount(() =>
+		gallery(null, null, "", 0, null, { filters }),
+	);
+	answers.set(documentsData.getDocuments, () => first.promise);
+	filters = { project: "project-1" };
+	await render();
+	answers.set(documentsData.getDocuments, () => page("new", "a"));
+	await send({ reason: "document-created", documentId: "new" });
+	await settle();
+	await first.answer(page("a"));
+	expect(shownDocuments(container)).toEqual(["about new", "about a"]);
+});
+
+test("a panel that is gone asks for nothing again", async () => {
+	answerDocumentDetails();
+	const newest = later<unknown>();
+	answers.set(documentsData.getDocuments, () => newest.promise);
+	await mount(() => gallery(["old-1", "old-2"]));
+	await send(
+		{ reason: "description-upserted", documentId: "old-1" },
+		{ reason: "description-upserted", documentId: "old-2" },
+	);
+	await settle();
+	await unmount?.();
+	calls.length = 0;
+	await newest.answer({ documents: [], nextCursor: null });
+	await settle();
+	await settle();
+	expect(calls).toHaveLength(0);
+
+	const run = later<unknown>();
+	answers.set(runsData.getAgentGraphRun, () => run.promise);
+	await mount(() => gallery(["a"]));
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
+	expect(countCalls(runsData.getAgentGraphRun)).toBe(1);
+	await unmount?.();
+	calls.length = 0;
+	await run.answer({ document: { id: "a" } });
+	await settle();
+	await settle();
+	expect(calls).toHaveLength(0);
+});
+
+// The server functions answer null when the session has another organization.
+test("the pictures of another organization are not kept, and the page loads again", async () => {
+	answers.set(documentsData.getDocuments, () => null);
+	const onLoaded = mock(() => {});
+	const { container } = await mount(() =>
+		gallery(["a"], null, "", 0, null, { onLoaded }),
+	);
+	expect(calls.at(-1)?.data).toEqual({ organizationId: ORGANIZATION_ID });
+	expect(loaderRuns).toHaveBeenCalledTimes(1);
+	expect(onLoaded).not.toHaveBeenCalled();
+	expect(shownDocuments(container)).toEqual(["about a"]);
+
+	// Without a last list the first page asks in the same way.
+	await unmount?.();
+	await mount(() => gallery(null, null, "", 0, null, { onLoaded }));
+	expect(calls.at(-1)?.data).toEqual({ organizationId: ORGANIZATION_ID });
+	expect(loaderRuns).toHaveBeenCalledTimes(2);
+	expect(onLoaded).not.toHaveBeenCalled();
+});
+
+test("a panel that is gone does not load the page again", async () => {
+	const pictures = later<null>();
+	answers.set(documentsData.getDocuments, () => pictures.promise);
+	await mount(() => gallery(null));
+	await unmount?.();
+	await pictures.answer(null);
+
+	const refreshed = later<null>();
+	answers.set(documentsData.getDocuments, () => refreshed.promise);
+	await mount(() => gallery(["a"]));
+	await unmount?.();
+	await refreshed.answer(null);
+
+	const runs = later<null>();
+	answers.set(runsData.getAgentGraphRuns, () => runs.promise);
+	await mount(() => (
+		<RunsPanel initialData={null} organizationId={ORGANIZATION_ID} />
+	));
+	await unmount?.();
+	await runs.answer(null);
+	expect(loaderRuns).not.toHaveBeenCalled();
+});
+
+test("the runs of another organization are not kept, and the page loads again", async () => {
+	answers.set(runsData.getAgentGraphRuns, () => null);
+	const onLoaded = mock(() => {});
+	await mount(() => (
+		<RunsPanel
+			initialData={null}
+			onLoaded={onLoaded}
+			organizationId={ORGANIZATION_ID}
+		/>
+	));
+	expect(calls.at(-1)?.data).toMatchObject({ organizationId: ORGANIZATION_ID });
+	expect(loaderRuns).toHaveBeenCalledTimes(1);
+	expect(onLoaded).not.toHaveBeenCalled();
+});
+
 test("pictures and runs that did not load say so and load again", async () => {
 	let isUp = false;
 	answers.set(documentsData.getDocuments, () => {
@@ -1486,6 +1660,7 @@ async function mountOverview(
 	await overviewRouter.load();
 	return {
 		...(await mount(() => <Matches />, overviewRouter)),
+		organizationId,
 		overviewRouter,
 	};
 }
@@ -1532,6 +1707,21 @@ test("a new result waits for the person, and a shown one changes in its place", 
 		"dock.png",
 	]);
 	expect(buttonWith(container, "new")).toBeUndefined();
+});
+
+test("the overview of another organization is not shown, and the page loads again", async () => {
+	const { container, organizationId, overviewRouter } = await mountOverview(
+		() => overviewOf([], [resultLine("dock", 1)]),
+	);
+	const reload = spyOn(overviewRouter, "invalidate").mockResolvedValue(
+		undefined,
+	);
+	answers.set(getOverview, () => null);
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
+	expect(calls.at(-1)?.data).toMatchObject({ organizationId });
+	expect(reload).toHaveBeenCalledTimes(1);
+	expect(shownLines(container)).toEqual(["dock.png"]);
 });
 
 test("run again shows its progress in the row", async () => {

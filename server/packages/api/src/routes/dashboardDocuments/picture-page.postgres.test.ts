@@ -120,7 +120,10 @@ async function setUp(db: PGDB) {
 		active,
 		other,
 		request: (path: string, init?: RequestInit) =>
-			app.request(`/api/dashboard/documents${path && `/${path}`}`, init),
+			app.request(
+				`/api/dashboard/documents${path && !path.startsWith("?") ? `/${path}` : path}`,
+				init,
+			),
 	};
 }
 
@@ -288,6 +291,19 @@ describePostgres("the page of one picture in PostgreSQL", () => {
 				name: "receipt-12.jpg",
 				latestResult,
 			});
+		});
+	});
+
+	test("the list of an organization that is not the active one is refused", async () => {
+		await withRollback(async (db) => {
+			const { active, other, request } = await setUp(db);
+			const document = await active.addDocument();
+			const list = await request(`?organizationId=${active.id}`);
+			expect(list.status).toBe(200);
+			expect((await list.json()).documents).toMatchObject([
+				{ id: document.id },
+			]);
+			expect((await request(`?organizationId=${other.id}`)).status).toBe(409);
 		});
 	});
 

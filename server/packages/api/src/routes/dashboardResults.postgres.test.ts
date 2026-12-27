@@ -195,6 +195,8 @@ async function seedOrganization(db: PGDB, role = "member") {
 			app(signedIn).request(`/api/dashboard/runs/${runId}/review`, { method }),
 		needsPerson: (query = "") => list(`?list=needs_person${query}`),
 		read: (query = "") => list(`?list=read${query}`),
+		requestRuns: (query: string) =>
+			app(true).request(`/api/dashboard/runs?${query}`),
 		async runs(query: string): Promise<RunsResponse> {
 			const response = await app(true).request(`/api/dashboard/runs?${query}`);
 			expect(response.status).toBe(200);
@@ -1401,6 +1403,23 @@ describePostgres("the overview in one answer", () => {
 			await second.addDocument();
 			expect((await org.overview(longAgo)).hasPictures).toBe(false);
 			expect((await second.overview(longAgo)).hasPictures).toBe(true);
+		}));
+
+	test("the overview and the runs of an organization that is not the active one are refused", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const other = await seedOrganization(db);
+			for (const [{ organization }, status] of [
+				[org, 200],
+				[other, 409],
+			] as const) {
+				const shown = `organizationId=${organization.id}`;
+				const overview = await org.requestOverview(
+					`startOfToday=${longAgo}&${shown}`,
+				);
+				expect(overview.status).toBe(status);
+				expect((await org.requestRuns(shown)).status).toBe(status);
+			}
 		}));
 
 	test("needs a session and a valid start of the day", () =>

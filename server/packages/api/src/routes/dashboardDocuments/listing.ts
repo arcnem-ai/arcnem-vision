@@ -1,5 +1,6 @@
 import type { DocumentNeighbors } from "@arcnem-vision/shared";
 import type { Context, Hono } from "hono";
+import { refuseOtherOrganization } from "@/lib/dashboard-auth";
 import {
 	findDashboardDocumentNeighbors,
 	listDashboardDocumentPage,
@@ -51,6 +52,8 @@ export function registerDashboardDocumentListingRoutes(
 			);
 		}
 		const { organizationId } = organizationResolution;
+		const refused = refuseOtherOrganization(c, organizationId);
+		if (refused) return refused;
 
 		const limitParam = c.req.query("limit");
 		const cursor = c.req.query("cursor")?.trim() ?? "";

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
+import { useIsMounted } from "@/lib/use-is-mounted";
 
 const GATHER_MS = 1000;
 
@@ -11,6 +12,7 @@ export function useGathered<T>(
 	/** False while the panel is covered by another one. */
 	isShown = true,
 ): (item: T) => void {
+	const isMounted = useIsMounted();
 	const itemsRef = useRef(new Set<T>());
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -35,13 +37,18 @@ export function useGathered<T>(
 		};
 	}, []);
 
-	return useCallback((item: T) => {
-		itemsRef.current.add(item);
-		timerRef.current ??= setTimeout(() => {
-			timerRef.current = null;
-			handOver();
-		}, GATHER_MS);
-	}, []);
+	return useCallback(
+		(item: T) => {
+			// An answer can arrive after the panel is gone.
+			if (!isMounted()) return;
+			itemsRef.current.add(item);
+			timerRef.current ??= setTimeout(() => {
+				timerRef.current = null;
+				handOver();
+			}, GATHER_MS);
+		},
+		[isMounted],
+	);
 }
 
 /**
@@ -55,6 +62,7 @@ export async function refreshChanged(
 		loadPage,
 		loadOne,
 		askAgain,
+		isMounted,
 	}: {
 		/** True when something new belongs on the page. */
 		isPageAsked: boolean;
@@ -62,11 +70,14 @@ export async function refreshChanged(
 		loadPage: (() => Promise<string[] | null>) | null;
 		loadOne: (id: string) => Promise<unknown>;
 		askAgain: (id: string) => void;
+		/** Nothing more is asked for a panel that is gone. */
+		isMounted: () => boolean;
 	},
 ) {
 	let left = ids;
 	if (loadPage && (isPageAsked || ids.length > 1)) {
 		const loaded = new Set(await loadPage());
+		if (!isMounted()) return;
 		left = ids.filter((id) => !loaded.has(id));
 	}
 	const [next, ...later] = left;

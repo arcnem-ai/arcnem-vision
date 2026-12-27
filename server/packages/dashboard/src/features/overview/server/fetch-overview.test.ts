@@ -6,7 +6,11 @@ process.env.API_URL ??= "http://api.invalid";
 const api = await import("@/lib/api-server");
 const { fetchOverview } = await import("./fetch-overview");
 
-const input = { startOfToday: "2026-12-26T00:00:00.000Z", needsLimit: 5 };
+const input = {
+	organizationId: "org-1",
+	startOfToday: "2026-12-26T00:00:00.000Z",
+	needsLimit: 5,
+};
 const page = (count: number) => ({ results: [], count, nextCursor: null });
 
 const fetchAPI = spyOn(api, "fetchDashboardAPI");

@@ -34,9 +34,12 @@ export function useLatestRun(
 		if (!organizationId || !workflowId) return;
 		const requestId = ++requestIdRef.current;
 		try {
-			const [run] = (
-				await fetchRuns({ data: { organizationId, workflowId, limit: 1 } })
-			).runs;
+			const answer = await fetchRuns({
+				data: { organizationId, workflowId, limit: 1 },
+			});
+			// Null when another organization is active. Loading the page again would
+			// drop what the person changed here.
+			const run = answer?.runs[0];
 			if (!run) return;
 			const { steps } = await fetchSteps({ data: { runId: run.id } });
 			if (requestId !== requestIdRef.current) return;

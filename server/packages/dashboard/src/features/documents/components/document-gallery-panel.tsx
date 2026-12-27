@@ -2,6 +2,7 @@ import {
 	DASHBOARD_REALTIME_REASON,
 	DASHBOARD_REALTIME_SCOPE,
 } from "@arcnem-vision/shared";
+import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
 	type ReactNode,
@@ -53,12 +54,16 @@ import {
 } from "@/features/realtime/dashboard-realtime-provider";
 import { refreshChanged, useGathered } from "@/features/realtime/use-gathered";
 import { getAgentGraphRun } from "@/features/runs/server/runs-data";
+import { useIsMounted } from "@/lib/use-is-mounted";
 
 const ALL_PROJECTS_FILTER = "all-projects";
 const ALL_SOURCES_FILTER = "all-sources";
 const LOAD_FAILED = "The pictures could not be loaded.";
 /** Asks for the newest pictures, where another item asks for one picture. */
 const NEWEST = "newest";
+const SEARCH_LIMIT = 36;
+/** More runs than this in one go ask for the page instead of for each run. */
+const MAX_RUN_LOOKUPS = 3;
 
 function mergeDocuments(
 	primary: PictureItem[],
@@ -133,7 +138,14 @@ export function DocumentGalleryPanel({
 	const fetchDocuments = useServerFn(getDocuments);
 	const fetchDocument = useServerFn(getDocument);
 	const fetchRun = useServerFn(getAgentGraphRun);
-	const documentsRequestIdRef = useRef(0);
+	const router = useRouter();
+	const isMounted = useIsMounted();
+	const requestIdRef = useRef(0);
+	// The newest request whose answer is shown. An older answer is dropped.
+	const answeredIdRef = useRef(0);
+	// A search with its filters: the one asked for, and the one shown.
+	const askedListRef = useRef(0);
+	const shownListRef = useRef(0);
 	const hasLoadedRef = useRef(false);
 
 	const [documents, setDocuments] = useState<PictureItem[]>(
@@ -220,6 +232,34 @@ export function DocumentGalleryPanel({
 		dropUnknownFilters();
 	}, [apiKeys, projects, filters.project, filters.source]);
 
+	/** Shows the first page of a list, unless what is shown is newer. */
+	const showFirstPage = useEffectEvent(
+		(
+			result: DocumentsResponse,
+			{ requestId, list }: { requestId: number; list: number },
+		) => {
+			if (askedListRef.current !== list || requestId < answeredIdRef.current) {
+				return false;
+			}
+			answeredIdRef.current = requestId;
+			setSearchError(null);
+			if (shownListRef.current !== list) {
+				shownListRef.current = list;
+				setDocuments(result.documents);
+				setNextCursor(result.nextCursor);
+				setActiveQuery(searchQuery);
+				setSearching(false);
+			} else if (isSearching) {
+				// The matches keep their places while the person looks at them.
+				setDocuments((prev) => result.documents.reduce(replaceDocument, prev));
+			} else {
+				applyNewestDocuments(result);
+			}
+			if (!isSearching && !isFiltered) onLoaded(result);
+			return true;
+		},
+	);
+
 	const buildDocumentsRequestData = ({
 		cursor,
 		limit,
@@ -229,36 +269,45 @@ export function DocumentGalleryPanel({
 		limit?: number;
 		query?: string;
 	}) => ({
+		organizationId: organization.id,
 		...(cursor ? { cursor } : {}),
 		...(limit ? { limit } : {}),
 		...(query?.trim() ? { query: query.trim() } : {}),
 		...toListFilters(filters),
 	});
 
+	const fetchFirstPage = () =>
+		fetchDocuments({
+			data: buildDocumentsRequestData({
+				query: searchQuery,
+				limit: isSearching ? SEARCH_LIMIT : undefined,
+			}),
+		});
+
 	// Loads the first page for the current search and filters.
 	const loadFirstPage = useEffectEvent(async () => {
-		const nextQuery = searchQuery;
-		const requestId = ++documentsRequestIdRef.current;
+		const requestId = ++requestIdRef.current;
+		const list = requestId;
+		askedListRef.current = list;
 		setSearching(true);
 		setSearchError(null);
+		// A refresh in the meantime can have shown the list already.
+		const isWaiting = () =>
+			askedListRef.current === list && shownListRef.current !== list;
 		try {
-			const result = await fetchDocuments({
-				data: buildDocumentsRequestData({
-					query: nextQuery,
-					limit: nextQuery ? 36 : undefined,
-				}),
-			});
-			if (documentsRequestIdRef.current !== requestId) return;
-			setDocuments(result.documents);
-			setNextCursor(result.nextCursor);
-			setActiveQuery(nextQuery);
-			if (!isSearching && !isFiltered) onLoaded(result);
+			const result = await fetchFirstPage();
+			if (result) {
+				showFirstPage(result, { requestId, list });
+				return;
+			}
+			// The page shows the active organization after this.
+			if (isMounted()) await router.invalidate();
 		} catch {
-			if (documentsRequestIdRef.current !== requestId) return;
-			setSearchError(nextQuery ? "Search failed." : LOAD_FAILED);
-		} finally {
-			if (documentsRequestIdRef.current === requestId) setSearching(false);
+			// Said below.
 		}
+		if (!isWaiting()) return;
+		setSearchError(isSearching ? "Search failed." : LOAD_FAILED);
+		setSearching(false);
 	});
 
 	const refreshDocumentById = useEffectEvent(async (documentId: string) => {
@@ -285,17 +334,17 @@ export function DocumentGalleryPanel({
 	};
 
 	const refreshRecentDocuments = useEffectEvent(async () => {
-		const requestId = documentsRequestIdRef.current;
+		const requestId = ++requestIdRef.current;
+		const list = askedListRef.current;
 		try {
-			const result = await fetchDocuments({
-				data: buildDocumentsRequestData({}),
-			});
-			// The person changed the search or the filters in the meantime.
-			if (documentsRequestIdRef.current !== requestId) return null;
-			applyNewestDocuments(result);
-			setSearchError(null);
-			if (!isFiltered) onLoaded(result);
-			return result.documents.map((document) => document.id);
+			const result = await fetchFirstPage();
+			if (!result) {
+				if (isMounted()) await router.invalidate();
+				return null;
+			}
+			return showFirstPage(result, { requestId, list })
+				? result.documents.map((document) => document.id)
+				: null;
 		} catch {
 			// The next event or the next visit asks again.
 			return null;
@@ -325,6 +374,7 @@ export function DocumentGalleryPanel({
 				loadPage: isSearching ? null : refreshRecentDocuments,
 				loadOne: refreshDocumentById,
 				askAgain: refreshSoon,
+				isMounted,
 			},
 		);
 	}, isShown);
@@ -339,6 +389,10 @@ export function DocumentGalleryPanel({
 	// An event without a document is of a run on several, or comes from a service
 	// that does not name it yet. The answer is under the first picture of the run.
 	const findPictureSoon = useGathered<string>((runIds) => {
+		if (runIds.size > MAX_RUN_LOOKUPS) {
+			void refreshRecentDocuments();
+			return;
+		}
 		for (const runId of runIds) {
 			void fetchRun({ data: { runId } })
 				.then((run) => run?.document && refreshSoon(run.document.id))
@@ -362,6 +416,10 @@ export function DocumentGalleryPanel({
 			const result = await fetchDocuments({
 				data: buildDocumentsRequestData({ cursor: nextCursor }),
 			});
+			if (!result) {
+				if (isMounted()) await router.invalidate();
+				return;
+			}
 			setDocuments((prev) => mergeDocuments(prev, result.documents));
 			setNextCursor(result.nextCursor);
 		} catch {
