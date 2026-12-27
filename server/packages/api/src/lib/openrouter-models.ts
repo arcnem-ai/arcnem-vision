@@ -157,6 +157,7 @@ export async function addOpenRouterModel(
 				schema.models.provider,
 				schema.models.name,
 				schema.models.version,
+				schema.models.type,
 			],
 			set: { ...values, updatedAt: new Date() },
 		})

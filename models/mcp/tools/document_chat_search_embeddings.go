@@ -24,14 +24,13 @@ func buildSemanticQueryEmbedding(ctx context.Context, query string) (string, err
 }
 
 func ensureOpenAITextEmbeddingModel(db *gorm.DB) (*dbmodels.Model, error) {
-	modelType := "embedding"
 	embeddingDim := int32(openAITextEmbeddingDim)
 	return ensureModelByIdentity(
 		db,
 		openAITextEmbeddingProvider,
 		openAITextEmbeddingModelName,
 		"",
-		&modelType,
+		"embedding",
 		&embeddingDim,
 	)
 }

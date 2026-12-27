@@ -48,17 +48,10 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 			input.ModelProvider,
 			input.ModelName,
 			input.ModelVersion,
+			"segmentation",
 		)
 		if err != nil {
 			return nil, CreateDocumentSegmentationOutput{}, err
-		}
-		if model.Type == nil || strings.ToLower(strings.TrimSpace(*model.Type)) != "segmentation" {
-			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf(
-				"model %s/%s version=%q is not a segmentation model",
-				model.Provider,
-				model.Name,
-				model.Version,
-			)
 		}
 
 		cfg, err := parseSegmentationModelConfig(model.Config)

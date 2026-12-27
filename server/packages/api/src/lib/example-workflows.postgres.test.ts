@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
-import { ensureCatalog } from "@arcnem-vision/db/catalog";
+import { CATALOG_MODELS, ensureCatalog } from "@arcnem-vision/db/catalog";
 import type { PGDB } from "@arcnem-vision/db/server";
 import {
 	buildWorkflowDraft,
@@ -9,7 +9,7 @@ import {
 	WORKFLOW_DEFINITIONS,
 	type WorkflowDefinitionKey,
 } from "@arcnem-vision/db/workflow-definitions";
-import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
+import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { bootstrapInstallation } from "./installation-bootstrap";
 import {
@@ -132,6 +132,36 @@ describePostgres("example workflows in the bootstrap", () => {
 			const second = await bootstrapInstallation(db, {});
 			expect(second.addedExamples).toEqual([]);
 			expect(await allRows(db)).toEqual(before);
+		});
+	});
+
+	test("adds a decision model that the database has only as a chat model", async () => {
+		await withRollback(async (db) => {
+			const { firstId } = await createInstallation(db);
+			const { provider, name, version } = CATALOG_MODELS.gpt6LunaDecisions;
+			const sameName = and(
+				eq(schema.models.provider, provider),
+				eq(schema.models.name, name),
+			);
+			await db.delete(schema.models).where(sameName);
+			const [chat] = await db
+				.insert(schema.models)
+				.values({ provider, name, version, type: "chat" })
+				.returning();
+
+			await bootstrapInstallation(db, {});
+
+			const rows = await db.select().from(schema.models).where(sameName);
+			expect(rows.map((row) => row.type).sort()).toEqual(["chat", "decision"]);
+			expect(rows.find((row) => row.type === "chat")).toEqual(chat);
+			const gate = EXAMPLE_WORKFLOWS.find(
+				(example) => example.key === "imageQualityGate",
+			);
+			const workflow = await getWorkflow(db, firstId, gate?.id as string);
+			expect(
+				workflow.definition.nodes.find((node) => node.nodeType === "decision")
+					?.modelId,
+			).toBe(rows.find((row) => row.type === "decision")?.id as string);
 		});
 	});
 

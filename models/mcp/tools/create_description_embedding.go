@@ -25,7 +25,7 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDescriptionEmbeddingInput) (*mcp.CallToolResult, CreateDescriptionEmbeddingOutput, error) {
 		startedAt := time.Now()
 
-		model, err := findModelByIdentity(db, "REPLICATE", "openai/clip", "")
+		model, err := findModelByIdentity(db, "REPLICATE", "openai/clip", "", "embedding")
 		if err != nil {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf("failed to find CLIP model in db: %w", err)
 		}

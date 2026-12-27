@@ -39,7 +39,7 @@ func RegisterCreateDocumentEmbedding(server *mcp.Server) error {
 			return nil, CreateDocumentEmbeddingOutput{}, err
 		}
 
-		model, err := findModelByIdentity(db, "REPLICATE", "openai/clip", "")
+		model, err := findModelByIdentity(db, "REPLICATE", "openai/clip", "", "embedding")
 		if err != nil {
 			return nil, CreateDocumentEmbeddingOutput{}, fmt.Errorf("failed to find CLIP model in db: %w", err)
 		}

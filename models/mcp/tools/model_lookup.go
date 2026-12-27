@@ -13,20 +13,24 @@ func normalizeModelVersion(version string) string {
 	return strings.TrimSpace(version)
 }
 
-func findModelByIdentity(db *gorm.DB, provider string, name string, version string) (*dbmodels.Model, error) {
+// findModelByIdentity finds a model's record for one job. The same model can have
+// another record for another job, such as chat and decision.
+func findModelByIdentity(db *gorm.DB, provider string, name string, version string, modelType string) (*dbmodels.Model, error) {
 	normalizedProvider := strings.TrimSpace(provider)
 	normalizedName := strings.TrimSpace(name)
 	normalizedVersion := normalizeModelVersion(version)
 
 	var model dbmodels.Model
 	if err := db.Where(
-		"provider = ? AND name = ? AND version = ?",
+		"provider = ? AND name = ? AND version = ? AND type = ?",
 		normalizedProvider,
 		normalizedName,
 		normalizedVersion,
+		modelType,
 	).First(&model).Error; err != nil {
 		return nil, fmt.Errorf(
-			"failed to find model %s/%s version=%q in db: %w",
+			"failed to find %s model %s/%s version=%q in db: %w",
+			modelType,
 			normalizedProvider,
 			normalizedName,
 			normalizedVersion,
@@ -42,7 +46,7 @@ func ensureModelByIdentity(
 	provider string,
 	name string,
 	version string,
-	modelType *string,
+	modelType string,
 	embeddingDim *int32,
 ) (*dbmodels.Model, error) {
 	normalizedProvider := strings.TrimSpace(provider)
@@ -53,7 +57,7 @@ func ensureModelByIdentity(
 		Provider:     normalizedProvider,
 		Name:         normalizedName,
 		Version:      normalizedVersion,
-		Type:         modelType,
+		Type:         &modelType,
 		EmbeddingDim: embeddingDim,
 		Config:       "{}",
 	}
@@ -63,6 +67,7 @@ func ensureModelByIdentity(
 			{Name: "provider"},
 			{Name: "name"},
 			{Name: "version"},
+			{Name: "type"},
 		},
 		DoNothing: true,
 	}).Create(&record).Error; err != nil {
@@ -75,5 +80,5 @@ func ensureModelByIdentity(
 		)
 	}
 
-	return findModelByIdentity(db, normalizedProvider, normalizedName, normalizedVersion)
+	return findModelByIdentity(db, normalizedProvider, normalizedName, normalizedVersion, modelType)
 }

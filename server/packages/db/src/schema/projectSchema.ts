@@ -140,10 +140,12 @@ export const models = pgTable(
 			.notNull(),
 	},
 	(table) => [
-		uniqueIndex("models_provider_name_version_unique").on(
+		// One model can have a record for each job, such as chat and decision.
+		uniqueIndex("models_provider_name_version_type_unique").on(
 			table.provider,
 			table.name,
 			table.version,
+			table.type,
 		),
 		check("models_embedding_dim_positive", sql`${table.embeddingDim} > 0`),
 	],

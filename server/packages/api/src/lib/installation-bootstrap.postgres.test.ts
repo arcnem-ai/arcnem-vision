@@ -4,7 +4,7 @@ import { schema } from "@arcnem-vision/db";
 import { CATALOG_MODELS, CATALOG_TOOLS } from "@arcnem-vision/db/catalog";
 import type { PGDB } from "@arcnem-vision/db/server";
 import { EXAMPLE_WORKFLOWS } from "@arcnem-vision/db/workflow-definitions";
-import { eq, inArray, TransactionRollbackError } from "drizzle-orm";
+import { and, eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
 	bootstrapInstallation,
@@ -267,7 +267,12 @@ describePostgres("bootstrapInstallation", () => {
 				const rows = await db
 					.select()
 					.from(schema.models)
-					.where(eq(schema.models.name, model.name));
+					.where(
+						and(
+							eq(schema.models.name, model.name),
+							eq(schema.models.type, model.type),
+						),
+					);
 				expect(rows).toHaveLength(1);
 			}
 			for (const tool of Object.values(CATALOG_TOOLS)) {

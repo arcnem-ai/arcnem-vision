@@ -449,7 +449,7 @@ export async function ensureCatalog(db: CatalogDB): Promise<CatalogIds> {
 			.select({ id: models.id })
 			.from(models)
 			.where(
-				sql`${models.provider} = ${model.provider} AND ${models.name} = ${model.name} AND ${models.version} = ${model.version}`,
+				sql`${models.provider} = ${model.provider} AND ${models.name} = ${model.name} AND ${models.version} = ${model.version} AND ${models.type} = ${model.type}`,
 			);
 		if (!row) throw new Error(`Catalog model ${model.name} is missing`);
 		modelIds[key as keyof typeof CATALOG_MODELS] = row.id;
