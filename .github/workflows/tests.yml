@@ -71,6 +71,22 @@ jobs:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
         run: bun run db:migrate
 
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: models/go.work
+          cache-dependency-path: models/db/go.sum
+
+      - name: Check generated Go models match the migrations
+        working-directory: models/db
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          ENVIRONMENT: ci
+        run: |
+          go run ./cmd/introspect
+          changes="$(git status --porcelain -- gen)"
+          test -z "$changes" || { echo "$changes"; git diff -- gen; exit 1; }
+
       - name: Run Bun tests
         run: bun test
 

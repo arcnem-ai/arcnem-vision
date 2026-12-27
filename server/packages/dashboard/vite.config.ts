@@ -16,15 +16,6 @@ function createAuthProxy(
 			target,
 			changeOrigin: true,
 		},
-		"/api/dashboard": {
-			target,
-			changeOrigin: true,
-			configure(proxy) {
-				proxy.on("proxyReq", (proxyReq) => {
-					proxyReq.removeHeader("origin");
-				});
-			},
-		},
 	};
 }
 
