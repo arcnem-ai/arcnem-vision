@@ -33,6 +33,7 @@ const (
 	testChatModel  = "019f0005-0000-7000-8000-000000000001"
 	testOpenAI     = "019f0005-0000-7000-8000-000000000002"
 	testCLIP       = "019f0005-0000-7000-8000-000000000003"
+	testGemini     = "019f0005-0000-7000-8000-000000000004"
 )
 
 func testDocumentID(n int) string    { return fmt.Sprintf("019f0006-0000-7000-8000-%012d", n) }
@@ -95,9 +96,10 @@ func newSearchDatabase(t *testing.T) *gorm.DB {
 		INSERT INTO models (id, provider, name, type, embedding_dim) VALUES
 			('%[7]s', 'OPENAI', 'test-chat', 'chat', NULL),
 			('%[8]s', 'OPENAI', 'text-embedding-3-large', 'embedding', 1536),
-			('%[9]s', 'REPLICATE', 'openai/clip', 'embedding', 768)
+			('%[9]s', 'REPLICATE', 'openai/clip', 'embedding', 768),
+			('%[10]s', 'GOOGLE', 'gemini-embedding-2', 'embedding', 768)
 		ON CONFLICT (provider, name, version, type) DO UPDATE SET id = EXCLUDED.id;
-	`, testUserID, testOrgID, testOtherOrgID, testProjectID, testOtherProj, testKeyID, testChatModel, testOpenAI, testCLIP))
+	`, testUserID, testOrgID, testOtherOrgID, testProjectID, testOtherProj, testKeyID, testChatModel, testOpenAI, testCLIP, testGemini))
 	return db
 }
 
@@ -261,6 +263,8 @@ func TestVectorSearchUsesItsIndexes(t *testing.T) {
 		{"document_description_embeddings", testOpenAI, 1536},
 		{"document_description_embeddings", testCLIP, 768},
 		{"document_embeddings", testCLIP, 768},
+		// The second model shares the index.
+		{"document_embeddings", testGemini, 768},
 	} {
 		addVectors(t, db, set.table, set.model, set.dim, 1, documents+500)
 	}
@@ -300,7 +304,7 @@ func TestVectorSearchUsesItsIndexes(t *testing.T) {
 			index := tool.table + "_embedding_cosine_768_idx"
 			vector := storedVector(t, db, tool.table, tool.column, tool.source, testCLIP)
 			before := indexScans(t, db, index)
-			matches, err := runFindSimilarEmbeddings(ctx, db, tool.table, tool.column, tool.source, 10)
+			matches, err := runFindSimilarEmbeddings(ctx, db, embeddingModel(t, db, EmbeddingModelInput{}), tool.table, tool.column, tool.source, 10)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -333,25 +337,79 @@ func TestVectorSearchFindsASmallScopeAmongManyDocuments(t *testing.T) {
 	}
 }
 
-func TestSimilarDescriptionsCompareCLIPVectorsOnly(t *testing.T) {
-	t.Parallel()
-	db := newSearchDatabase(t)
-	addDocuments(t, db, 1, 6, testOrgID, testProjectID)
-	addVectors(t, db, "document_description_embeddings", testCLIP, 768, 1, 3)
-	// Every description also has a text vector for document search.
-	addVectors(t, db, "document_description_embeddings", testOpenAI, 1536, 1, 6)
-
-	matches, err := runFindSimilarEmbeddings(context.Background(), db, "document_description_embeddings", "document_description_id", testDescriptionID(1), 10)
+func embeddingModel(t *testing.T, db *gorm.DB, input EmbeddingModelInput) *dbmodels.Model {
+	t.Helper()
+	model, err := findEmbeddingModel(db, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := make([]string, len(matches))
-	for i, match := range matches {
-		ids[i] = match.ID
+	return model
+}
+
+var geminiInput = EmbeddingModelInput{ModelProvider: "GOOGLE", ModelName: "gemini-embedding-2"}
+
+func TestSimilarityComparesVectorsOfOneModelOnly(t *testing.T) {
+	t.Parallel()
+	db := newSearchDatabase(t)
+	addDocuments(t, db, 1, 6, testOrgID, testProjectID)
+	// Every description also has a text vector for document search.
+	addVectors(t, db, "document_description_embeddings", testOpenAI, 1536, 1, 6)
+	for _, source := range []struct {
+		table, column string
+		id            func(int) string
+	}{
+		{"document_description_embeddings", "document_description_id", testDescriptionID},
+		{"document_embeddings", "document_id", testDocumentID},
+	} {
+		addVectors(t, db, source.table, testCLIP, 768, 1, 3)
+		addVectors(t, db, source.table, testGemini, 768, 1, 2)
+		addVectors(t, db, source.table, testGemini, 768, 4, 5)
+		for name, tc := range map[string]struct {
+			model EmbeddingModelInput
+			from  int
+			want  []int
+		}{
+			"CLIP without a model":             {EmbeddingModelInput{}, 1, []int{2, 3}},
+			"CLIP by name":                     {EmbeddingModelInput{ModelProvider: "REPLICATE", ModelName: "openai/clip"}, 1, []int{2, 3}},
+			"Gemini":                           {geminiInput, 1, []int{2, 4, 5}},
+			"no CLIP vector to compare with":   {EmbeddingModelInput{}, 4, nil},
+			"no Gemini vector to compare with": {geminiInput, 3, nil},
+		} {
+			t.Run(source.table+" "+name, func(t *testing.T) {
+				matches, err := runFindSimilarEmbeddings(context.Background(), db, embeddingModel(t, db, tc.model), source.table, source.column, source.id(tc.from), 10)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got, want []string
+				for _, match := range matches {
+					got = append(got, match.ID)
+				}
+				for _, n := range tc.want {
+					want = append(want, source.id(n))
+				}
+				slices.Sort(got)
+				if !slices.Equal(got, want) {
+					t.Fatalf("got %v, want each of %v once", got, want)
+				}
+			})
+		}
 	}
-	slices.Sort(ids)
-	if want := []string{testDescriptionID(2), testDescriptionID(3)}; !slices.Equal(ids, want) {
-		t.Fatalf("expected the two descriptions with a CLIP vector once each, got %v", ids)
+}
+
+func TestEmbeddingModelIsNamedInFull(t *testing.T) {
+	t.Parallel()
+	db := newSearchDatabase(t)
+	mustExec(t, db, "INSERT INTO models (provider, name, type) VALUES ('GOOGLE', 'no-dimension', 'embedding')")
+	for want, input := range map[string]EmbeddingModelInput{
+		"choose the embedding model together": {ModelName: "gemini-embedding-2"},
+		"leave out both":                      {ModelProvider: "GOOGLE"},
+		"and model_version":                   {ModelVersion: "2"},
+		"failed to find embedding model":      {ModelProvider: "OPENAI", ModelName: "test-chat"},
+		"has no embedding_dim":                {ModelProvider: "GOOGLE", ModelName: "no-dimension"},
+	} {
+		if _, err := findEmbeddingModel(db, input); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%+v gives %v, want %q", input, err, want)
+		}
 	}
 }
 

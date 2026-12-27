@@ -16,6 +16,23 @@ export type WorkflowGenerationCatalog = {
 	executionModelCatalog: WorkflowExecutionModel[];
 };
 
+// The type of model that each tool looks up. It must match the tools in
+// models/mcp/tools, which fail on a model of another type.
+const TOOL_MODEL_TYPES = new Map([
+	["create_document_description", "chat"],
+	["create_document_ocr", "ocr"],
+	["create_document_segmentation", "segmentation"],
+	["create_document_embedding", "embedding"],
+	["create_description_embedding", "embedding"],
+	["find_similar_documents", "embedding"],
+	["find_similar_descriptions", "embedding"],
+]);
+
+/** The type of model a tool runs or records, or null when any type fits. */
+export function getToolModelType(tool: WorkflowToolOption) {
+	return TOOL_MODEL_TYPES.get(tool.name) ?? null;
+}
+
 function normalizeLookupToken(value: string | null | undefined) {
 	return value?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
 }

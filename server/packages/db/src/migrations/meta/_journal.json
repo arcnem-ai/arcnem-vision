@@ -183,6 +183,13 @@
       "when": 1798176092387,
       "tag": "0025_run-failure-reason",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798197401759,
+      "tag": "0026_embedding-model-inputs",
+      "breakpoints": true
     }
   ]
 }

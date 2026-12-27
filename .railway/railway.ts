@@ -136,7 +136,7 @@ export default defineRailway(() => {
 			GEMINI_API_KEY: {
 				value: "",
 				description:
-					"Gemini API key from Google AI Studio, needed to run Gemini models.",
+					"Gemini API key from Google AI Studio, needed to run Gemini models and Gemini embeddings.",
 				isOptional: true,
 			},
 			OPENROUTER_API_KEY: {

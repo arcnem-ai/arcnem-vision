@@ -3,7 +3,7 @@ import {
 	type WorkflowModelOption,
 	type WorkflowToolOption,
 } from "@arcnem-vision/shared";
-import type { WorkflowExecutionModel } from "./catalog";
+import { getToolModelType, type WorkflowExecutionModel } from "./catalog";
 import { buildWorkflowGenerationExamples } from "./examples";
 
 function formatModelCatalog(modelCatalog: WorkflowModelOption[]) {
@@ -40,7 +40,8 @@ function formatToolCatalog(toolCatalog: WorkflowToolOption[]) {
 				: "(none)";
 			const outputFields =
 				tool.outputFields.length > 0 ? tool.outputFields.join(", ") : "(none)";
-			return `- ${tool.name}: ${tool.description} | inputs: ${inputFields} | required: ${requiredFields} | outputs: ${outputFields}`;
+			const modelType = getToolModelType(tool);
+			return `- ${tool.name}: ${tool.description} | inputs: ${inputFields} | required: ${requiredFields} | outputs: ${outputFields}${modelType ? ` | model type: ${modelType}` : ""}`;
 		})
 		.join("\n");
 }
@@ -92,7 +93,8 @@ export function buildWorkflowGenerationPrompt(input: {
 		"inputMappingEntries map top-level tool inputs such as document_id, temp_url, text, model_provider, model_name, and model_version.",
 		"inputParamEntries populate only the nested input_params object for a tool. Never use inputParamEntries for top-level tool inputs such as model_provider, model_name, or model_version.",
 		"For inputParamEntries, set valueKind to string, number, boolean, or state_key. Use state_key when the tool should read from workflow state.",
-		"When a tool needs model_provider, model_name, and model_version, choose one exact triple from the execution model catalog below.",
+		"When a tool needs model_provider, model_name, and model_version, choose one exact triple from the execution model catalog below, of the model type that the tool catalog names.",
+		"For a tool where these three inputs are not required, leave all three out unless the request asks for another model.",
 		"If an execution model catalog entry shows version: (empty string), emit model_version as _const: with nothing after the colon.",
 		"Every required tool input must be satisfiable either from a known workflow state key or from an explicit mapping entry. Do not leave required tool inputs unresolved.",
 		"Use inputMode image_url only when a worker or supervisor reads an image URL state key such as temp_url or segmented_temp_url.",

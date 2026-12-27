@@ -150,7 +150,7 @@ cp models/mcp/.env.example          models/mcp/.env
 - **[OpenAI APIキー](https://platform.openai.com/api-keys)** → `models/agents/.env` の `OPENAI_API_KEY`
 - **同じOpenAIキーを使う場合（推奨）** → ダッシュボードのコレクションチャットとAIワークフロー下書き生成用に `server/packages/api/.env` の `OPENAI_API_KEY`
 - **[Anthropic APIキー](https://platform.claude.com/docs/en/manage-claude/api-keys)（任意）** → ワークフローでClaudeを使うなら `models/agents/.env`、チャットや下書き生成をClaudeで動かすなら `server/packages/api/.env` の `ANTHROPIC_API_KEY`
-- **[Gemini APIキー](https://aistudio.google.com/apikey)（任意）** → ワークフロー、decisionノード、チャット、下書き生成でGeminiを使うなら、同じ2つのファイルの `GEMINI_API_KEY`。無料枠では、送った内容がGoogleの製品改善に使われます
+- **[Gemini APIキー](https://aistudio.google.com/apikey)（任意）** → ワークフロー、decisionノード、チャット、下書き生成でGeminiを使うなら、同じ2つのファイルの `GEMINI_API_KEY`。Geminiの埋め込みを使うなら `models/mcp/.env` にも設定します。無料枠では、送った内容がGoogleの製品改善に使われます
 - **[OpenRouter APIキー](https://openrouter.ai/settings/keys)（任意）** → 同じ2つのファイルの `OPENROUTER_API_KEY`。1つのキーで多くの会社のモデルを使えます。OpenRouterと、OpenRouterが選ぶホストが画像を見ることになるので、先に[画像の送り先](server/packages/site/src/content/docs/ja/guides/model-providers.md#画像の送り先)を読んでください
 - **[TypeSafe APIキー](https://console.typesafe.ai)（任意）** → decisionノードでJevを使うなら `models/agents/.env` の `TYPESAFE_API_KEY`
 - **同じOpenAIキー** → 意味検索（MCP、サービスAPI、コレクションチャット）用に `models/mcp/.env` の `OPENAI_API_KEY`

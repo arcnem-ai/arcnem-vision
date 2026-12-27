@@ -13,6 +13,7 @@ func testModel(provider, name, modelType, config string) *dbmodels.Model {
 
 func TestAdapterIsChosenByTheModelRow(t *testing.T) {
 	t.Setenv("REPLICATE_API_TOKEN", "test-token")
+	t.Setenv("GEMINI_API_KEY", "test-key")
 
 	for label, test := range map[string]struct {
 		job    job
@@ -24,6 +25,8 @@ func TestAdapterIsChosenByTheModelRow(t *testing.T) {
 		"sam 3":                              {segmentationJob, testModel("REPLICATE", "a/b", "segmentation", `{"segmentation_adapter":"replicate_sam3"}`), AdapterReplicateSAM3, nil},
 		"markdown":                           {textReaderJob, testModel("REPLICATE", "a/b", "ocr", `{"text_reader_adapter":"replicate_deepseek_markdown"}`), AdapterReplicateDeepseekMarkdown, nil},
 		"confidence":                         {textReaderJob, testModel("REPLICATE", "a/b", " OCR ", `{"text_reader_adapter":"replicate_dots_confidence"}`), AdapterReplicateDotsConfidence, nil},
+		"gemini":                             {embeddingJob, googleTestModel(`{"embedding_adapter":"google_embedding"}`), AdapterGoogleEmbedding, nil},
+		"gemini on Replicate":                {embeddingJob, testModel("REPLICATE", "gemini-embedding-2", "embedding", `{"embedding_adapter":"google_embedding"}`), "", []string{"requires provider GOOGLE"}},
 		"clip":                               {embeddingJob, testModel("REPLICATE", "openai/clip", "embedding", `{"embedding_adapter":"replicate_clip"}`), AdapterReplicateCLIP, nil},
 		"the new name wins over the old one": {textReaderJob, testModel("REPLICATE", "a/b", "ocr", `{"ocr_adapter":"deepseek_markdown","text_reader_adapter":"replicate_dots_confidence"}`), AdapterReplicateDotsConfidence, nil},
 

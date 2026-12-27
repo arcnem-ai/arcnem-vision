@@ -78,9 +78,10 @@ type fakeHosts struct {
 	beforePrediction func()
 
 	// mu guards the fields below; tool calls can overlap.
-	mu     sync.Mutex
-	calls  []string
-	stored map[string]string
+	mu           sync.Mutex
+	calls        []string
+	stored       map[string]string
+	googleVector string
 }
 
 func (f *fakeHosts) record(call string) {
@@ -133,6 +134,9 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case host == "files.example.com":
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = io.WriteString(w, "png-bytes")
+	case host == "generativelanguage.googleapis.com":
+		f.record(r.URL.Path)
+		reply(200, `{"embedding":{"values":`+f.googleVector+`},"usageMetadata":{"promptTokenCount":10}}`)
 	case host != "api.replicate.com":
 		f.t.Errorf("unexpected host %s", host)
 	case r.Header.Get("Authorization") != "Bearer test-token":

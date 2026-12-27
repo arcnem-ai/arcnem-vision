@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -39,6 +40,27 @@ func findModelByIdentity(db *gorm.DB, provider string, name string, version stri
 	}
 
 	return &model, nil
+}
+
+// findEmbeddingModel finds the model that a call names, or CLIP when it names
+// none.
+func findEmbeddingModel(db *gorm.DB, input EmbeddingModelInput) (*dbmodels.Model, error) {
+	provider, name := strings.TrimSpace(input.ModelProvider), strings.TrimSpace(input.ModelName)
+	version := normalizeModelVersion(input.ModelVersion)
+	switch {
+	case provider == "" && name == "" && version == "":
+		provider, name = "REPLICATE", "openai/clip"
+	case provider == "" || name == "":
+		return nil, errors.New("model_provider and model_name choose the embedding model together; leave out both, and model_version, to use CLIP")
+	}
+	model, err := findModelByIdentity(db, provider, name, version, "embedding")
+	if err != nil {
+		return nil, err
+	}
+	if model.EmbeddingDim == nil {
+		return nil, fmt.Errorf("model %s/%s has no embedding_dim", model.Provider, model.Name)
+	}
+	return model, nil
 }
 
 func ensureModelByIdentity(

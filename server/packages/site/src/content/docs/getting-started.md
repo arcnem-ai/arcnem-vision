@@ -38,7 +38,7 @@ Add your provider keys:
 - **[OpenAI API key](https://platform.openai.com/api-keys)** → `OPENAI_API_KEY` in `models/agents/.env`
 - **Same OpenAI key (recommended)** → `OPENAI_API_KEY` in `server/packages/api/.env` for dashboard collection chat and AI workflow draft generation
 - **[Anthropic API key](https://platform.claude.com/docs/en/manage-claude/api-keys) (optional)** → `ANTHROPIC_API_KEY` in `models/agents/.env` for Claude models in workflows, and in `server/packages/api/.env` for chat or drafting on Claude
-- **[Gemini API key](https://aistudio.google.com/apikey) (optional)** → `GEMINI_API_KEY` in the same two files, for Gemini models in workflows, decision nodes, chat or drafting. On the free tier, Google uses what you send to improve its products
+- **[Gemini API key](https://aistudio.google.com/apikey) (optional)** → `GEMINI_API_KEY` in the same two files, for Gemini models in workflows, decision nodes, chat or drafting. For Gemini embeddings, set it in `models/mcp/.env` too. On the free tier, Google uses what you send to improve its products
 - **[OpenRouter API key](https://openrouter.ai/settings/keys) (optional)** → `OPENROUTER_API_KEY` in the same two files, for models of many companies with one key. OpenRouter and the host it picks see your images; read [Where your images go](/guides/model-providers/#where-your-images-go) first
 - **[TypeSafe API key](https://console.typesafe.ai) (optional)** → `TYPESAFE_API_KEY` in `models/agents/.env` for Jev in decision nodes
 - **Same OpenAI key** → `OPENAI_API_KEY` in `models/mcp/.env` for semantic document search (MCP, the service API and collection chat)

@@ -11,7 +11,7 @@ func TestSimilarityStaysWithinSourceProjectAndModel(t *testing.T) {
 		{"document_embeddings", "document_id"},
 	} {
 		for _, useIndex := range []bool{true, false} {
-			query := buildEmbeddingSimilarityQuery(target.table, target.column, useIndex)
+			query := buildEmbeddingSimilarityQuery(target.table, target.column, 768, useIndex)
 			for _, fragment := range []string{
 				target.table + " target",
 				"target.model_id = ?",

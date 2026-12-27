@@ -4,19 +4,16 @@ import (
 	"context"
 	"fmt"
 
+	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"gorm.io/gorm"
 )
 
 const defaultFindSimilarLimit = 5
 
-// The dimension that the vector indexes for CLIP are built for.
-const clipEmbeddingDim = 768
-
 const similarityScopeFilters = "d.organization_id = ? AND d.project_id = ?"
 
 type similaritySource struct {
 	Embedding      string `gorm:"column:embedding"`
-	ModelID        string `gorm:"column:model_id"`
 	OrganizationID string `gorm:"column:organization_id"`
 	ProjectID      string `gorm:"column:project_id"`
 }
@@ -30,23 +27,24 @@ func similarityOwnerTables(idColumn string) (string, string) {
 	return "documents d", "d.id"
 }
 
-// buildSimilaritySourceQuery reads the CLIP vector to compare with. A
-// description can also have a text vector of another model for document search;
-// distances of two models do not belong in one ranking.
+// buildSimilaritySourceQuery reads the one model's vector to compare with. A
+// document can have vectors of several models; distances of two models do not
+// belong in one ranking.
 func buildSimilaritySourceQuery(tableName, idColumn string) string {
 	ownerTables, ownerID := similarityOwnerTables(idColumn)
 	return fmt.Sprintf(`
-		SELECT source.embedding::text AS embedding, source.model_id, d.organization_id, d.project_id
+		SELECT source.embedding::text AS embedding, d.organization_id, d.project_id
 		FROM %s
 		JOIN %s source ON source.%s = %s
-		JOIN models m ON m.id = source.model_id
 		WHERE source.%s = ?
-			AND source.embedding_dim = %d
-			AND m.provider = 'REPLICATE' AND m.name = 'openai/clip' AND m.version = ''
-	`, ownerTables, tableName, idColumn, ownerID, idColumn, clipEmbeddingDim)
+			AND source.model_id = ?
+			AND source.embedding_dim = ?
+	`, ownerTables, tableName, idColumn, ownerID, idColumn)
 }
 
-func buildEmbeddingSimilarityQuery(tableName, idColumn string, useIndex bool) string {
+// buildEmbeddingSimilarityQuery writes the dimension into the query, because an
+// index is only used for a constant one.
+func buildEmbeddingSimilarityQuery(tableName, idColumn string, dimension int32, useIndex bool) string {
 	ownerTables, ownerID := similarityOwnerTables(idColumn)
 	if useIndex {
 		return fmt.Sprintf(`
@@ -58,7 +56,7 @@ func buildEmbeddingSimilarityQuery(tableName, idColumn string, useIndex bool) st
 				AND (SELECT TRUE FROM %[4]s WHERE %[5]s = target.%[1]s AND %[6]s)
 			ORDER BY distance
 			LIMIT ?
-		`, idColumn, clipEmbeddingDim, tableName, ownerTables, ownerID, similarityScopeFilters)
+		`, idColumn, dimension, tableName, ownerTables, ownerID, similarityScopeFilters)
 	}
 	return fmt.Sprintf(`
 		SELECT target.%[1]s AS id, target.embedding <=> ?::vector AS distance
@@ -70,19 +68,20 @@ func buildEmbeddingSimilarityQuery(tableName, idColumn string, useIndex bool) st
 			AND %[6]s
 		ORDER BY distance
 		LIMIT ?
-	`, idColumn, clipEmbeddingDim, tableName, ownerTables, ownerID, similarityScopeFilters)
+	`, idColumn, dimension, tableName, ownerTables, ownerID, similarityScopeFilters)
 }
 
 func runFindSimilarEmbeddings(
 	ctx context.Context,
 	db *gorm.DB,
+	model *dbmodels.Model,
 	tableName string,
 	idColumn string,
 	sourceID string,
 	limit int,
 ) ([]SimilarMatch, error) {
 	var sources []similaritySource
-	if err := db.WithContext(ctx).Raw(buildSimilaritySourceQuery(tableName, idColumn), sourceID).Scan(&sources).Error; err != nil {
+	if err := db.WithContext(ctx).Raw(buildSimilaritySourceQuery(tableName, idColumn), sourceID, model.ID, *model.EmbeddingDim).Scan(&sources).Error; err != nil {
 		return nil, fmt.Errorf("similarity source query failed: %w", err)
 	}
 	if len(sources) == 0 {
@@ -99,9 +98,9 @@ func runFindSimilarEmbeddings(
 		func(tx *gorm.DB, useIndex bool) ([]SimilarMatch, error) {
 			var results []SimilarMatch
 			if err := tx.Raw(
-				buildEmbeddingSimilarityQuery(tableName, idColumn, useIndex),
+				buildEmbeddingSimilarityQuery(tableName, idColumn, *model.EmbeddingDim, useIndex),
 				source.Embedding,
-				source.ModelID,
+				model.ID,
 				sourceID,
 				source.OrganizationID,
 				source.ProjectID,
