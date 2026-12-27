@@ -148,6 +148,13 @@
       "when": 1798090613363,
       "tag": "0020_model-inference-adapters",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798092348093,
+      "tag": "0021_document-search-indexes",
+      "breakpoints": true
     }
   ]
 }
