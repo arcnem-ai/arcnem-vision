@@ -48,6 +48,9 @@ test("a run list of one failure needs its workflow and its sentence", () => {
 	expect(parseRunsSearch(both)).toEqual(both);
 	expect(parseRunsSearch({ workflow: "id" })).toEqual({});
 	expect(parseRunsSearch({ failure: "x" })).toEqual({});
+	expect(parseRunsSearch({ ...both, failing: "id" })).toEqual({
+		failing: "id",
+	});
 });
 
 describe("sectionOfOldLink", () => {

@@ -219,6 +219,49 @@ The two lists of the overview, for the session's organization, the latest first:
 - `answer` and `question` come from the first of these that the run has: a decision, a worker's structured output, a condition's output, the member that a supervisor chose, or the text.
 - `confidence` is a number from 0 to 1 for a decision, `low`, `medium` or `high` when a worker says so, and otherwise null.
 - `reason` is one plain sentence for a failed run and for one that needs review. `failedNodeKey` is the step where a failed run stopped. The full error stays in the run's details.
+- `advice` says what to do about a failed run, or is null.
+
+## Dashboard Failing Workflows
+
+```http
+GET /api/dashboard/failing-workflows
+```
+
+The workflows of the session's organization whose last runs all failed: three or more, or one when the provider refuses the key. The next run that works ends that. A workflow then stays in the list with `isFailing` false while it has failed runs that can run again. Archived workflows are not in it.
+
+```json
+{
+  "workflows": [
+    {
+      "workflowId": "<agentGraphId>",
+      "workflowName": "Satellite Review",
+      "isFailing": true,
+      "runCount": 269,
+      "latestRunId": "<runId>",
+      "since": "2026-10-26T08:12:00.000Z",
+      "reason": "OpenAI refused the key in OPENAI_API_KEY",
+      "advice": "Set a key that works, restart the service that uses it, and run the failed runs again.",
+      "canRunAgainCount": 241,
+      "tryOneFirst": true
+    }
+  ]
+}
+```
+
+- `runCount`, `since` and `latestRunId` cover the failed runs after the last one that worked. `GET /api/dashboard/runs?failingWorkflow=<workflowId>` lists them. When `isFailing` is false, they cover the runs that can run again.
+- `reason` and `advice` are those of `latestRunId`.
+- `canRunAgainCount` is the number of pictures that can be read again: those whose latest run of this workflow failed and that still exist. Older failures count too, also when other runs worked after them. A run of more than one document is not counted.
+- `tryOneFirst` is true when the key was refused or the credit was used up and no run has worked since.
+
+```http
+POST /api/dashboard/failing-workflows/<workflowId>/run-again
+```
+
+```json
+{ "count": 50 }
+```
+
+Runs the newest failed runs again, 1 to 500. Only an owner or admin may do this; others get 403. The response is `{ "queued": 50 }`, which is lower when fewer runs are left. Each picture is read once, and a repeated request within 24 hours does not start the same failed run twice.
 
 ## Dashboard Uploads
 

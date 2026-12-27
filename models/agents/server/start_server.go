@@ -21,6 +21,13 @@ func StartServer() error {
 		return err
 	}
 
+	// A DSN with a mistake must not wait for the first failure to show.
+	sentry, err := clients.NewSentryClient()
+	if err != nil {
+		return err
+	}
+	sentry.Close()
+
 	router := gin.Default()
 
 	router.GET("/health", func(c *gin.Context) {

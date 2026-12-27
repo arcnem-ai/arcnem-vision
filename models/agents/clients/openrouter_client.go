@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/sashabaranov/go-openai"
 	"github.com/tmc/langchaingo/llms"
 )
@@ -125,7 +126,7 @@ func (e *OpenRouterError) httpStatus() int   { return e.HTTPStatusCode }
 func (e *OpenRouterError) errorCode() string { return e.Type }
 
 func (e *OpenRouterError) hint() string {
-	key := apiKeySettings[enums.ModelProviderOpenRouter]
+	key := providers.KeySettings[enums.ModelProviderOpenRouter]
 	switch {
 	case e.limitSource == "openrouter_in_flight_budget":
 		return "too many OpenRouter requests are running for the credit that is left; try again later or add credit"

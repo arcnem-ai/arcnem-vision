@@ -17,6 +17,7 @@ export const runItemSchema = z.object({
 		answer: true,
 		question: true,
 		reason: true,
+		advice: true,
 		document: true,
 		documentCount: true,
 	}).shape,
@@ -56,6 +57,8 @@ export const getRunsQuerySchema = z.object({
 	cursor: idInput("cursor").optional(),
 	limit: z.number().int().min(1).max(100).optional(),
 	failures: equalFailuresSchema.optional(),
+	// Only the runs that a failing workflow's notice counts.
+	failingWorkflowId: idInput("failingWorkflow").optional(),
 });
 
 export type GetRunsQuery = z.infer<typeof getRunsQuerySchema>;

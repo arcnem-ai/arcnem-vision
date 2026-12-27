@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -142,7 +143,7 @@ func decodeToolOutput(result *mcp.CallToolResult, outputFields []string) (map[st
 		return nil, fmt.Errorf("tool returned no result")
 	}
 	if result.IsError {
-		return nil, fmt.Errorf("tool returned error: %s", toolErrorText(result))
+		return nil, &toolError{text: toolErrorText(result), failure: toolProviderFailure(result)}
 	}
 
 	if parsed, ok, err := parseStructuredOutput(result.StructuredContent); err != nil {
@@ -193,6 +194,28 @@ func parseStructuredOutput(v any) (map[string]any, bool, error) {
 		return nil, false, err
 	}
 	return out, true, nil
+}
+
+// toolError is an error that a tool answered with. The MCP service adds why a
+// provider did not do its work, because the text alone does not name it.
+type toolError struct {
+	text    string
+	failure *providers.Failure
+}
+
+func (e *toolError) Error() string                       { return "tool returned error: " + e.text }
+func (e *toolError) ProviderFailure() *providers.Failure { return e.failure }
+
+func toolProviderFailure(result *mcp.CallToolResult) *providers.Failure {
+	encoded, err := json.Marshal(result.Meta[providers.FailureMeta])
+	if err != nil {
+		return nil
+	}
+	var failure *providers.Failure
+	if json.Unmarshal(encoded, &failure) != nil || failure == nil || failure.Reason == "" {
+		return nil
+	}
+	return failure
 }
 
 func toolErrorText(result *mcp.CallToolResult) string {

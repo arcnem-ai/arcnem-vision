@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 )
@@ -32,6 +33,8 @@ var hostRetry = retry.Default
 type hostClient struct {
 	// name is the host in errors and logs.
 	name string
+	// provider is the company in the model rows.
+	provider string
 	// header is sent with every request, repeats too.
 	header map[string]string
 	// detail is what an error answer says. It must not quote an unknown body.
@@ -59,14 +62,42 @@ type hostAnswer struct {
 
 // hostStatusError is an error answer of a host.
 type hostStatusError struct {
-	host   string
-	status int
-	asked  time.Duration
-	detail string
+	host string
+	// provider is the company in the model rows.
+	provider string
+	status   int
+	asked    time.Duration
+	detail   string
 }
 
 func (e *hostStatusError) Error() string {
 	return fmt.Sprintf("%s request failed status=%d: %s", e.host, e.status, e.detail)
+}
+
+// hostUnreachableError is a request that got no answer.
+type hostUnreachableError struct {
+	provider string
+	error
+}
+
+func (e *hostUnreachableError) Unwrap() error { return e.error }
+
+// ProviderFailure says why a provider did not do a job, or nil when that is not
+// something a person can act on. A result that could not be downloaded is not the
+// provider's refusal.
+func ProviderFailure(err error) *providers.Failure {
+	if ErrorCode(err) == codeResultUnavailable {
+		return nil
+	}
+	var refused *hostStatusError
+	if errors.As(err, &refused) {
+		return providers.Explain(refused.provider, providers.Answer{Status: refused.status, Text: refused.detail})
+	}
+	var unreachable *hostUnreachableError
+	if ErrorCode(err) == codeConnectionFailed && errors.As(err, &unreachable) {
+		return providers.Explain(unreachable.provider, providers.Answer{})
+	}
+	return nil
 }
 
 // send makes a request that is answered with a JSON object, or with nothing: then
@@ -147,7 +178,7 @@ func (c *hostClient) fetchOnce(ctx context.Context, request hostRequest) (hostAn
 
 	response, err := c.http.Do(httpRequest)
 	if err != nil {
-		return hostAnswer{}, &callError{codeConnectionFailed, fmt.Errorf("%s request failed %w", c.name, s3.DownloadError(request.url, err))}
+		return hostAnswer{}, &callError{codeConnectionFailed, &hostUnreachableError{c.provider, fmt.Errorf("%s request failed %w", c.name, s3.DownloadError(request.url, err))}}
 	}
 	defer response.Body.Close()
 	reader := io.Reader(response.Body)
@@ -158,10 +189,11 @@ func (c *hostClient) fetchOnce(ctx context.Context, request hostRequest) (hostAn
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		failure := &hostStatusError{
-			host:   c.name,
-			status: response.StatusCode,
-			asked:  retry.After(response.Header),
-			detail: c.detail(response.StatusCode, body),
+			host:     c.name,
+			provider: c.provider,
+			status:   response.StatusCode,
+			asked:    retry.After(response.Header),
+			detail:   c.detail(response.StatusCode, body),
 		}
 		if c.askedWait != nil {
 			failure.asked = max(failure.asked, c.askedWait(body))

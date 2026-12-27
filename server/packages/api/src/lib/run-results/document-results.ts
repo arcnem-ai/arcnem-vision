@@ -46,7 +46,7 @@ export async function listDocumentResults(
 	return runs.map((run) => {
 		const runNodes = nodesByWorkflow.get(run.workflow_id) ?? [];
 		const runSteps = stepsByRun.get(run.id) ?? [];
-		const { found, reason, failedNodeKey } = describeRun(
+		const { found, reason, advice, failedNodeKey } = describeRun(
 			run,
 			runNodes,
 			outputsByRun.get(run.id) ?? {},
@@ -63,6 +63,7 @@ export async function listDocumentResults(
 			explanation: found?.explanation ?? null,
 			// "Not sure, 55%" says nothing more beside the answer and its reason.
 			reason: run.cause === "uncertain" && found?.explanation ? null : reason,
+			advice,
 			failedNodeKey,
 			decidedFrom: found ? decidedFrom(runNodes, found.nodeKey) : [],
 			startedAt: new Date(run.started_at).toISOString(),

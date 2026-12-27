@@ -29,6 +29,9 @@ type AgentGraphRun struct {
 	GraphSnapshotHash      *string    `gorm:"column:graph_snapshot_hash;type:text" json:"graph_snapshot_hash"`
 	IdempotencyActor       *string    `gorm:"column:idempotency_actor;type:text" json:"idempotency_actor"`
 	RunningAt              *time.Time `gorm:"column:running_at;type:timestamp without time zone" json:"running_at"`
+	FailureReason          *string    `gorm:"column:failure_reason;type:text" json:"failure_reason"`
+	FailureProvider        *string    `gorm:"column:failure_provider;type:text" json:"failure_provider"`
+	FailureKeySetting      *string    `gorm:"column:failure_key_setting;type:text" json:"failure_key_setting"`
 }
 
 // TableName AgentGraphRun's table name

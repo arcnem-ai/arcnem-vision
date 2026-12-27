@@ -20,8 +20,10 @@ export type PicturesSearch = {
 	source?: string;
 };
 
-/** Both together name one line of equal failures on the overview. */
 export type RunsSearch = {
+	/** The workflow of a notice on the overview: only its latest failed runs. */
+	failing?: string;
+	/** Both together name one line of equal failures on the overview. */
 	workflow?: string;
 	failure?: string;
 };
@@ -55,6 +57,8 @@ export function parsePicturesSearch(
 }
 
 export function parseRunsSearch(search: Record<string, unknown>): RunsSearch {
+	const failing = readText(search.failing);
+	if (failing) return { failing };
 	const workflow = readText(search.workflow);
 	const failure = readText(search.failure);
 	return workflow && failure ? { workflow, failure } : {};

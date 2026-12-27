@@ -30,7 +30,7 @@ func FailStaleRuns(ctx context.Context, _ inngestgo.Input[map[string]any]) (any,
 
 	var deliveries []graphs.WebhookDispatch
 	var failures []error
-	closed := 0
+	var closed []string
 	for _, run := range runs {
 		result, err := step.Run(ctx, "fail-stale-run", func(context.Context) (graphs.FinalizeResult, error) {
 			return graphs.FailStaleRun(db, run)
@@ -41,7 +41,7 @@ func FailStaleRuns(ctx context.Context, _ inngestgo.Input[map[string]any]) (any,
 			continue
 		}
 		if result.Transitioned {
-			closed++
+			closed = append(closed, run.ID)
 		}
 		deliveries = append(deliveries, result.Deliveries...)
 	}
@@ -50,8 +50,11 @@ func FailStaleRuns(ctx context.Context, _ inngestgo.Input[map[string]any]) (any,
 			return nil, err
 		}
 	}
+	if len(closed) > 0 {
+		reportFailedRuns(ctx, db, closed)
+	}
 	if len(failures) > 0 {
 		return nil, inngestgo.NoRetryError(errors.Join(failures...))
 	}
-	return map[string]any{"closed": closed}, nil
+	return map[string]any{"closed": len(closed)}, nil
 }

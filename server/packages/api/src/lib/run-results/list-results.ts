@@ -42,6 +42,9 @@ export type CurrentRun = {
 	started_at: string;
 	finished_at: string | null;
 	error: string | null;
+	failure_reason: string | null;
+	failure_provider: string | null;
+	failure_key_setting: string | null;
 	stopped_node_key: string | null;
 	document_ids: unknown;
 	cause: ReviewCause["cause"] | null;
@@ -50,7 +53,7 @@ export type CurrentRun = {
 	state: ResultState;
 };
 
-const inUTC = (time: SQL) =>
+export const inUTC = (time: SQL) =>
 	sql`to_char(${time}, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 const daysAgo = (days: number) =>
@@ -90,8 +93,14 @@ function comparePlaces(a: ResultsCursor, b: ResultsCursor) {
 	return left < right ? 1 : left > right ? -1 : 0;
 }
 
-const reasonOf = (run: CurrentRun) =>
-	describeFailure(run.error, run.stopped_node_key).reason;
+const failureOf = (run: CurrentRun) =>
+	describeFailure(run.error, run.stopped_node_key, {
+		reason: run.failure_reason,
+		provider: run.failure_provider,
+		keySetting: run.failure_key_setting,
+	});
+
+const reasonOf = (run: CurrentRun) => failureOf(run).reason;
 
 // Everything that needs a person, the latest first. Failures of one workflow
 // with the same plain sentence are one line. The sentence is written here, so
@@ -106,6 +115,7 @@ async function findNeedsPerson(db: PGDB, organizationId: string) {
 			FROM (${currentRuns(organizationId, daysAgo(NEEDS_PERSON_DAYS))}) run
 			WHERE run.state IN ('failed', 'needs_review')
 			GROUP BY run.workflow_id, run.state, run.error, run.stopped_node_key,
+				run.failure_reason, run.failure_provider, run.failure_key_setting,
 				CASE WHEN run.state = 'needs_review' THEN run.id END`,
 	);
 	const inOrder = rows
@@ -413,7 +423,7 @@ async function describeLines(
 	return lines.map(({ run, runIds }): ResultLine => {
 		const documentIds = documentIdsOf(run);
 		const document = documentsById.get((documentIds[0] ?? "").toLowerCase());
-		const { found, reason, failedNodeKey } = describeRun(
+		const { found, reason, advice, failedNodeKey } = describeRun(
 			run,
 			nodesByWorkflow.get(run.workflow_id) ?? [],
 			outputsByRun.get(run.id) ?? {},
@@ -429,6 +439,7 @@ async function describeLines(
 			question: found?.question ?? null,
 			confidence: found?.confidence ?? null,
 			reason,
+			advice,
 			failedNodeKey,
 			startedAt: new Date(run.started_at).toISOString(),
 			finishedAt: run.finished_at && new Date(run.finished_at).toISOString(),
@@ -453,15 +464,22 @@ export function describeRun(
 ): {
 	found: FoundAnswer | null;
 	reason: string | null;
+	advice: string | null;
 	failedNodeKey: string | null;
 } {
-	const nothing = { found: null, reason: null, failedNodeKey: null };
+	const nothing = {
+		found: null,
+		reason: null,
+		advice: null,
+		failedNodeKey: null,
+	};
 	if (run.state === "running") return nothing;
 	if (run.state === "failed") {
-		const failure = describeFailure(run.error, run.stopped_node_key);
+		const failure = failureOf(run);
 		return {
 			...nothing,
 			reason: failure.reason,
+			advice: failure.advice,
 			failedNodeKey: failure.nodeKey,
 		};
 	}

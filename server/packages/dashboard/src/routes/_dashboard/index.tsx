@@ -1,3 +1,4 @@
+import { isOwnerOrAdmin } from "@arcnem-vision/shared";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { PageHead } from "@/components/page-head";
 import { NoOrganization } from "@/features/dashboard/components/no-organization";
@@ -40,6 +41,11 @@ function OverviewSection() {
 			organizationId={dashboard.organization.id}
 			projects={dashboard.projects}
 			workflows={dashboard.workflows}
+			canRunFailedAgain={isOwnerOrAdmin(
+				dashboard.organizations.find(
+					({ id }) => id === dashboard.organization?.id,
+				)?.role,
+			)}
 		/>
 	);
 }

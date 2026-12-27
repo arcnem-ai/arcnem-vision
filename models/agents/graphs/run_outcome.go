@@ -2,10 +2,12 @@ package graphs
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 )
 
@@ -22,6 +24,9 @@ type RunOutcome struct {
 	Status     string         `json:"status"`
 	FinalState map[string]any `json:"final_state,omitempty"`
 	Error      string         `json:"error,omitempty"`
+	// Failure is set when a provider did not do its work for a reason that a
+	// person can act on.
+	Failure *providers.Failure `json:"failure,omitempty"`
 }
 
 func CompletedRun(finalState map[string]any) RunOutcome {
@@ -33,7 +38,15 @@ func FailedRun(runErr error) RunOutcome {
 	if runErr != nil && runErr.Error() != "" {
 		message = runErr.Error()
 	}
-	return RunOutcome{Status: "failed", Error: truncateRunError(s3.RemoveLinks(message))}
+	outcome := RunOutcome{Status: "failed", Error: truncateRunError(s3.RemoveLinks(message))}
+	var cause interface {
+		error
+		ProviderFailure() *providers.Failure
+	}
+	if errors.As(runErr, &cause) {
+		outcome.Failure = cause.ProviderFailure()
+	}
+	return outcome
 }
 
 // encodeState encodes run state for storage. Signed links lose their signature:

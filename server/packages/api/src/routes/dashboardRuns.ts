@@ -6,6 +6,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
 import { readId, readValidatedInput } from "@/lib/request-validation";
+import { findFailingRunIds } from "@/lib/run-results/failing-workflows";
 import {
 	findEqualFailureIds,
 	findRunLines,
@@ -49,7 +50,8 @@ async function toRunItems(
 		const line = lines.get(row.id);
 		// The run was deleted between the two queries.
 		if (!line) return [];
-		const { state, answer, question, reason, document, documentCount } = line;
+		const { state, answer, question, reason, advice, document, documentCount } =
+			line;
 		return {
 			...row,
 			startedAt: row.startedAt.toISOString(),
@@ -58,6 +60,7 @@ async function toRunItems(
 			answer,
 			question,
 			reason,
+			advice,
 			document,
 			documentCount,
 		};
@@ -75,6 +78,7 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 	const parsed = readValidatedInput(getRunsQuerySchema, {
 		// Both together name one line of equal failures on the overview.
 		failures: workflowId || reason ? { workflowId, reason } : undefined,
+		failingWorkflowId: c.req.query("failingWorkflow") || undefined,
 		cursor: c.req.query("cursor") ?? undefined,
 		limit: c.req.query("limit")
 			? Number.parseInt(c.req.query("limit") ?? "", 10)
@@ -90,13 +94,13 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 		agentGraphs.organizationId,
 		access.context.organizationId,
 	);
-	const failureIds = parsed.data.failures
-		? await findEqualFailureIds(
-				db,
-				access.context.organizationId,
-				parsed.data.failures,
-			)
-		: null;
+	const { failures, failingWorkflowId } = parsed.data;
+	const { organizationId } = access.context;
+	const failureIds = failures
+		? await findEqualFailureIds(db, organizationId, failures)
+		: failingWorkflowId
+			? await findFailingRunIds(db, organizationId, failingWorkflowId)
+			: null;
 	// The page starts after the cursor's run in the order of the list. Ids alone
 	// do not follow the start times.
 	const cursorRun = parsed.data.cursor

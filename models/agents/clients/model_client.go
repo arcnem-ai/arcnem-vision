@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 )
 
@@ -19,17 +20,8 @@ func providerHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{Transport: retry.Transport{}, Timeout: timeout}
 }
 
-// apiKeySettings names the environment variable that holds each provider's key.
-var apiKeySettings = map[string]string{
-	enums.ModelProviderOpenAI:     "OPENAI_API_KEY",
-	enums.ModelProviderAnthropic:  "ANTHROPIC_API_KEY",
-	enums.ModelProviderGoogle:     "GEMINI_API_KEY",
-	enums.ModelProviderTypeSafe:   "TYPESAFE_API_KEY",
-	enums.ModelProviderOpenRouter: "OPENROUTER_API_KEY",
-}
-
 func requireAPIKey(provider string) (string, error) {
-	setting := apiKeySettings[provider]
+	setting := providers.KeySettings[provider]
 	// A pasted key can bring a line break. The API trims its keys too.
 	key := strings.TrimSpace(os.Getenv(setting))
 	if key == "" {

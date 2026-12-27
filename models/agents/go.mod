@@ -6,6 +6,7 @@ require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/arcnem-ai/arcnem-vision/models/db v0.0.0-20260428042307-628c880a150f
 	github.com/arcnem-ai/arcnem-vision/models/shared v0.0.0-20260428042307-628c880a150f
+	github.com/getsentry/sentry-go v0.50.1
 	github.com/gin-gonic/gin v1.12.0
 	github.com/google/uuid v1.6.0
 	github.com/inngest/inngest v1.44.0

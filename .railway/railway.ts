@@ -214,6 +214,12 @@ export default defineRailway(() => {
 				description: "TypeSafe API key, needed for Jev in decision nodes.",
 				isOptional: true,
 			},
+			SENTRY_DSN: {
+				value: "",
+				description:
+					"Sentry DSN, to get one message a day for each workflow that keeps failing.",
+				isOptional: true,
+			},
 			// Required. Graph-run steps one organization may execute at once.
 			AGENTS_ORG_CONCURRENCY_LIMIT: "4",
 		},

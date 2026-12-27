@@ -42,6 +42,8 @@ export const resultLineSchema = z.object({
 	confidence: resultConfidenceSchema.nullable(),
 	// One plain sentence for a failed run and for one that needs review.
 	reason: z.string().nullable(),
+	// What to do about a provider that did not do its work.
+	advice: z.string().nullable(),
 	// The node where a failed run stopped, if one is known.
 	failedNodeKey: z.string().nullable(),
 	startedAt: z.string().min(1),
@@ -109,6 +111,59 @@ export const getResultsQuerySchema = z.object({
 });
 
 export type GetResultsQuery = z.infer<typeof getResultsQuerySchema>;
+
+// A workflow whose latest runs all failed, or whose provider refuses the key. Or
+// one that works again and still has failed runs that can run again.
+export const failingWorkflowSchema = z.object({
+	workflowId: z.string().min(1),
+	workflowName: z.string().min(1),
+	// Whether its latest runs all failed. A run that works ends that.
+	isFailing: z.boolean(),
+	// How many runs failed since the last one that worked, or, when it works
+	// again, how many failed runs are left.
+	runCount: z.number().int().min(1),
+	// The latest of them. Another one says that something happened since.
+	latestRunId: z.string().min(1),
+	// When the first of them started.
+	since: z.string().min(1),
+	// Of the latest one, without the step where it stopped.
+	reason: z.string().min(1),
+	advice: z.string().nullable(),
+	// How many pictures can be read again: every one whose latest run failed.
+	canRunAgainCount: z.number().int().min(0),
+	// Whether one run must first show that a new key or new credit works.
+	tryOneFirst: z.boolean(),
+});
+
+export type FailingWorkflow = z.infer<typeof failingWorkflowSchema>;
+
+export const failingWorkflowsResponseSchema = z.object({
+	workflows: z.array(failingWorkflowSchema),
+});
+
+export type FailingWorkflowsResponse = z.infer<
+	typeof failingWorkflowsResponseSchema
+>;
+
+export const MAX_RUNS_AGAIN = 500;
+
+// The newest failed runs of a failing workflow, to run again.
+export const runFailedAgainInputSchema = z.object({
+	count: z
+		.number({ error: "count must be a number" })
+		.int("count must be a whole number")
+		.min(1, "count must be 1 or more")
+		.max(MAX_RUNS_AGAIN, `count must be ${MAX_RUNS_AGAIN} or less`),
+});
+
+export const runFailedAgainResponseSchema = z.object({
+	// How many runs were asked for.
+	queued: z.number().int().min(0),
+});
+
+export type RunFailedAgainResponse = z.infer<
+	typeof runFailedAgainResponseSchema
+>;
 
 // The runs behind one line of equal failures.
 export const equalFailuresSchema = z.object({

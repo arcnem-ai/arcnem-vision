@@ -1,6 +1,7 @@
 package clients
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/providers"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"github.com/sashabaranov/go-openai"
@@ -41,7 +43,11 @@ type providerCallError struct {
 	// hint is a fixed sentence that says what a person can correct. It names
 	// settings and never holds a key or the provider's own text.
 	hint string
+	// failure is the reason that a person can act on, or nil.
+	failure *providers.Failure
 }
+
+func (e *providerCallError) ProviderFailure() *providers.Failure { return e.failure }
 
 func (e *providerCallError) Error() string {
 	if e.hint != "" {
@@ -147,9 +153,9 @@ func runProviderCall[T any](
 				return zero, &providerCallError{status: status}
 			}
 		}
-		callErr := &providerCallError{status: status}
+		callErr := &providerCallError{status: status, failure: explainProviderError(model.provider, status, err)}
 		if status == strconv.Itoa(http.StatusUnauthorized) {
-			callErr.hint = "the provider refused the key in " + apiKeySettings[model.provider]
+			callErr.hint = "the provider refused the key in " + providers.KeySettings[model.provider]
 		}
 		var failure providerFailure
 		if errors.As(err, &failure) && callErr.hint == "" {
@@ -157,6 +163,40 @@ func runProviderCall[T any](
 		}
 		return zero, callErr
 	}
+}
+
+// explainProviderError reads what each client keeps of an error answer. status is
+// the one that classifyProviderError gave.
+func explainProviderError(provider string, status string, err error) *providers.Failure {
+	if status == "transport_error" {
+		return providers.Explain(provider, providers.Answer{})
+	}
+	answer := providers.Answer{Status: providerHTTPStatus(err)}
+	if answer.Status == 0 {
+		return nil
+	}
+	var openAIErr *openai.APIError
+	var requestErr *openai.RequestError
+	var anthropicErr *anthropic.Error
+	var failure providerFailure
+	switch {
+	case errors.As(err, &openAIErr):
+		answer.Code, _ = openAIErr.Code.(string)
+		answer.Text = openAIErr.Message
+	case errors.As(err, &requestErr):
+		answer.Text = string(requestErr.Body)
+	case errors.As(err, &anthropicErr):
+		answer.Code = cmp.Or(anthropicErr.Details.ErrorCode, string(anthropicErr.Type()))
+		answer.Text = anthropicErr.Message
+	case errors.As(err, &failure):
+		answer.Code = failure.errorCode()
+	}
+	var openRouterErr *OpenRouterError
+	if errors.As(err, &openRouterErr) && openRouterErr.limitSource != "" {
+		// A limit that a person set on the key or the account, also as a 403.
+		answer.Status = http.StatusPaymentRequired
+	}
+	return providers.Explain(provider, answer)
 }
 
 // waitInAnswer is the wait that a provider asks for in the body of its error

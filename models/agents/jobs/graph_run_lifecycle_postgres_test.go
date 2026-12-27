@@ -110,6 +110,8 @@ type lifecycle struct {
 	events   []map[string]any
 	// answer replaces the answer of the model API when it is set.
 	answer func(body string) string
+	// refusal replaces the status of the model API when it is set.
+	refusal int
 	// toolCalls lists the arguments of each OCR call that reached the MCP service.
 	toolCalls []map[string]any
 }
@@ -222,6 +224,10 @@ func (l *lifecycle) answerModelCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if l.refusal != 0 {
+		w.WriteHeader(l.refusal)
+		return
+	}
 	if l.answer != nil {
 		_, _ = io.WriteString(w, l.answer(string(raw)))
 		return

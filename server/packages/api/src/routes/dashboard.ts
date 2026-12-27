@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { HonoServerContext } from "@/types/serverContext";
 import { dashboardChatRouter } from "./dashboardChat";
+import { dashboardFailingWorkflowsRouter } from "./dashboardFailingWorkflows";
 import { dashboardOrganizationsRouter } from "./dashboardOrganizations";
 import { dashboardProjectsRouter } from "./dashboardProjects";
 import { dashboardRealtimeRouter } from "./dashboardRealtime";
@@ -18,6 +19,7 @@ export const dashboardRouter = new Hono<HonoServerContext>({
 	dashboardStateRouter,
 	dashboardRunsRouter,
 	dashboardResultsRouter,
+	dashboardFailingWorkflowsRouter,
 	dashboardOrganizationsRouter,
 	dashboardProjectsRouter,
 	dashboardWebhooksRouter,

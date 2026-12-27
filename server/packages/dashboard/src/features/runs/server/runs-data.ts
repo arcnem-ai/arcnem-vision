@@ -14,6 +14,7 @@ export const getAgentGraphRuns = createServerFn({ method: "GET" })
 			cursor?: string;
 			limit?: number;
 			failures?: EqualFailures;
+			failingWorkflowId?: string;
 		}) => input,
 	)
 	.handler(async ({ data }) => {
@@ -22,6 +23,9 @@ export const getAgentGraphRuns = createServerFn({ method: "GET" })
 		if (data.failures) {
 			params.set("workflowId", data.failures.workflowId);
 			params.set("reason", data.failures.reason);
+		}
+		if (data.failingWorkflowId) {
+			params.set("failingWorkflow", data.failingWorkflowId);
 		}
 		if (typeof data.limit === "number") params.set("limit", String(data.limit));
 

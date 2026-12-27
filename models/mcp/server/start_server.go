@@ -56,6 +56,7 @@ func StartServer() error {
 	}
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "arcnem-vision-mcp", Version: mcpServerVersion}, nil)
+	server.AddReceivingMiddleware(tools.WithProviderFailure)
 	if err := registerTools(server); err != nil {
 		return err
 	}
