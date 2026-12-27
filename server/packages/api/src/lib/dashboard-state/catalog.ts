@@ -27,8 +27,10 @@ function readOpenRouterRecord(config: unknown) {
 	return openRouterConfigSchema.safeParse(config).data?.openrouter;
 }
 
-export async function loadDashboardCatalog(db: Pick<PGDB, "query">) {
-	const modelRows = await db.query.models.findMany({
+type CatalogDB = Pick<PGDB, "query">;
+
+export function loadCatalogModels(db: CatalogDB) {
+	return db.query.models.findMany({
 		columns: {
 			id: true,
 			provider: true,
@@ -39,7 +41,10 @@ export async function loadDashboardCatalog(db: Pick<PGDB, "query">) {
 		},
 		orderBy: (row, { asc }) => [asc(row.provider), asc(row.name)],
 	});
-	const toolRows = await db.query.tools.findMany({
+}
+
+export function loadCatalogTools(db: CatalogDB) {
+	return db.query.tools.findMany({
 		columns: {
 			id: true,
 			name: true,
@@ -49,7 +54,18 @@ export async function loadDashboardCatalog(db: Pick<PGDB, "query">) {
 		},
 		orderBy: (row, { asc }) => [asc(row.name)],
 	});
+}
 
+// One after the other: a save calls this in a transaction, on one connection.
+export async function loadDashboardCatalog(db: CatalogDB) {
+	const modelRows = await loadCatalogModels(db);
+	return toDashboardCatalog(modelRows, await loadCatalogTools(db));
+}
+
+export function toDashboardCatalog(
+	modelRows: Awaited<ReturnType<typeof loadCatalogModels>>,
+	toolRows: Awaited<ReturnType<typeof loadCatalogTools>>,
+) {
 	const modelCatalog = modelRows.map((model) => {
 		const openRouter = readOpenRouterRecord(model.config);
 		const reasoningEfforts = readReasoningEfforts(model.config);

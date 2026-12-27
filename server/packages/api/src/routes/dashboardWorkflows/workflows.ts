@@ -10,7 +10,7 @@ import {
 	updateWorkflowInputSchema,
 	type WorkflowAgreementsResponse,
 } from "@arcnem-vision/shared";
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
 	refuseOtherOrganization,
@@ -62,18 +62,28 @@ dashboardWorkflowRecordsRouter.post(
 		if (!parsed.ok) return parsed.response;
 
 		const db = c.get("dbClient");
-		const workflow = await db.query.agentGraphs.findFirst({
-			where: (row, { and, eq }) =>
+		const now = new Date();
+		const { archivedAt } = schema.agentGraphs;
+		const [workflow] = await db
+			.update(schema.agentGraphs)
+			.set({
+				// Archived again, it keeps the first time.
+				archivedAt: parsed.data.archived
+					? sql`coalesce(${archivedAt}, ${sql.param(now, archivedAt)})`
+					: null,
+				updatedAt: now,
+			})
+			.where(
 				and(
-					eq(row.id, parsed.data.workflowId),
-					eq(row.organizationId, access.context.organizationId),
+					eq(schema.agentGraphs.id, parsed.data.workflowId),
+					eq(schema.agentGraphs.organizationId, access.context.organizationId),
 				),
-			columns: {
-				id: true,
-				name: true,
-				archivedAt: true,
-			},
-		});
+			)
+			.returning({
+				id: schema.agentGraphs.id,
+				name: schema.agentGraphs.name,
+				archivedAt,
+			});
 		if (!workflow) {
 			return c.json(
 				{ message: "Workflow not found in your organization." },
@@ -81,33 +91,10 @@ dashboardWorkflowRecordsRouter.post(
 			);
 		}
 
-		const timestamp = parsed.data.archived
-			? (workflow.archivedAt ?? new Date())
-			: null;
-
-		const [updatedWorkflow] = await db
-			.update(schema.agentGraphs)
-			.set({
-				archivedAt: timestamp,
-				updatedAt: new Date(),
-			})
-			.where(eq(schema.agentGraphs.id, parsed.data.workflowId))
-			.returning({
-				id: schema.agentGraphs.id,
-				name: schema.agentGraphs.name,
-				archivedAt: schema.agentGraphs.archivedAt,
-			});
-		if (!updatedWorkflow) {
-			return c.json(
-				{ message: "Failed to update workflow archive state." },
-				500,
-			);
-		}
-
 		return c.json({
-			id: updatedWorkflow.id,
-			name: updatedWorkflow.name,
-			archivedAt: updatedWorkflow.archivedAt?.toISOString() ?? null,
+			id: workflow.id,
+			name: workflow.name,
+			archivedAt: workflow.archivedAt?.toISOString() ?? null,
 		});
 	},
 );

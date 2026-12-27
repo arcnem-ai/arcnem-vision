@@ -1,5 +1,7 @@
 import { schema } from "@arcnem-vision/db";
-import { and, eq, sql } from "drizzle-orm";
+import type { PGDB } from "@arcnem-vision/db/server";
+import type { S3Client } from "bun";
+import { eq, sql } from "drizzle-orm";
 import type { Context as HonoContext } from "hono";
 import { getDashboardSessionContext } from "@/lib/dashboard-auth";
 import { latestDocumentDescription } from "@/lib/document-descriptions";
@@ -9,6 +11,7 @@ import type {
 	DashboardDocumentAccessResolution,
 	DashboardDocumentItem,
 	DashboardDocumentOrganization,
+	DashboardDocumentRefusal,
 	DashboardOrganizationResolution,
 } from "./types";
 
@@ -58,6 +61,7 @@ export async function findDashboardDocumentOrganization(
 		.select({
 			id: documents.id,
 			organizationId: documents.organizationId,
+			visibility: documents.visibility,
 		})
 		.from(documents)
 		.where(eq(documents.id, documentId))
@@ -66,35 +70,27 @@ export async function findDashboardDocumentOrganization(
 	return document ?? null;
 }
 
+const notFound = { status: 404, message: "Document not found" } as const;
+const notAvailable = {
+	status: 403,
+	message: "documentId is not available for this session",
+} as const;
+
 export async function resolveAccessibleDashboardDocument(
 	c: HonoContext<HonoServerContext>,
 	documentId: string,
 ): Promise<DashboardDocumentAccessResolution> {
 	const document = await findDashboardDocumentOrganization(c, documentId);
-	if (!document) {
-		return {
-			status: 404,
-			message: "Document not found",
-		};
-	}
-
+	if (!document) return notFound;
 	if (!(await hasDashboardOrganizationAccess(c, document.organizationId))) {
-		return {
-			status: 403,
-			message: "documentId is not available for this session",
-		};
+		return notAvailable;
 	}
-
 	return { document };
 }
 
-export async function findDashboardDocumentById(
-	c: HonoContext<HonoServerContext>,
-	documentId: string,
-): Promise<DashboardDocumentItem | null> {
-	const dbClient = c.get("dbClient");
-	const latestDescription = latestDocumentDescription(dbClient);
-	const [targetDocument] = await dbClient
+async function findDocumentRow(db: PGDB, documentId: string) {
+	const latestDescription = latestDocumentDescription(db);
+	const [row] = await db
 		.select({
 			id: documents.id,
 			objectKey: documents.objectKey,
@@ -106,21 +102,43 @@ export async function findDashboardDocumentById(
 			projectId: documents.projectId,
 			apiKeyId: documents.apiKeyId,
 			organizationId: documents.organizationId,
+			isTopLevel: sql<boolean>`${topLevelDocumentCondition}`,
 		})
 		.from(documents)
 		.leftJoinLateral(latestDescription, sql`true`)
-		.where(and(eq(documents.id, documentId), topLevelDocumentCondition))
+		.where(eq(documents.id, documentId))
 		.limit(1);
+	return row;
+}
 
-	if (!targetDocument) {
-		return null;
+/** The document for its own page, in one read, when the session may see it. */
+export async function resolveDashboardDocumentItem(
+	c: HonoContext<HonoServerContext>,
+	documentId: string,
+): Promise<
+	| { item: DashboardDocumentItem; organizationId: string }
+	| DashboardDocumentRefusal
+> {
+	const row = await findDocumentRow(c.get("dbClient"), documentId);
+	if (!row) return notFound;
+	if (!(await hasDashboardOrganizationAccess(c, row.organizationId))) {
+		return notAvailable;
 	}
+	if (!row.isTopLevel) return notFound;
+	return {
+		item: toDocumentItem(row, c.get("s3Client")),
+		organizationId: row.organizationId,
+	};
+}
 
-	if (
-		!(await hasDashboardOrganizationAccess(c, targetDocument.organizationId))
-	) {
-		return null;
-	}
-
-	return toDocumentItem(targetDocument, c.get("s3Client"));
+/** For a caller that has checked the access to the organization. */
+export async function findOrganizationDocumentItem(
+	db: PGDB,
+	s3Client: S3Client,
+	input: { documentId: string; organizationId: string },
+): Promise<DashboardDocumentItem | null> {
+	const row = await findDocumentRow(db, input.documentId);
+	return row?.isTopLevel && row.organizationId === input.organizationId
+		? toDocumentItem(row, s3Client)
+		: null;
 }

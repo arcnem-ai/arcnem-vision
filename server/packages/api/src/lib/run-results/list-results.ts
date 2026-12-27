@@ -77,15 +77,12 @@ export const runAsJSON = sql`to_jsonb(run) || jsonb_build_object(
 	'reviewed_at', ${inUTC(sql`run.reviewed_at`)}
 )`;
 
-// Compiling these queries takes longer than it saves.
-export function queryRows<Row extends Record<string, unknown>>(
+// These queries need JIT off, which getDB does for every connection.
+export async function queryRows<Row extends Record<string, unknown>>(
 	db: PGDB,
 	query: SQL,
 ) {
-	return db.transaction(async (tx) => {
-		await tx.execute(sql`SET LOCAL jit = off`);
-		return (await tx.execute<Row>(query)).rows;
-	});
+	return (await db.execute<Row>(query)).rows;
 }
 
 // A line is its latest run, and for equal failures all of them.

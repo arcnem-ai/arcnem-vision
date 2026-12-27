@@ -11,7 +11,7 @@ import {
 	updateServiceApiKeyInputSchema,
 	updateWorkflowApiKeyInputSchema,
 } from "@arcnem-vision/shared";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { requireDashboardOrganizationContext } from "@/lib/dashboard-auth";
 import {
@@ -115,47 +115,36 @@ dashboardProjectsRouter.post("/dashboard/projects/archive", async (c) => {
 	}
 
 	const db = c.get("dbClient");
-	const project = await db.query.projects.findFirst({
-		where: (row, { and, eq }) =>
+	const now = new Date();
+	const { archivedAt } = schema.projects;
+	const [project] = await db
+		.update(schema.projects)
+		.set({
+			// Archived again, it keeps the first time.
+			archivedAt: parsed.data.archived
+				? sql`coalesce(${archivedAt}, ${sql.param(now, archivedAt)})`
+				: null,
+			updatedAt: now,
+		})
+		.where(
 			and(
-				eq(row.id, parsed.data.projectId),
-				eq(row.organizationId, access.context.organizationId),
+				eq(schema.projects.id, parsed.data.projectId),
+				eq(schema.projects.organizationId, access.context.organizationId),
 			),
-		columns: {
-			id: true,
-			name: true,
-			archivedAt: true,
-		},
-	});
+		)
+		.returning({
+			id: schema.projects.id,
+			name: schema.projects.name,
+			archivedAt,
+		});
 	if (!project) {
 		return c.json({ message: "Project not found in your organization." }, 404);
 	}
 
-	const timestamp = parsed.data.archived
-		? (project.archivedAt ?? new Date())
-		: null;
-
-	const [updatedProject] = await db
-		.update(schema.projects)
-		.set({
-			archivedAt: timestamp,
-			updatedAt: new Date(),
-		})
-		.where(eq(schema.projects.id, parsed.data.projectId))
-		.returning({
-			id: schema.projects.id,
-			name: schema.projects.name,
-			archivedAt: schema.projects.archivedAt,
-		});
-
-	if (!updatedProject) {
-		return c.json({ message: "Failed to update project archive state." }, 500);
-	}
-
 	return c.json({
-		id: updatedProject.id,
-		name: updatedProject.name,
-		archivedAt: updatedProject.archivedAt?.toISOString() ?? null,
+		id: project.id,
+		name: project.name,
+		archivedAt: project.archivedAt?.toISOString() ?? null,
 	});
 });
 
