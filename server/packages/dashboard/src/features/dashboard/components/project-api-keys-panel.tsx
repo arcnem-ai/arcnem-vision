@@ -1,42 +1,25 @@
 "use client";
 
-import { useRouter } from "@tanstack/react-router";
+import { useHydrated, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import {
-	Archive,
-	Copy,
-	FolderPlus,
-	KeyRound,
-	Shield,
-	Workflow,
-} from "lucide-react";
+import { Archive, Copy } from "lucide-react";
 import {
 	type FormEvent,
 	useEffect,
 	useEffectEvent,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { toast } from "sonner";
-import {
-	AlertDialog,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { PageHead, PartHead } from "@/components/page-head";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import { Dialog, DialogBody, DialogFooter } from "@/components/ui/dialog";
+import { Empty } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
 import {
 	Select,
 	SelectContent,
@@ -44,6 +27,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { Status } from "@/components/ui/status";
 import { Toggle } from "@/components/ui/toggle";
 import {
 	createProject,
@@ -64,7 +48,8 @@ import {
 	useDashboardRealtime,
 	withLatestUsage,
 } from "@/features/realtime/dashboard-realtime-provider";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
+import { ArchivedButton } from "./archived-button";
 import { ServiceKeyWebhooks } from "./service-key-webhooks";
 
 type WorkflowKeyDraft = {
@@ -110,9 +95,7 @@ function withoutSavedEdits<T>(
 
 type RevealedKeyKind = "workflow" | "service";
 
-function relativeTime(iso: string | null): string {
-	if (!iso) return "never used";
-
+function relativeTime(iso: string): string {
 	const diff = Date.now() - new Date(iso).getTime();
 	const minutes = Math.floor(diff / 60_000);
 	if (minutes < 1) return "just now";
@@ -127,8 +110,7 @@ function relativeTime(iso: string | null): string {
 	});
 }
 
-function formatDateTime(iso: string | null): string {
-	if (!iso) return "Never";
+function formatDateTime(iso: string): string {
 	return new Date(iso).toLocaleString(undefined, {
 		month: "short",
 		day: "numeric",
@@ -162,22 +144,6 @@ function formatKeyLabel(
 	return start ?? prefix ?? id.slice(0, 8);
 }
 
-function StatusNotice({ message }: { message: StatusMessage }) {
-	return (
-		<div
-			role={message.tone === "error" ? "alert" : "status"}
-			className={cn(
-				"rounded-xl border px-3 py-2 text-sm",
-				message.tone === "success"
-					? "border-emerald-200 bg-emerald-50 text-emerald-800"
-					: "border-rose-200 bg-rose-50 text-rose-800",
-			)}
-		>
-			{message.text}
-		</div>
-	);
-}
-
 function formatRevealedKeyLabel(
 	label: string | null,
 	kind: RevealedKeyKind,
@@ -200,42 +166,22 @@ function GeneratedKeyDetails({
 }) {
 	return (
 		<div className="space-y-3">
-			<div className="rounded-2xl border border-emerald-200 bg-white/95 p-4 shadow-sm">
-				<div className="flex flex-wrap items-start justify-between gap-3">
-					<div className="space-y-1">
-						<p className="text-xs font-medium uppercase tracking-[0.16em] text-emerald-700/80">
-							Secret
-						</p>
-						<p className="text-xs text-slate-500">
-							Store it now. The dashboard only returns the full value once.
-						</p>
-					</div>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => void onCopy(revealedKey)}
-						className="rounded-full border-emerald-300 bg-white"
-					>
-						<Copy className="mr-2 size-4" />
-						{copiedKeyId === revealedKey.id ? "Copied" : "Copy secret"}
-					</Button>
-				</div>
-				<code className="mt-3 block overflow-x-auto rounded-2xl bg-slate-950 px-3 py-3 text-sm text-slate-50">
-					{revealedKey.value}
-				</code>
-			</div>
-			<div className="flex flex-wrap gap-2">
-				<Badge variant="outline" className="rounded-full bg-white/80">
-					Label: {revealedKey.name ?? "Untitled"}
-				</Badge>
-				<Badge variant="outline" className="rounded-full bg-white/80">
-					Public id:{" "}
+			<code className="block overflow-x-auto rounded-md bg-muted px-3 py-2 text-sm">
+				{revealedKey.value}
+			</code>
+			<div className="flex flex-wrap items-center gap-2">
+				<Button variant="outline" onClick={() => void onCopy(revealedKey)}>
+					<Copy />
+					{copiedKeyId === revealedKey.id ? "Copied" : "Copy secret"}
+				</Button>
+				<span className="text-sm text-muted-foreground">
+					{revealedKey.name ?? "Untitled"} · public id{" "}
 					{formatKeyLabel(
 						revealedKey.start,
 						revealedKey.prefix,
 						revealedKey.id,
 					)}
-				</Badge>
+				</span>
 			</div>
 		</div>
 	);
@@ -258,45 +204,34 @@ function GeneratedKeyCard({
 	onDismiss: () => void;
 	copyFeedback: StatusMessage | null;
 }) {
-	const keyLabel = formatRevealedKeyLabel(label, kind);
-
 	return (
-		<Card className="border-emerald-200/80 bg-emerald-50/80 shadow-sm">
-			<CardHeader className="gap-2">
-				<div className="flex items-center gap-2">
-					<KeyRound className="size-4 text-emerald-700" />
-					<CardTitle className="text-base text-emerald-950">
-						{kind === "workflow" ? "Workflow key ready" : "Service key ready"}
-					</CardTitle>
-				</div>
-				<CardDescription className="text-emerald-900/75">
-					{keyLabel} is ready. Copy and store the secret before leaving this
-					screen.
-				</CardDescription>
-			</CardHeader>
-			<CardContent className="space-y-3">
-				{copyFeedback ? <StatusNotice message={copyFeedback} /> : null}
-				<GeneratedKeyDetails
-					revealedKey={revealedKey}
-					copiedKeyId={copiedKeyId}
-					onCopy={onCopy}
-				/>
-				<Button
-					type="button"
-					variant="ghost"
-					onClick={onDismiss}
-					className="rounded-full text-slate-600"
-				>
-					Hide secret
-				</Button>
-			</CardContent>
+		<Card className="space-y-3">
+			<div>
+				<p className="font-semibold">
+					{formatRevealedKeyLabel(label, kind)} is ready
+				</p>
+				<p className="text-sm text-secondary-foreground">
+					Store the secret before you leave this screen.
+				</p>
+			</div>
+			{copyFeedback ? (
+				<Notice tone={copyFeedback.tone}>{copyFeedback.text}</Notice>
+			) : null}
+			<GeneratedKeyDetails
+				revealedKey={revealedKey}
+				copiedKeyId={copiedKeyId}
+				onCopy={onCopy}
+			/>
+			<Button variant="ghost" onClick={onDismiss} className="-ml-3">
+				Hide secret
+			</Button>
 		</Card>
 	);
 }
 
 function GeneratedKeyDialog({
 	open,
-	onOpenChange,
+	onClose,
 	kind,
 	revealedKey,
 	label,
@@ -305,7 +240,7 @@ function GeneratedKeyDialog({
 	copyFeedback,
 }: {
 	open: boolean;
-	onOpenChange: (open: boolean) => void;
+	onClose: () => void;
 	kind: RevealedKeyKind;
 	revealedKey: GeneratedAPIKey;
 	label: string | null;
@@ -313,35 +248,30 @@ function GeneratedKeyDialog({
 	onCopy: (key: GeneratedAPIKey) => Promise<void>;
 	copyFeedback: StatusMessage | null;
 }) {
-	const keyLabel = formatRevealedKeyLabel(label, kind);
-
 	return (
-		<AlertDialog open={open} onOpenChange={onOpenChange}>
-			<AlertDialogContent className="max-w-2xl">
-				<AlertDialogHeader>
-					<AlertDialogTitle>
-						{kind === "workflow"
-							? "Workflow key created"
-							: "Service key created"}
-					</AlertDialogTitle>
-					<AlertDialogDescription>
-						{keyLabel} is ready. Copy and store the secret now because the
-						dashboard will only return the full value once.
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<div className="space-y-4">
-					{copyFeedback ? <StatusNotice message={copyFeedback} /> : null}
-					<GeneratedKeyDetails
-						revealedKey={revealedKey}
-						copiedKeyId={copiedKeyId}
-						onCopy={onCopy}
-					/>
-				</div>
-				<AlertDialogFooter>
-					<AlertDialogCancel className="rounded-full">Done</AlertDialogCancel>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+		<Dialog
+			open={open}
+			onClose={onClose}
+			keepOpen
+			title={
+				kind === "workflow" ? "Workflow key created" : "Service key created"
+			}
+			description={`Store the secret of ${formatRevealedKeyLabel(label, kind)} now. It is only shown once.`}
+		>
+			<DialogBody className="space-y-4">
+				{copyFeedback ? (
+					<Notice tone={copyFeedback.tone}>{copyFeedback.text}</Notice>
+				) : null}
+				<GeneratedKeyDetails
+					revealedKey={revealedKey}
+					copiedKeyId={copiedKeyId}
+					onCopy={onCopy}
+				/>
+			</DialogBody>
+			<DialogFooter>
+				<Button onClick={onClose}>Done</Button>
+			</DialogFooter>
+		</Dialog>
 	);
 }
 
@@ -352,6 +282,8 @@ function KeyMetaRow({
 	rateLimitEnabled,
 	rateLimitMax,
 	rateLimitTimeWindow,
+	createdAt,
+	updatedAt,
 }: Pick<
 	WorkflowAPIKey,
 	| "requestCount"
@@ -360,29 +292,66 @@ function KeyMetaRow({
 	| "rateLimitEnabled"
 	| "rateLimitMax"
 	| "rateLimitTimeWindow"
+	| "createdAt"
+	| "updatedAt"
 >) {
+	const isHydrated = useHydrated();
+	// The server does not know the time zone and the language of the reader. The
+	// empty line keeps the height.
+	if (!isHydrated) return <p className="text-sm">&nbsp;</p>;
+
+	const facts = [
+		plural(requestCount, "request"),
+		lastRequest ? `Last used ${relativeTime(lastRequest)}` : "Never used",
+		`Rate limit ${formatRateLimit(rateLimitMax, rateLimitTimeWindow, rateLimitEnabled)}`,
+		expiresAt ? `Expires ${formatDateTime(expiresAt)}` : "Never expires",
+		`Created ${formatDateTime(createdAt)}`,
+		`Updated ${formatDateTime(updatedAt)}`,
+	];
 	return (
-		<div className="grid gap-2 text-xs text-slate-500 sm:grid-cols-3">
-			<p>
-				<span className="font-medium text-slate-700">{requestCount}</span>{" "}
-				requests
-			</p>
-			<p>Last used {relativeTime(lastRequest)}</p>
-			<p>
-				Rate limit{" "}
-				<span className="font-medium text-slate-700">
-					{formatRateLimit(rateLimitMax, rateLimitTimeWindow, rateLimitEnabled)}
-				</span>
-			</p>
-			<p>Expires {formatDateTime(expiresAt)}</p>
+		<ul className="flex flex-wrap gap-x-4 text-sm text-muted-foreground tabular-nums">
+			{facts.map((fact) => (
+				<li key={fact}>{fact}</li>
+			))}
+		</ul>
+	);
+}
+
+function KeyHead({
+	apiKey,
+	fallbackName,
+	saving,
+	onSave,
+}: {
+	apiKey: WorkflowAPIKey | ServiceAPIKey;
+	fallbackName: string;
+	saving: boolean;
+	onSave: () => void;
+}) {
+	return (
+		<div className="flex items-start gap-3">
+			<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-1">
+				<p className="min-w-0 font-medium wrap-anywhere">
+					{apiKey.name ?? fallbackName}
+				</p>
+				<Badge>{formatKeyLabel(apiKey.start, apiKey.prefix, apiKey.id)}</Badge>
+				<Status kind={apiKey.enabled ? "done" : "off"}>
+					{apiKey.enabled ? "Enabled" : "Disabled"}
+				</Status>
+			</div>
+			<Button variant="outline" onClick={onSave} disabled={saving}>
+				{saving ? "Saving..." : "Save"}
+			</Button>
 		</div>
 	);
 }
 
 export function ProjectAPIKeysPanel({
+	title,
 	dashboard,
 	showArchived,
 }: {
+	title: string;
 	dashboard: DashboardData;
 	showArchived: boolean;
 }) {
@@ -421,7 +390,7 @@ export function ProjectAPIKeysPanel({
 		string | null
 	>(null);
 	const [isRevealDialogOpen, setIsRevealDialogOpen] = useState(false);
-	const [pendingAPIKeyRefresh, setPendingAPIKeyRefresh] = useState(false);
+	const listedRevealedKeyIdRef = useRef<string | null>(null);
 	const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
 	const [copyFeedback, setCopyFeedback] = useState<StatusMessage | null>(null);
 
@@ -448,20 +417,13 @@ export function ProjectAPIKeysPanel({
 	};
 
 	const clearRevealedKey = useEffectEvent(() => {
-		const shouldRefresh = pendingAPIKeyRefresh;
-
 		setRevealedKey(null);
 		setRevealedKeyLabel(null);
 		setRevealedKeyKind(null);
 		setRevealedKeyProjectId(null);
 		setIsRevealDialogOpen(false);
-		setPendingAPIKeyRefresh(false);
 		setCopiedKeyId(null);
 		setCopyFeedback(null);
-
-		if (shouldRefresh) {
-			void refresh();
-		}
 	});
 
 	const showRevealedKey = (
@@ -476,6 +438,7 @@ export function ProjectAPIKeysPanel({
 		setIsRevealDialogOpen(true);
 		setCopiedKeyId(null);
 		setCopyFeedback(null);
+		void refresh();
 	};
 
 	useEffect(() => {
@@ -495,35 +458,24 @@ export function ProjectAPIKeysPanel({
 		if (!revealedKey) {
 			return;
 		}
-		if (pendingAPIKeyRefresh) {
-			return;
-		}
 
-		const stillVisible =
+		const isListed =
 			dashboard.workflowApiKeys.some(
 				(apiKey) => apiKey.id === revealedKey.id,
 			) ||
 			dashboard.serviceApiKeys.some((apiKey) => apiKey.id === revealedKey.id);
-		if (!stillVisible) {
+		// A new key is not in the list until the loader has run. Only a key that
+		// was there and is gone takes its secret with it.
+		if (isListed) {
+			listedRevealedKeyIdRef.current = revealedKey.id;
+		} else if (listedRevealedKeyIdRef.current === revealedKey.id) {
 			clearRevealedKey();
 		}
-	}, [
-		dashboard.serviceApiKeys,
-		dashboard.workflowApiKeys,
-		pendingAPIKeyRefresh,
-		revealedKey,
-	]);
+	}, [dashboard.serviceApiKeys, dashboard.workflowApiKeys, revealedKey]);
 
 	const selectedProject =
 		dashboard.projects.find((project) => project.id === selectedProjectId) ??
 		null;
-	const workflowNameById = useMemo(
-		() =>
-			new Map(
-				dashboard.workflows.map((workflow) => [workflow.id, workflow.name]),
-			),
-		[dashboard.workflows],
-	);
 	const isSelectedProjectArchived = Boolean(selectedProject?.archivedAt);
 	const workflowKeysForProject = useMemo(
 		() =>
@@ -683,7 +635,6 @@ export function ProjectAPIKeysPanel({
 			});
 			setNewWorkflowKeyName("");
 			showRevealedKey(createdKey, "workflow", selectedProject.id);
-			setPendingAPIKeyRefresh(true);
 			setPanelMessage({
 				tone: "success",
 				text: `Workflow key ${createdKey.name ?? "Untitled"} created for ${selectedProject.name}.`,
@@ -737,7 +688,6 @@ export function ProjectAPIKeysPanel({
 			});
 			setNewServiceKeyName("");
 			showRevealedKey(createdKey, "service", selectedProject.id);
-			setPendingAPIKeyRefresh(true);
 			setPanelMessage({
 				tone: "success",
 				text: `Service key ${createdKey.name ?? "Untitled"} created for ${selectedProject.name}.`,
@@ -841,12 +791,19 @@ export function ProjectAPIKeysPanel({
 	};
 
 	return (
-		<div className="space-y-4">
-			{panelMessage ? <StatusNotice message={panelMessage} /> : null}
+		<>
+			<PageHead title={title}>
+				<ArchivedButton showArchived={showArchived} />
+			</PageHead>
+			{panelMessage ? (
+				<Notice tone={panelMessage.tone} className="mb-6">
+					{panelMessage.text}
+				</Notice>
+			) : null}
 			{revealedKey && revealedKeyKind ? (
 				<GeneratedKeyDialog
 					open={isRevealDialogOpen}
-					onOpenChange={setIsRevealDialogOpen}
+					onClose={() => setIsRevealDialogOpen(false)}
 					kind={revealedKeyKind}
 					revealedKey={revealedKey}
 					label={revealedKeyLabel}
@@ -856,168 +813,106 @@ export function ProjectAPIKeysPanel({
 				/>
 			) : null}
 
-			<div className="grid gap-4 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
-				<Card className="border-slate-200/60 bg-white/88 shadow-sm">
-					<CardHeader className="gap-2">
-						<div className="flex items-center gap-2">
-							<FolderPlus className="size-4 text-slate-700" />
-							<CardTitle className="text-base">Projects</CardTitle>
-						</div>
-						<CardDescription>
-							Group workflow-bound ingestion keys and broader service keys under
-							the same project.
-						</CardDescription>
-					</CardHeader>
-					<CardContent className="space-y-4">
-						<form
-							className="flex flex-col gap-2 sm:flex-row"
-							onSubmit={(event) => void handleCreateProject(event)}
-						>
-							<Input
-								value={newProjectName}
-								onChange={(event) => setNewProjectName(event.target.value)}
-								placeholder="Warehouse intake"
-								className="border-slate-300 bg-white"
-							/>
-							<Button type="submit" disabled={creatingProject}>
-								{creatingProject ? "Creating..." : "Create project"}
-							</Button>
-						</form>
-
-						<div className="grid gap-2">
-							{dashboard.projects.length === 0 ? (
-								<div className="rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/70 px-4 py-6 text-sm text-slate-500">
-									Create the first project to start issuing API keys.
-								</div>
-							) : (
-								dashboard.projects.map((project) => (
+			<div className="grid gap-x-12 gap-y-8 lg:grid-cols-[280px_minmax(0,1fr)]">
+				<section>
+					<PartHead title="Projects" count={dashboard.projects.length} />
+					{dashboard.projects.length === 0 ? (
+						<Empty title="No projects yet">
+							Create the first project to add keys.
+						</Empty>
+					) : (
+						<div className="-mx-2">
+							{dashboard.projects.map((project) => {
+								const isSelected = project.id === selectedProjectId;
+								return (
 									<button
 										key={project.id}
 										type="button"
+										aria-current={isSelected}
 										onClick={() => setSelectedProjectId(project.id)}
 										className={cn(
-											"rounded-2xl border px-4 py-3 text-left transition-colors",
-											project.id === selectedProjectId
-												? "border-slate-900 bg-slate-900 text-white shadow-sm"
-												: "border-slate-200 bg-white/90 text-slate-700 hover:border-slate-300",
+											"relative block w-full rounded-sm px-2 py-1.5 text-left transition-colors hover:bg-muted",
+											isSelected &&
+												"bg-muted before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:bg-here",
 										)}
 									>
-										<div className="flex flex-wrap items-center justify-between gap-2">
-											<p className="font-medium">{project.name}</p>
-											{project.archivedAt ? (
-												<Badge className="rounded-full bg-amber-100 text-amber-800 hover:bg-amber-100">
-													Archived
-												</Badge>
-											) : null}
-										</div>
-										<p
-											className={cn(
-												"mt-1 text-xs",
-												project.id === selectedProjectId
-													? "text-white/75"
-													: "text-slate-500",
-											)}
-										>
-											{project.workflowApiKeyCount} workflow keys,{" "}
-											{project.serviceApiKeyCount} service keys
-										</p>
+										<span className="flex flex-wrap items-center gap-2">
+											<span
+												className={cn(
+													"min-w-0 wrap-anywhere",
+													isSelected && "font-medium",
+												)}
+											>
+												{project.name}
+											</span>
+											{project.archivedAt ? <Badge>Archived</Badge> : null}
+										</span>
+										<span className="block text-sm text-muted-foreground tabular-nums">
+											{plural(project.workflowApiKeyCount, "workflow key")},{" "}
+											{plural(project.serviceApiKeyCount, "service key")}
+										</span>
 									</button>
-								))
-							)}
+								);
+							})}
 						</div>
-					</CardContent>
-				</Card>
+					)}
+					<form
+						className="mt-4 flex gap-2"
+						onSubmit={(event) => void handleCreateProject(event)}
+					>
+						<Input
+							aria-label="Name of the new project"
+							value={newProjectName}
+							onChange={(event) => setNewProjectName(event.target.value)}
+							placeholder="Warehouse intake"
+						/>
+						<Button type="submit" disabled={creatingProject}>
+							{creatingProject ? "Creating..." : "Create project"}
+						</Button>
+					</form>
+				</section>
 
-				<Card className="border-slate-200/60 bg-white/90 shadow-sm">
-					<CardHeader className="gap-3">
-						<div className="flex flex-wrap items-start justify-between gap-3">
-							<div>
-								<CardTitle className="text-base">
-									{selectedProject?.name ?? "Choose a project"}
-								</CardTitle>
-								<CardDescription>
-									{selectedProject
-										? "Workflow keys bind uploads to a default workflow. Service keys keep broader orchestration access."
-										: "Pick a project on the left to manage its API keys."}
-								</CardDescription>
-							</div>
-							{selectedProject ? (
-								<Button
-									type="button"
-									variant="outline"
-									onClick={() => void handleToggleProjectArchive()}
-									disabled={settingProjectArchiveId === selectedProject.id}
-									className="rounded-full"
-								>
-									<Archive className="mr-2 size-4" />
-									{settingProjectArchiveId === selectedProject.id
-										? "Saving..."
-										: selectedProject.archivedAt
-											? "Restore project"
-											: "Archive project"}
-								</Button>
+				{selectedProject ? (
+					<div className="min-w-0 space-y-10">
+						<div className="flex flex-wrap items-center gap-2 border-b pb-3">
+							<h2 className="mr-auto min-w-0 text-lg font-semibold wrap-anywhere">
+								{selectedProject.name}
+							</h2>
+							<Button
+								variant="outline"
+								onClick={() => void handleToggleProjectArchive()}
+								disabled={settingProjectArchiveId === selectedProject.id}
+							>
+								<Archive />
+								{settingProjectArchiveId === selectedProject.id
+									? "Saving..."
+									: selectedProject.archivedAt
+										? "Restore project"
+										: "Archive project"}
+							</Button>
+							{selectedProject.archivedAt ? (
+								<p className="w-full text-sm text-secondary-foreground">
+									This project is archived. Restore it to add keys.
+								</p>
 							) : null}
 						</div>
-						{selectedProject ? (
-							<div className="flex flex-wrap gap-2">
-								<Badge variant="outline" className="rounded-full bg-white/80">
-									{selectedProject.workflowApiKeyCount} workflow keys
-								</Badge>
-								<Badge variant="outline" className="rounded-full bg-white/80">
-									{selectedProject.serviceApiKeyCount} service keys
-								</Badge>
-								<Badge variant="outline" className="rounded-full bg-white/80">
-									{selectedProject.apiKeyCount} total keys
-								</Badge>
-								<Badge variant="outline" className="rounded-full bg-white/80">
-									{showArchived
-										? "Archived items visible"
-										: "Archived items hidden"}
-								</Badge>
-							</div>
-						) : null}
-					</CardHeader>
-					<CardContent>
-						{selectedProject ? (
-							<div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 text-sm text-slate-600">
-								{selectedProject.archivedAt
-									? "This project is archived. Existing API keys stay attributable, but new keys are blocked until you restore it."
-									: "Use workflow keys for inbound document identity and service keys for orchestrators, backend jobs, or trusted integrations."}
-							</div>
-						) : (
-							<div className="rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/70 px-4 py-8 text-sm text-slate-500">
-								Create a project first, then add workflow and service keys here.
-							</div>
-						)}
-					</CardContent>
-				</Card>
-			</div>
 
-			{selectedProject ? (
-				<div className="grid gap-4 xl:grid-cols-2">
-					<Card className="border-slate-200/60 bg-white/90 shadow-sm">
-						<CardHeader className="gap-2">
-							<div className="flex items-center gap-2">
-								<Workflow className="size-4 text-sky-700" />
-								<CardTitle className="text-base">Workflow Keys</CardTitle>
-							</div>
-							<CardDescription>
-								Each workflow key binds uploads to one default workflow via its
-								own API key identity.
-							</CardDescription>
-						</CardHeader>
-						<CardContent className="space-y-4">
+						<section>
+							<PartHead
+								title="Workflow keys"
+								count={workflowKeysForProject.length}
+							/>
 							<form
-								className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4"
+								className="mb-4 flex flex-col gap-2 sm:flex-row"
 								onSubmit={(event) => void handleCreateWorkflowKey(event)}
 							>
 								<Input
+									aria-label="Name of the new workflow key"
 									value={newWorkflowKeyName}
 									onChange={(event) =>
 										setNewWorkflowKeyName(event.target.value)
 									}
 									placeholder="Dock intake key"
-									className="border-slate-300 bg-white"
 									disabled={isSelectedProjectArchived}
 								/>
 								<Select
@@ -1027,7 +922,7 @@ export function ProjectAPIKeysPanel({
 										isSelectedProjectArchived || activeWorkflows.length === 0
 									}
 								>
-									<SelectTrigger className="border-slate-300 bg-white">
+									<SelectTrigger aria-label="Workflow of the new key">
 										<SelectValue placeholder="Choose a workflow" />
 									</SelectTrigger>
 									<SelectContent>
@@ -1040,336 +935,185 @@ export function ProjectAPIKeysPanel({
 								</Select>
 								<Button
 									type="submit"
+									variant="outline"
 									disabled={
 										isSelectedProjectArchived ||
 										creatingWorkflowKey ||
 										activeWorkflows.length === 0
 									}
-									className="w-full"
 								>
 									{creatingWorkflowKey ? "Creating..." : "Create workflow key"}
 								</Button>
-								<p className="text-xs text-slate-500">
-									Workflow keys can authenticate upload and document endpoints
-									and auto-run their bound workflow on upload acknowledge.
-								</p>
 							</form>
-							{revealedKey &&
-							revealedKeyKind === "workflow" &&
-							revealedKeyProjectId === selectedProjectId ? (
-								<GeneratedKeyCard
-									kind="workflow"
-									revealedKey={revealedKey}
-									label={revealedKeyLabel}
-									copiedKeyId={copiedKeyId}
-									onCopy={copySecret}
-									onDismiss={clearRevealedKey}
-									copyFeedback={copyFeedback}
-								/>
-							) : null}
+							<div className="space-y-3">
+								{revealedKey &&
+								revealedKeyKind === "workflow" &&
+								revealedKeyProjectId === selectedProjectId ? (
+									<GeneratedKeyCard
+										kind="workflow"
+										revealedKey={revealedKey}
+										label={revealedKeyLabel}
+										copiedKeyId={copiedKeyId}
+										onCopy={copySecret}
+										onDismiss={clearRevealedKey}
+										copyFeedback={copyFeedback}
+									/>
+								) : null}
+								{workflowKeysForProject.length === 0 ? (
+									<Empty title="No workflow keys in this project yet">
+										A workflow key runs its workflow on every upload.
+									</Empty>
+								) : null}
+								{workflowKeysForProject.map((apiKey) => {
+									const edits = workflowKeyDrafts[apiKey.id];
+									const draft = workflowKeyDraft(apiKey, edits);
+									const edit = (changes: Partial<WorkflowKeyDraft>) =>
+										setWorkflowKeyDrafts((current) => ({
+											...current,
+											[apiKey.id]: { ...edits, ...changes },
+										}));
 
-							{workflowKeysForProject.length === 0 ? (
-								<div className="rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/70 px-4 py-6 text-sm text-slate-500">
-									No workflow keys in this project yet.
-								</div>
-							) : (
-								<div className="space-y-3">
-									{workflowKeysForProject.map((apiKey) => {
-										const edits = workflowKeyDrafts[apiKey.id];
-										const draft = workflowKeyDraft(apiKey, edits);
-
-										return (
-											<div
-												key={apiKey.id}
-												className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"
-											>
-												<div className="flex flex-wrap items-start justify-between gap-3">
-													<div className="space-y-2">
-														<div className="flex flex-wrap items-center gap-2">
-															<p className="font-medium text-slate-900">
-																{apiKey.name ?? "Untitled workflow key"}
-															</p>
-															<Badge
-																className={cn(
-																	"rounded-full",
-																	apiKey.enabled
-																		? "bg-emerald-100 text-emerald-800 hover:bg-emerald-100"
-																		: "bg-slate-200 text-slate-700 hover:bg-slate-200",
-																)}
-															>
-																{apiKey.enabled ? "Enabled" : "Disabled"}
-															</Badge>
-															<Badge
-																variant="outline"
-																className="rounded-full bg-white/80"
-															>
-																{formatKeyLabel(
-																	apiKey.start,
-																	apiKey.prefix,
-																	apiKey.id,
-																)}
-															</Badge>
-														</div>
-														<p className="text-sm text-slate-500">
-															Bound workflow:{" "}
-															<span className="font-medium text-slate-700">
-																{apiKey.workflowName ??
-																	workflowNameById.get(apiKey.agentGraphId) ??
-																	"Unknown workflow"}
-																{apiKey.workflowArchivedAt ? " (archived)" : ""}
-															</span>
-														</p>
-													</div>
-													<Button
-														type="button"
-														size="sm"
-														onClick={() => void handleSaveWorkflowKey(apiKey)}
-														disabled={savingWorkflowKeyId === apiKey.id}
-													>
-														{savingWorkflowKeyId === apiKey.id
-															? "Saving..."
-															: "Save"}
-													</Button>
-												</div>
-
-												<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_200px_auto]">
-													<Input
-														value={draft.name}
-														onChange={(event) =>
-															setWorkflowKeyDrafts((current) => ({
-																...current,
-																[apiKey.id]: {
-																	...edits,
-																	name: event.target.value,
-																},
-															}))
-														}
-														className="border-slate-300 bg-white"
-													/>
-													<Select
-														value={draft.agentGraphId}
-														onValueChange={(value) =>
-															setWorkflowKeyDrafts((current) => ({
-																...current,
-																[apiKey.id]: {
-																	...edits,
-																	agentGraphId: value,
-																},
-															}))
-														}
-													>
-														<SelectTrigger className="border-slate-300 bg-white">
-															<SelectValue placeholder="Choose a workflow" />
-														</SelectTrigger>
-														<SelectContent>
-															{workflowOptionsForKey(apiKey).map((workflow) => (
-																<SelectItem
-																	key={workflow.id}
-																	value={workflow.id}
-																>
-																	{workflow.name}
-																	{workflow.archivedAt ? " (archived)" : ""}
-																</SelectItem>
-															))}
-														</SelectContent>
-													</Select>
-													<Toggle
-														pressed={draft.enabled}
-														onPressedChange={(enabled) =>
-															setWorkflowKeyDrafts((current) => ({
-																...current,
-																[apiKey.id]: {
-																	...edits,
-																	enabled,
-																},
-															}))
-														}
-														variant="outline"
-														className="justify-center"
-													>
-														{draft.enabled ? "Enabled" : "Disabled"}
-													</Toggle>
-												</div>
-
-												<div className="mt-4 space-y-2">
-													<KeyMetaRow
-														{...withLatestUsage(apiKey, apiKeyUsage[apiKey.id])}
-													/>
-													<p className="text-xs text-slate-500">
-														Created {formatDateTime(apiKey.createdAt)}. Updated{" "}
-														{formatDateTime(apiKey.updatedAt)}.
-													</p>
-												</div>
+									return (
+										<Card key={apiKey.id} className="space-y-3">
+											<KeyHead
+												apiKey={apiKey}
+												fallbackName="Untitled workflow key"
+												saving={savingWorkflowKeyId === apiKey.id}
+												onSave={() => void handleSaveWorkflowKey(apiKey)}
+											/>
+											<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+												<Input
+													aria-label="Name"
+													value={draft.name}
+													onChange={(event) =>
+														edit({ name: event.target.value })
+													}
+												/>
+												<Select
+													value={draft.agentGraphId}
+													onValueChange={(agentGraphId) =>
+														edit({ agentGraphId })
+													}
+												>
+													<SelectTrigger aria-label="Workflow">
+														<SelectValue placeholder="Choose a workflow" />
+													</SelectTrigger>
+													<SelectContent>
+														{workflowOptionsForKey(apiKey).map((workflow) => (
+															<SelectItem key={workflow.id} value={workflow.id}>
+																{workflow.name}
+																{workflow.archivedAt ? " (archived)" : ""}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+												<Toggle
+													pressed={draft.enabled}
+													onPressedChange={(enabled) => edit({ enabled })}
+												>
+													{draft.enabled ? "Enabled" : "Disabled"}
+												</Toggle>
 											</div>
-										);
-									})}
-								</div>
-							)}
-						</CardContent>
-					</Card>
-
-					<Card className="border-slate-200/60 bg-white/90 shadow-sm">
-						<CardHeader className="gap-2">
-							<div className="flex items-center gap-2">
-								<Shield className="size-4 text-violet-700" />
-								<CardTitle className="text-base">Service Keys</CardTitle>
+											<KeyMetaRow
+												{...withLatestUsage(apiKey, apiKeyUsage[apiKey.id])}
+											/>
+										</Card>
+									);
+								})}
 							</div>
-							<CardDescription>
-								Service keys stay project-scoped and can call broader APIs
-								without carrying an implied default workflow.
-							</CardDescription>
-						</CardHeader>
-						<CardContent className="space-y-4">
+						</section>
+
+						<section>
+							<PartHead
+								title="Service keys"
+								count={serviceKeysForProject.length}
+							/>
 							<form
-								className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4"
+								className="mb-4 flex flex-col gap-2 sm:flex-row"
 								onSubmit={(event) => void handleCreateServiceKey(event)}
 							>
 								<Input
+									aria-label="Name of the new service key"
 									value={newServiceKeyName}
 									onChange={(event) => setNewServiceKeyName(event.target.value)}
 									placeholder="Warehouse backend"
-									className="border-slate-300 bg-white"
 									disabled={isSelectedProjectArchived}
 								/>
 								<Button
 									type="submit"
+									variant="outline"
 									disabled={isSelectedProjectArchived || creatingServiceKey}
-									className="w-full"
 								>
 									{creatingServiceKey ? "Creating..." : "Create service key"}
 								</Button>
-								<p className="text-xs text-slate-500">
-									Use service keys for trusted jobs, integrations, and scoped
-									workflow execution across documents in the project.
-								</p>
 							</form>
-							{revealedKey &&
-							revealedKeyKind === "service" &&
-							revealedKeyProjectId === selectedProjectId ? (
-								<GeneratedKeyCard
-									kind="service"
-									revealedKey={revealedKey}
-									label={revealedKeyLabel}
-									copiedKeyId={copiedKeyId}
-									onCopy={copySecret}
-									onDismiss={clearRevealedKey}
-									copyFeedback={copyFeedback}
-								/>
-							) : null}
+							<div className="space-y-3">
+								{revealedKey &&
+								revealedKeyKind === "service" &&
+								revealedKeyProjectId === selectedProjectId ? (
+									<GeneratedKeyCard
+										kind="service"
+										revealedKey={revealedKey}
+										label={revealedKeyLabel}
+										copiedKeyId={copiedKeyId}
+										onCopy={copySecret}
+										onDismiss={clearRevealedKey}
+										copyFeedback={copyFeedback}
+									/>
+								) : null}
+								{serviceKeysForProject.length === 0 ? (
+									<Empty title="No service keys in this project yet">
+										A service key lets a trusted system use every workflow of
+										the project.
+									</Empty>
+								) : null}
+								{serviceKeysForProject.map((apiKey) => {
+									const edits = serviceKeyDrafts[apiKey.id];
+									const draft = serviceKeyDraft(apiKey, edits);
+									const edit = (changes: Partial<ServiceKeyDraft>) =>
+										setServiceKeyDrafts((current) => ({
+											...current,
+											[apiKey.id]: { ...edits, ...changes },
+										}));
 
-							{serviceKeysForProject.length === 0 ? (
-								<div className="rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/70 px-4 py-6 text-sm text-slate-500">
-									No service keys in this project yet.
-								</div>
-							) : (
-								<div className="space-y-3">
-									{serviceKeysForProject.map((apiKey) => {
-										const edits = serviceKeyDrafts[apiKey.id];
-										const draft = serviceKeyDraft(apiKey, edits);
-
-										return (
-											<div
-												key={apiKey.id}
-												className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"
-											>
-												<div className="flex flex-wrap items-start justify-between gap-3">
-													<div className="space-y-2">
-														<div className="flex flex-wrap items-center gap-2">
-															<p className="font-medium text-slate-900">
-																{apiKey.name ?? "Untitled service key"}
-															</p>
-															<Badge
-																className={cn(
-																	"rounded-full",
-																	apiKey.enabled
-																		? "bg-emerald-100 text-emerald-800 hover:bg-emerald-100"
-																		: "bg-slate-200 text-slate-700 hover:bg-slate-200",
-																)}
-															>
-																{apiKey.enabled ? "Enabled" : "Disabled"}
-															</Badge>
-															<Badge
-																variant="outline"
-																className="rounded-full bg-white/80"
-															>
-																{formatKeyLabel(
-																	apiKey.start,
-																	apiKey.prefix,
-																	apiKey.id,
-																)}
-															</Badge>
-														</div>
-														<p className="text-sm text-slate-500">
-															Project-scoped orchestration key
-														</p>
-													</div>
-													<Button
-														type="button"
-														size="sm"
-														onClick={() => void handleSaveServiceKey(apiKey)}
-														disabled={savingServiceKeyId === apiKey.id}
-													>
-														{savingServiceKeyId === apiKey.id
-															? "Saving..."
-															: "Save"}
-													</Button>
-												</div>
-
-												<div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
-													<Input
-														value={draft.name}
-														onChange={(event) =>
-															setServiceKeyDrafts((current) => ({
-																...current,
-																[apiKey.id]: {
-																	...edits,
-																	name: event.target.value,
-																},
-															}))
-														}
-														className="border-slate-300 bg-white"
-													/>
-													<Toggle
-														pressed={draft.enabled}
-														onPressedChange={(enabled) =>
-															setServiceKeyDrafts((current) => ({
-																...current,
-																[apiKey.id]: {
-																	...edits,
-																	enabled,
-																},
-															}))
-														}
-														variant="outline"
-														className="justify-center"
-													>
-														{draft.enabled ? "Enabled" : "Disabled"}
-													</Toggle>
-												</div>
-
-												<div className="mt-4 space-y-2">
-													<KeyMetaRow
-														{...withLatestUsage(apiKey, apiKeyUsage[apiKey.id])}
-													/>
-													<p className="text-xs text-slate-500">
-														Created {formatDateTime(apiKey.createdAt)}. Updated{" "}
-														{formatDateTime(apiKey.updatedAt)}.
-													</p>
-												</div>
-
-												<ServiceKeyWebhooks
-													apiKeyId={apiKey.id}
-													readOnly={isSelectedProjectArchived}
+									return (
+										<Card key={apiKey.id} className="space-y-3">
+											<KeyHead
+												apiKey={apiKey}
+												fallbackName="Untitled service key"
+												saving={savingServiceKeyId === apiKey.id}
+												onSave={() => void handleSaveServiceKey(apiKey)}
+											/>
+											<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+												<Input
+													aria-label="Name"
+													value={draft.name}
+													onChange={(event) =>
+														edit({ name: event.target.value })
+													}
 												/>
+												<Toggle
+													pressed={draft.enabled}
+													onPressedChange={(enabled) => edit({ enabled })}
+												>
+													{draft.enabled ? "Enabled" : "Disabled"}
+												</Toggle>
 											</div>
-										);
-									})}
-								</div>
-							)}
-						</CardContent>
-					</Card>
-				</div>
-			) : null}
-		</div>
+											<KeyMetaRow
+												{...withLatestUsage(apiKey, apiKeyUsage[apiKey.id])}
+											/>
+											<ServiceKeyWebhooks
+												apiKeyId={apiKey.id}
+												readOnly={isSelectedProjectArchived}
+											/>
+										</Card>
+									);
+								})}
+							</div>
+						</section>
+					</div>
+				) : null}
+			</div>
+		</>
 	);
 }

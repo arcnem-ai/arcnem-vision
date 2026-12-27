@@ -108,17 +108,17 @@ Behind those workflows, the MCP layer currently exposes document description, do
 
 **Workflow-key flow**: a workflow-key client or external integration calls `/api/uploads/presign`, uploads to S3, then calls `/api/uploads/ack`. The API verifies the object, creates the document, and emits `document/process.upload`. The agents service then loads the document's bound workflow from the API key in the database and runs it.
 
-**Dashboard flow**: an operator uploads an image to a project from the Docs tab. The dashboard path creates the document without binding it to an API key, and the operator can then queue any saved workflow against that document from the UI.
+**Dashboard flow**: an operator uploads an image to a project in **Pictures**. The dashboard path creates the document without binding it to an API key, and the operator can then queue any saved workflow against that document from the UI.
 
 **Execution flow**: the agents service builds the graph from DB rows, runs LangGraph nodes, calls MCP tools as needed, and persists run records, step deltas, errors, OCR results, descriptions, embeddings, and segmentations back into Postgres.
 
 ## Screenshots
 
-| Projects & API Keys | Graph Editor & Inspector |
+| Projects & Keys | Graph Editor & Inspector |
 |---|---|
 | ![Dashboard Projects](server/packages/site/public/dashboard-projects.png) | ![Workflow Canvas Editor and Inspector](server/packages/site/public/dashboard-workflow-editor.png) |
 
-| Docs Search & Chat | Run Details |
+| Picture Search & Chat | Run Details |
 |---|---|
 | ![Docs Search and Chat](server/packages/site/public/dashboard-docs-chat.png) | ![Agent Run Details](server/packages/site/public/dashboard-run-detail.png) |
 
@@ -187,9 +187,9 @@ Because `server/packages/api/.env.example` enables `API_DEBUG=true`, the dashboa
 ### 4. Explore the core service
 
 1. Open `http://localhost:3001`.
-2. In **Projects & API Keys**, inspect seeded workflow keys, service keys, and their attached workflows.
-3. In **Workflow Library**, browse templates, click **Generate With AI** from a short brief, or open the canvas to see how graphs are composed.
-4. In **Docs**, inspect seeded documents or upload a new one from the dashboard.
+2. In **Keys**, inspect seeded workflow keys, service keys, and their attached workflows.
+3. In **Workflows**, browse templates, click **Generate with AI** from a short brief, or open the canvas to see how graphs are composed.
+4. In **Pictures**, inspect seeded documents or upload a new one from the dashboard.
 5. In **Runs**, expand a run to inspect initial state, per-step deltas, final state, and errors.
 6. Open `http://localhost:3000/api/openapi.json` to inspect the generated service API spec.
 
@@ -253,7 +253,8 @@ arcnem-vision/
 | --- | --- |
 | [server/packages/site/](server/packages/site/) | Docs site for onboarding, architecture, guides, and API examples |
 | [server/packages/site/src/content/docs/architecture.md](server/packages/site/src/content/docs/architecture.md) | Service architecture, ingestion paths, workflow model, persistence |
-| [server/packages/site/src/content/docs/guides/dashboard-workflow-editor.md](server/packages/site/src/content/docs/guides/dashboard-workflow-editor.md) | Dashboard operations, workflow canvas, docs tab, runs tab |
+| [server/packages/site/src/content/docs/guides/dashboard-workflow-editor.md](server/packages/site/src/content/docs/guides/dashboard-workflow-editor.md) | Dashboard operations, workflow canvas, pictures, runs |
+| [docs/dashboard-look.md](docs/dashboard-look.md) | The look of the dashboard: colors, type, spacing, corners, icons, and the rules for new screens |
 | [server/packages/site/src/content/docs/reference/api.md](server/packages/site/src/content/docs/reference/api.md) | Workflow-key ingestion, dashboard uploads, run queueing, realtime feed |
 
 ## Testing

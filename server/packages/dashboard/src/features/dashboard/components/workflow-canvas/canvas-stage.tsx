@@ -1,11 +1,12 @@
-import { X } from "lucide-react";
+import { Minus, Plus, X } from "lucide-react";
 import type { PointerEvent, RefObject, WheelEvent } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { NodeTypeIcon } from "../node-type";
 import {
 	CANVAS_NODE_HEIGHT,
 	CANVAS_NODE_WIDTH,
 	type EditorNode,
-	getNodeTypeTone,
 } from "./shared";
 
 const END_NODE_KEY = "END";
@@ -177,12 +178,12 @@ export function WorkflowCanvasStage({
 		: null;
 
 	return (
-		<div className="relative overflow-hidden">
+		<div className="relative h-80 overflow-hidden lg:h-auto">
 			<div
 				ref={canvasRef}
 				onPointerDown={onStartPan}
 				onWheel={onCanvasWheel}
-				className="relative h-full w-full cursor-grab bg-[linear-gradient(rgba(15,23,42,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(15,23,42,0.08)_1px,transparent_1px)] [background-size:28px_28px] active:cursor-grabbing"
+				className="relative h-full w-full cursor-grab touch-none bg-muted active:cursor-grabbing"
 			>
 				<div
 					className="pointer-events-none absolute left-0 top-0"
@@ -207,30 +208,21 @@ export function WorkflowCanvasStage({
 								markerHeight="6"
 								orient="auto-start-reverse"
 							>
-								<path d="M 0 0 L 10 5 L 0 10 z" fill="#0f172a" opacity="0.55" />
-							</marker>
-							<marker
-								id="orchestration-arrow"
-								viewBox="0 0 10 10"
-								refX="9"
-								refY="5"
-								markerWidth="6"
-								markerHeight="6"
-								orient="auto-start-reverse"
-							>
-								<path d="M 0 0 L 10 5 L 0 10 z" fill="#0369a1" opacity="0.6" />
+								<path
+									d="M 0 0 L 10 5 L 0 10 z"
+									fill="var(--muted-foreground)"
+								/>
 							</marker>
 						</defs>
 						{orchestrationLinks.map((link) => (
 							<path
 								key={`orchestrate-${link.key}`}
 								d={`M ${link.fromX} ${link.fromY} Q ${link.controlX} ${link.controlY} ${link.toX} ${link.toY}`}
-								stroke="#0369a1"
-								strokeOpacity={0.35}
-								strokeWidth={1.8}
+								stroke="var(--muted-foreground)"
+								strokeWidth={1.5}
 								strokeDasharray="5 5"
 								fill="none"
-								markerEnd="url(#orchestration-arrow)"
+								markerEnd="url(#edge-arrow)"
 							/>
 						))}
 						{canvasEdges.map((edge) =>
@@ -241,9 +233,8 @@ export function WorkflowCanvasStage({
 									y1={edge.y1}
 									x2={edge.x2}
 									y2={edge.y2}
-									stroke="#0f172a"
-									strokeOpacity="0.45"
-									strokeWidth="2"
+									stroke="var(--muted-foreground)"
+									strokeWidth="1.5"
 									markerEnd="url(#edge-arrow)"
 								/>
 							) : null,
@@ -254,9 +245,8 @@ export function WorkflowCanvasStage({
 								y1={draftSourceNode.y + CANVAS_NODE_HEIGHT / 2}
 								x2={edgeDraft.toX}
 								y2={edgeDraft.toY}
-								stroke="#0369a1"
-								strokeOpacity="0.8"
-								strokeWidth="2"
+								stroke="var(--foreground)"
+								strokeWidth="1.5"
 								strokeDasharray="6 5"
 								markerEnd="url(#edge-arrow)"
 							/>
@@ -270,14 +260,12 @@ export function WorkflowCanvasStage({
 							onPointerEnter={() => onSetEdgeHoverTarget(node.nodeKey)}
 							onPointerLeave={() => onSetEdgeHoverTarget(null)}
 							className={cn(
-								"pointer-events-auto absolute select-none rounded-xl border p-3 shadow-sm transition",
-								getNodeTypeTone(node.nodeType),
-								selectedNodeId === node.localId
-									? "ring-2 ring-slate-900/40"
-									: "hover:ring-1 hover:ring-slate-900/30",
-								edgeHoverNodeKey === node.nodeKey && edgeDraft
-									? "ring-2 ring-sky-500"
-									: "",
+								"pointer-events-auto absolute rounded-lg border bg-background p-3 transition-colors select-none hover:border-muted-foreground",
+								selectedNodeId === node.localId &&
+									"border-foreground ring-1 ring-foreground hover:border-foreground",
+								edgeHoverNodeKey === node.nodeKey &&
+									edgeDraft &&
+									"ring-2 ring-foreground",
 							)}
 							style={{
 								width: CANVAS_NODE_WIDTH,
@@ -288,27 +276,30 @@ export function WorkflowCanvasStage({
 						>
 							<button
 								type="button"
-								className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-slate-500 bg-white"
+								className="absolute -left-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-muted-foreground bg-background"
 								title="Edge target"
 								onPointerDown={(event) => event.stopPropagation()}
 							/>
 							<button
 								type="button"
-								className="absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-slate-700 bg-slate-900"
+								className="absolute -right-2 top-1/2 h-4 w-4 -translate-y-1/2 rounded-full border border-foreground bg-foreground"
 								title="Drag to connect"
 								onPointerDown={(event) => onStartEdgeDrag(node.nodeKey, event)}
 							/>
 							<div className="flex items-start justify-between gap-2">
-								<div>
+								<div className="min-w-0">
 									<p className="truncate text-sm font-semibold">
 										{node.nodeKey}
 									</p>
-									<p className="text-xs opacity-70">{node.nodeType}</p>
+									<p className="flex items-center gap-1 text-xs text-muted-foreground">
+										<NodeTypeIcon nodeType={node.nodeType} className="size-3" />
+										{node.nodeType}
+									</p>
 								</div>
 								<button
 									type="button"
 									aria-label={`Delete node ${node.nodeKey}`}
-									className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 bg-white/85 text-slate-500 shadow-sm transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
+									className="-mt-1 -mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 									onPointerDown={(event) => {
 										event.stopPropagation();
 									}}
@@ -317,30 +308,16 @@ export function WorkflowCanvasStage({
 										onRemoveNode(node.localId);
 									}}
 								>
-									<X className="h-3.5 w-3.5" />
+									<X />
 								</button>
 							</div>
-							{node.nodeType === "supervisor" ? (
-								<p className="mt-2 text-[11px] font-semibold text-sky-700/80">
-									Orchestrates{" "}
-									{orchestrationCountBySupervisorKey.get(node.nodeKey) ?? 0}{" "}
-									workers
-								</p>
-							) : null}
-							{node.nodeType === "condition" ? (
-								<p className="mt-2 truncate text-[11px] font-semibold text-violet-700/80">
-									{readConditionSummary(node)}
-								</p>
-							) : null}
-							{node.toolNames.length > 0 ? (
-								<p className="mt-2 truncate text-[11px] opacity-80">
-									Tools: {node.toolNames.join(", ")}
-								</p>
-							) : (
-								<p className="mt-2 text-[11px] opacity-60">
-									Drag to reposition
-								</p>
-							)}
+							<p className="mt-2 truncate text-xs text-secondary-foreground">
+								{node.nodeType === "supervisor"
+									? `${orchestrationCountBySupervisorKey.get(node.nodeKey) ?? 0} workers`
+									: node.nodeType === "condition"
+										? readConditionSummary(node)
+										: node.toolNames.join(", ")}
+							</p>
 						</div>
 					))}
 
@@ -348,10 +325,10 @@ export function WorkflowCanvasStage({
 						onPointerEnter={() => onSetEdgeHoverTarget(END_NODE_KEY)}
 						onPointerLeave={() => onSetEdgeHoverTarget(null)}
 						className={cn(
-							"pointer-events-auto absolute rounded-xl border border-slate-700 bg-slate-900/90 p-3 text-white shadow-sm transition",
-							edgeHoverNodeKey === END_NODE_KEY && edgeDraft
-								? "ring-2 ring-sky-500"
-								: "hover:ring-1 hover:ring-slate-900/40",
+							"pointer-events-auto absolute rounded-lg border bg-background p-3 transition-colors",
+							edgeHoverNodeKey === END_NODE_KEY &&
+								edgeDraft &&
+								"ring-2 ring-foreground",
 						)}
 						style={{
 							width: END_NODE_WIDTH,
@@ -361,32 +338,36 @@ export function WorkflowCanvasStage({
 						}}
 					>
 						<p className="text-sm font-semibold">END</p>
-						<p className="text-[11px] opacity-70">Terminal state</p>
+						<p className="text-xs text-muted-foreground">Last step</p>
 					</div>
 				</div>
 
-				<div className="absolute right-3 top-3 flex items-center gap-1 rounded-lg border border-slate-300 bg-white/90 p-1 text-xs">
-					<button
-						type="button"
-						className="rounded border border-slate-300 px-2 py-1"
+				<div className="absolute top-3 right-3 flex items-center rounded-md border bg-background p-0.5">
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-label="Zoom out"
 						onClick={onZoomOut}
 					>
-						-
-					</button>
-					<button
-						type="button"
-						className="min-w-16 rounded border border-slate-200 px-2 py-1"
+						<Minus />
+					</Button>
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-label="Reset the view"
+						className="min-w-14 tabular-nums"
 						onClick={onResetView}
 					>
 						{Math.round(viewport.scale * 100)}%
-					</button>
-					<button
-						type="button"
-						className="rounded border border-slate-300 px-2 py-1"
+					</Button>
+					<Button
+						variant="ghost"
+						size="sm"
+						aria-label="Zoom in"
 						onClick={onZoomIn}
 					>
-						+
-					</button>
+						<Plus />
+					</Button>
 				</div>
 			</div>
 		</div>

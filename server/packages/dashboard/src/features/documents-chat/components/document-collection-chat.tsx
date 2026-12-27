@@ -1,11 +1,9 @@
 import { fetchServerSentEvents, useChat } from "@tanstack/ai-react";
 import {
-	Bot,
 	Loader2,
 	MessageSquare,
 	RefreshCcw,
 	SendHorizonal,
-	Sparkles,
 	X,
 } from "lucide-react";
 import {
@@ -18,6 +16,8 @@ import {
 } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
 import type { DocumentChatCitation } from "@/features/documents-chat/types";
 import { assistantSourcesEventSchema } from "@/features/documents-chat/types";
 import { cn } from "@/lib/utils";
@@ -37,24 +37,14 @@ function messageText(parts: Array<{ type: string; content?: unknown }>) {
 
 function CitationCard({ citation }: { citation: DocumentChatCitation }) {
 	return (
-		<div className="rounded-2xl border border-slate-200/80 bg-white/85 p-3 shadow-sm">
+		<div className="border-l pl-3 text-sm">
 			<div className="flex flex-wrap items-center gap-2">
-				<p className="text-sm font-semibold text-slate-900">{citation.label}</p>
-				<Badge variant="secondary" className="rounded-full text-[11px]">
-					{citation.projectName}
-				</Badge>
-				{citation.apiKeyName ? (
-					<Badge variant="outline" className="rounded-full text-[11px]">
-						{citation.apiKeyName}
-					</Badge>
-				) : null}
+				<p className="font-medium">{citation.label}</p>
+				<Badge>{citation.projectName}</Badge>
+				{citation.apiKeyName ? <Badge>{citation.apiKeyName}</Badge> : null}
 			</div>
-			<p className="mt-2 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
-				Matched in {citation.matchReason}
-			</p>
-			<p className="mt-2 text-sm leading-relaxed text-slate-600">
-				{citation.excerpt}
-			</p>
+			<p className="text-muted-foreground">Matched in {citation.matchReason}</p>
+			<p className="mt-1 text-secondary-foreground">{citation.excerpt}</p>
 		</div>
 	);
 }
@@ -164,204 +154,140 @@ export function DocumentCollectionChat({
 
 	return (
 		<>
-			{!isLauncherHidden ? (
-				<button
-					type="button"
+			{!isLauncherHidden && !isOpen ? (
+				<Button
+					variant="outline"
 					onClick={() => setIsOpen(true)}
-					className="fixed bottom-5 right-5 z-40 flex items-center gap-3 rounded-full border border-slate-900/10 bg-[linear-gradient(135deg,rgba(255,251,235,0.98),rgba(255,255,255,0.98))] px-4 py-3 text-left shadow-[0_18px_40px_rgba(15,23,42,0.16)] backdrop-blur-xl transition-transform hover:-translate-y-0.5 hover:shadow-[0_22px_48px_rgba(15,23,42,0.2)] sm:bottom-6 sm:right-6"
+					className="fixed right-4 bottom-4 z-40 h-10 px-4 shadow-float sm:right-6 sm:bottom-6"
 				>
-					<span className="flex size-11 items-center justify-center rounded-full bg-slate-900 text-white shadow-sm">
-						<MessageSquare className="size-5" />
-					</span>
-					<span className="hidden sm:block">
-						<span className="block text-sm font-semibold text-slate-900">
-							Ask The Collection
-						</span>
-						<span className="block text-xs text-slate-500">
-							Search OCR, descriptions, and context
-						</span>
-					</span>
-				</button>
+					<MessageSquare />
+					Ask the collection
+				</Button>
 			) : null}
 
 			{isOpen ? (
-				<div className="fixed inset-x-3 bottom-3 z-40 top-auto h-[72vh] rounded-[28px] border border-slate-200/80 bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.98))] shadow-[0_28px_90px_rgba(15,23,42,0.24)] backdrop-blur-2xl sm:inset-x-auto sm:bottom-6 sm:right-6 sm:h-[min(720px,calc(100vh-7rem))] sm:w-107.5">
-					<div className="pointer-events-none absolute inset-0 rounded-[28px] bg-[radial-gradient(circle_at_top_left,rgba(250,204,21,0.16),transparent_32%),radial-gradient(circle_at_top_right,rgba(14,165,233,0.15),transparent_30%),linear-gradient(rgba(30,41,59,0.04)_1px,transparent_1px),linear-gradient(90deg,rgba(30,41,59,0.04)_1px,transparent_1px)] bg-size-[auto,auto,22px_22px,22px_22px]" />
-					<div className="relative flex h-full flex-col overflow-hidden rounded-[28px]">
-						<div className="border-b border-slate-200/80 px-4 py-4 sm:px-5">
-							<div className="flex items-start justify-between gap-4">
-								<div className="space-y-3">
-									<div className="flex items-center gap-3">
-										<div className="flex size-11 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-sm">
-											<Bot className="size-5" />
-										</div>
-										<div>
-											<p className="text-sm font-semibold text-slate-900">
-												Document collection chat
-											</p>
-											<p className="text-xs text-slate-500">
-												Ephemeral session with grounded answers
-											</p>
-										</div>
-									</div>
-									<div className="flex flex-wrap items-center gap-2">
-										<Badge className="rounded-full bg-slate-900 text-white">
-											<Sparkles className="mr-1.5 size-3.5" />
-											Org scope
-										</Badge>
-										<Badge variant="secondary" className="rounded-full">
-											{organizationName}
-										</Badge>
-									</div>
-								</div>
-								<div className="flex items-center gap-2">
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										onClick={resetConversation}
-										className="rounded-full border-slate-300 bg-white/80"
-									>
-										<RefreshCcw className="mr-2 size-4" />
-										New chat
-									</Button>
-									<Button
-										type="button"
-										variant="outline"
-										size="icon"
-										onClick={() => setIsOpen(false)}
-										className="rounded-full border-slate-300 bg-white/80"
-									>
-										<X className="size-4" />
-									</Button>
-								</div>
-							</div>
+				<section
+					aria-label="Ask the collection"
+					className="fixed inset-x-3 bottom-3 z-40 flex h-[72dvh] flex-col rounded-lg border bg-background shadow-float sm:inset-x-auto sm:right-6 sm:bottom-6 sm:h-[min(720px,calc(100dvh-7rem))] sm:w-107.5"
+				>
+					<div className="flex items-center gap-2 border-b py-3 pr-3 pl-4">
+						<div className="mr-auto min-w-0">
+							<h2 className="font-semibold">Ask the collection</h2>
+							<p className="truncate text-sm text-muted-foreground">
+								{organizationName}
+							</p>
 						</div>
-
-						<div
-							ref={scrollRef}
-							className="relative flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5"
+						<Button variant="ghost" onClick={resetConversation}>
+							<RefreshCcw />
+							New chat
+						</Button>
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label="Close chat"
+							onClick={() => setIsOpen(false)}
 						>
-							{messages.length === 0 ? (
-								<div className="space-y-4">
-									<div className="rounded-3xl border border-slate-200/80 bg-white/80 p-4 shadow-sm">
-										<p className="text-sm font-medium text-slate-900">
-											Ask about the documents in this organization.
-										</p>
-										<p className="mt-2 text-sm leading-relaxed text-slate-600">
-											I can search document descriptions, OCR text, and related
-											segmentation context, then answer with grounded evidence.
-										</p>
-									</div>
-									<div className="grid gap-3">
-										{starterPrompts.map((prompt) => (
-											<button
-												key={prompt}
-												type="button"
-												onClick={() => {
-													setIsOpen(true);
-													setDraft(prompt);
-													queueMicrotask(() => {
-														textareaRef.current?.focus();
-													});
-												}}
-												className="rounded-2xl border border-slate-200/80 bg-white/80 px-4 py-3 text-left text-sm leading-relaxed text-slate-600 shadow-sm transition-transform hover:-translate-y-0.5 hover:text-slate-900"
-											>
-												{prompt}
-											</button>
-										))}
-									</div>
-								</div>
-							) : null}
-
-							{messages.map((message) => {
-								const text = messageText(message.parts);
-								const citations = citationsByMessageId[message.id] ?? [];
-								const isAssistant = message.role === "assistant";
-
-								return (
-									<div key={message.id} className="space-y-2">
-										<div
-											className={cn(
-												"max-w-[92%] rounded-3xl px-4 py-3 shadow-sm",
-												isAssistant
-													? "rounded-tl-md border border-slate-200/80 bg-white/90 text-slate-700"
-													: "ml-auto rounded-tr-md bg-slate-900 text-white",
-											)}
-										>
-											<p className="whitespace-pre-wrap text-sm leading-relaxed">
-												{text}
-											</p>
-										</div>
-										{isAssistant && citations.length > 0 ? (
-											<div className="space-y-2">
-												<p className="text-[11px] font-medium uppercase tracking-[0.16em] text-slate-400">
-													Sources
-												</p>
-												<div className="space-y-2">
-													{citations.map((citation) => (
-														<CitationCard
-															key={citation.documentId}
-															citation={citation}
-														/>
-													))}
-												</div>
-											</div>
-										) : null}
-									</div>
-								);
-							})}
-
-							{isLoading ? (
-								<div className="flex max-w-[92%] items-center gap-3 rounded-3xl rounded-tl-md border border-slate-200/80 bg-white/90 px-4 py-3 text-sm text-slate-500 shadow-sm">
-									<Loader2 className="size-4 animate-spin" />
-									Searching the document collection...
-								</div>
-							) : null}
-						</div>
-
-						<div className="border-t border-slate-200/80 px-4 py-4 sm:px-5">
-							{error ? (
-								<p className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-									{error.message}
-								</p>
-							) : null}
-							<form className="space-y-3" onSubmit={submitDraft}>
-								<textarea
-									ref={textareaRef}
-									value={draft}
-									onChange={(event) => setDraft(event.target.value)}
-									onKeyDown={handleComposerKeyDown}
-									placeholder="Ask about instructions, identifiers, repeated themes, missing context, or anything else in the document set..."
-									className="min-h-28 w-full resize-none rounded-3xl border border-slate-300/80 bg-white/90 px-4 py-3 text-sm leading-relaxed text-slate-700 shadow-sm outline-none transition-colors placeholder:text-slate-400 focus:border-slate-900/30"
-								/>
-								<div className="flex items-center justify-between gap-3">
-									<p className="text-xs leading-relaxed text-slate-500">
-										Enter sends. Shift+Enter adds a new line. Answers stay
-										grounded to this organization only.
-									</p>
-									<Button
-										type="submit"
-										disabled={!draft.trim() || isLoading}
-										className="rounded-full bg-slate-900 text-white hover:bg-slate-800"
-									>
-										{isLoading ? (
-											<>
-												<Loader2 className="mr-2 size-4 animate-spin" />
-												Thinking
-											</>
-										) : (
-											<>
-												<SendHorizonal className="mr-2 size-4" />
-												Send
-											</>
-										)}
-									</Button>
-								</div>
-							</form>
-						</div>
+							<X />
+						</Button>
 					</div>
-				</div>
+
+					<div
+						ref={scrollRef}
+						className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4"
+					>
+						{messages.length === 0 ? (
+							<div className="space-y-2">
+								<p className="text-secondary-foreground">
+									Answers come from the descriptions and the text read in this
+									organization's pictures.
+								</p>
+								{starterPrompts.map((prompt) => (
+									<button
+										key={prompt}
+										type="button"
+										onClick={() => {
+											setDraft(prompt);
+											queueMicrotask(() => {
+												textareaRef.current?.focus();
+											});
+										}}
+										className="block w-full rounded-md border px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+									>
+										{prompt}
+									</button>
+								))}
+							</div>
+						) : null}
+
+						{messages.map((message) => {
+							const text = messageText(message.parts);
+							const citations = citationsByMessageId[message.id] ?? [];
+							const isAssistant = message.role === "assistant";
+
+							return (
+								<div key={message.id} className="space-y-3">
+									<p
+										className={cn(
+											"wrap-anywhere whitespace-pre-wrap",
+											!isAssistant &&
+												"ml-auto w-fit max-w-[92%] rounded-lg bg-muted px-3 py-2",
+										)}
+									>
+										{text}
+									</p>
+									{isAssistant && citations.length > 0 ? (
+										<div className="space-y-3">
+											<p className="text-sm font-semibold">Sources</p>
+											{citations.map((citation) => (
+												<CitationCard
+													key={citation.documentId}
+													citation={citation}
+												/>
+											))}
+										</div>
+									) : null}
+								</div>
+							);
+						})}
+
+						{isLoading ? (
+							<p
+								role="status"
+								className="flex items-center gap-2 text-sm text-muted-foreground"
+							>
+								<Loader2 className="animate-spin" />
+								Searching the pictures...
+							</p>
+						) : null}
+					</div>
+
+					<form className="space-y-2 border-t p-4" onSubmit={submitDraft}>
+						{error ? <Notice tone="error">{error.message}</Notice> : null}
+						<Textarea
+							ref={textareaRef}
+							aria-label="Your question"
+							value={draft}
+							onChange={(event) => setDraft(event.target.value)}
+							onKeyDown={handleComposerKeyDown}
+							rows={3}
+							placeholder="Ask about the pictures"
+							className="resize-none"
+						/>
+						<div className="flex items-center justify-between gap-3">
+							<p className="text-sm text-muted-foreground">
+								Shift+Enter for a new line
+							</p>
+							<Button type="submit" disabled={!draft.trim() || isLoading}>
+								{isLoading ? (
+									<Loader2 className="animate-spin" />
+								) : (
+									<SendHorizonal />
+								)}
+								{isLoading ? "Thinking" : "Send"}
+							</Button>
+						</div>
+					</form>
+				</section>
 			) : null}
 		</>
 	);

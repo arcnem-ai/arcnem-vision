@@ -1,7 +1,6 @@
-import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { WorkflowCanvasStage } from "@/features/dashboard/components/workflow-canvas/canvas-stage";
 import { WorkflowCanvasInspector } from "@/features/dashboard/components/workflow-canvas/inspector";
 import { WorkflowCanvasSidebar } from "@/features/dashboard/components/workflow-canvas/sidebar";
@@ -123,111 +122,91 @@ export function WorkflowCanvasEditor({
 				? workflow !== null && updatingWorkflowId === workflow.id
 				: creatingWorkflow;
 	const editorLabel =
-		mode === "template-edit"
-			? template
-				? `Editing ${template.name}`
-				: "Editing template"
-			: workflow
-				? "Editing workflow graph"
-				: "Create workflow graph";
+		activeGraph?.name ??
+		(mode === "template-edit" ? "Edit template" : "New workflow");
 	const saveLabel =
-		mode === "template-edit" && template
-			? "Publish New Version"
-			: mode === "template-edit"
-				? "Publish New Version"
-				: "Save workflow";
+		mode === "template-edit" ? "Publish new version" : "Save workflow";
 	const versioningHint =
 		mode === "template-edit" && template
 			? `Current version is v${template.version}. Saving publishes v${template.version + 1} as the new current version and keeps older versions intact.`
 			: null;
 
 	return (
-		<div className="fixed inset-0 z-80 bg-slate-950/70 backdrop-blur-sm">
-			<div className="absolute inset-3 overflow-hidden rounded-2xl border border-slate-200/70 bg-[linear-gradient(150deg,#fffdf5_0%,#f5fbff_65%,#f3fff9_100%)] shadow-[0_20px_80px_rgba(2,6,23,0.5)]">
-				<div className="flex items-center justify-between border-b border-slate-900/10 bg-white/75 px-4 py-3 backdrop-blur">
-					<div className="flex items-center gap-2">
-						<Badge className="rounded-full bg-slate-900 text-white hover:bg-slate-900">
-							{mode === "template-edit" ? "Template Editor" : "Canvas Editor"}
-						</Badge>
-						{mode === "template-edit" && template ? (
-							<Badge variant="outline">Current v{template.version}</Badge>
-						) : null}
-						<span className="text-sm font-medium text-slate-700">
-							{editorLabel}
-						</span>
-					</div>
-					<Button
-						type="button"
-						variant="outline"
-						size="icon"
-						onClick={onClose}
-						disabled={isSaving}
-					>
-						<X className="size-4" />
-					</Button>
-				</div>
+		<Dialog
+			open
+			onClose={onClose}
+			busy={isSaving}
+			// A stray click or Escape must not lose an unsaved graph.
+			keepOpen
+			title={editorLabel}
+			titleExtra={
+				mode === "template-edit" && template ? (
+					<Badge>v{template.version}</Badge>
+				) : null
+			}
+			closeLabel="Close editor"
+			className="h-[calc(100dvh-24px)] max-w-none"
+		>
+			<div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto rounded-b-lg lg:overflow-hidden lg:grid-cols-[220px_1fr_320px]">
+				<WorkflowCanvasSidebar
+					nodesCount={nodes.length}
+					edgesCount={edges.length}
+					entryNode={entryNode}
+					onAddNode={addNode}
+				/>
 
-				<div className="grid h-[calc(100%-57px)] gap-0 lg:grid-cols-[260px_1fr_320px]">
-					<WorkflowCanvasSidebar
-						nodesCount={nodes.length}
-						edgesCount={edges.length}
-						entryNode={entryNode}
-						onAddNode={addNode}
-					/>
+				<WorkflowCanvasStage
+					canvasRef={canvasRef}
+					nodes={nodes}
+					edges={edges}
+					edgeDraft={edgeDraft}
+					edgeHoverNodeKey={edgeHoverNodeKey}
+					viewport={viewport}
+					selectedNodeId={selectedNodeId}
+					onStartNodeDrag={startNodeDrag}
+					onStartEdgeDrag={startEdgeDrag}
+					onSetEdgeHoverTarget={setEdgeHoverTarget}
+					onStartPan={startPan}
+					onCanvasWheel={onCanvasWheel}
+					onZoomIn={zoomIn}
+					onZoomOut={zoomOut}
+					onResetView={resetView}
+					onRemoveNode={removeNode}
+				/>
 
-					<WorkflowCanvasStage
-						canvasRef={canvasRef}
-						nodes={nodes}
-						edges={edges}
-						edgeDraft={edgeDraft}
-						edgeHoverNodeKey={edgeHoverNodeKey}
-						viewport={viewport}
-						selectedNodeId={selectedNodeId}
-						onStartNodeDrag={startNodeDrag}
-						onStartEdgeDrag={startEdgeDrag}
-						onSetEdgeHoverTarget={setEdgeHoverTarget}
-						onStartPan={startPan}
-						onCanvasWheel={onCanvasWheel}
-						onZoomIn={zoomIn}
-						onZoomOut={zoomOut}
-						onResetView={resetView}
-						onRemoveNode={removeNode}
-					/>
-
-					<WorkflowCanvasInspector
-						name={name}
-						description={description}
-						entryNode={entryNode}
-						nodes={nodes}
-						edges={edges}
-						templateVisibility={templateVisibility}
-						showTemplateVisibility={mode === "template-edit"}
-						versioningHint={versioningHint}
-						saveMessage={saveMessage}
-						localError={localError}
-						isSaving={isSaving}
-						nodeValidationMessage={nodeValidationMessage}
-						selectedNode={selectedNode}
-						modelCatalog={modelCatalog}
-						toolCatalog={toolCatalog}
-						onAddModel={
-							canAddModels
-								? (model) => setAddedModels((previous) => [...previous, model])
-								: null
-						}
-						onChangeName={setName}
-						onChangeDescription={setDescription}
-						onChangeEntryNode={setEntryNode}
-						onChangeTemplateVisibility={setTemplateVisibility}
-						onChangeSelectedNode={updateSelectedNode}
-						onRemoveEdge={removeEdge}
-						onAddEdgeToEnd={addEdgeToEnd}
-						onSave={saveGraph}
-						onCancel={onClose}
-						saveLabel={saveLabel}
-					/>
-				</div>
+				<WorkflowCanvasInspector
+					name={name}
+					description={description}
+					entryNode={entryNode}
+					nodes={nodes}
+					edges={edges}
+					templateVisibility={templateVisibility}
+					showTemplateVisibility={mode === "template-edit"}
+					versioningHint={versioningHint}
+					saveMessage={saveMessage}
+					localError={localError}
+					isSaving={isSaving}
+					nodeValidationMessage={nodeValidationMessage}
+					selectedNode={selectedNode}
+					modelCatalog={modelCatalog}
+					toolCatalog={toolCatalog}
+					onAddModel={
+						canAddModels
+							? (model) => setAddedModels((previous) => [...previous, model])
+							: null
+					}
+					onChangeName={setName}
+					onChangeDescription={setDescription}
+					onChangeEntryNode={setEntryNode}
+					onChangeTemplateVisibility={setTemplateVisibility}
+					onChangeSelectedNode={updateSelectedNode}
+					onRemoveEdge={removeEdge}
+					onAddEdgeToEnd={addEdgeToEnd}
+					onSave={saveGraph}
+					onCancel={onClose}
+					saveLabel={saveLabel}
+				/>
 			</div>
-		</div>
+		</Dialog>
 	);
 }

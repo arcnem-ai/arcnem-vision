@@ -10,7 +10,7 @@ import {
 import type { ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
-import { DEFAULT_DASHBOARD_TAB } from "@/features/dashboard/dashboard-navigation";
+import { TopBar } from "@/features/dashboard/components/top-bar";
 import appCss from "../../styles.css?url";
 
 export const Route = createRootRoute({
@@ -24,7 +24,7 @@ export const Route = createRootRoute({
 				content: "width=device-width, initial-scale=1",
 			},
 			{
-				title: "Arcnem Vision Dashboard",
+				title: "Arcnem Vision",
 			},
 		],
 		links: [
@@ -38,45 +38,21 @@ export const Route = createRootRoute({
 
 function NotFoundComponent() {
 	return (
-		<div className="min-h-screen flex items-center justify-center bg-background p-4 antialiased">
-			<div className="w-full max-w-md">
-				<div className="relative bg-card/80 backdrop-blur-xl text-card-foreground rounded-2xl border border-border/50 shadow-2xl overflow-hidden h-[400px] max-h-4/5 grid grid-rows-[auto_1fr_auto]">
-					<div className="px-8 py-6">
-						<div className="space-y-2 text-center py-2">
-							<h1 className="text-3xl font-semibold tracking-tight text-foreground">
-								404
-							</h1>
-							<p className="text-lg text-muted-foreground font-medium -mt-2">
-								Page Not Found
-							</p>
-						</div>
-					</div>
-
-					<div className="px-8 overflow-y-auto">
-						<div className="flex flex-col items-center justify-center py-6 min-h-full">
-							<p className="text-sm text-muted-foreground text-center">
-								The page you're looking for doesn't exist or has been moved.
-							</p>
-						</div>
-					</div>
-
-					<div className="px-8 pb-10">
-						<div className="pt-6 border-t border-border/30">
-							<Link
-								to="/"
-								search={{
-									showArchived: false,
-									tab: DEFAULT_DASHBOARD_TAB,
-								}}
-								className="block w-full px-4 py-2 bg-foreground text-background rounded-lg font-medium hover:opacity-90 transition-opacity text-center text-sm"
-							>
-								← Back to Home
-							</Link>
-						</div>
-					</div>
-				</div>
-			</div>
-		</div>
+		<>
+			<TopBar />
+			<main className="mx-auto max-w-sm px-4 pt-12">
+				<h1 className="text-xl font-semibold">Page not found</h1>
+				<p className="mt-2 text-secondary-foreground">
+					The page does not exist or has moved.
+				</p>
+				<Link
+					to="/"
+					className="mt-6 inline-block font-medium underline underline-offset-4"
+				>
+					Go to the overview
+				</Link>
+			</main>
+		</>
 	);
 }
 

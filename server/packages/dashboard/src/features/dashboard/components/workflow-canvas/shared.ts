@@ -33,23 +33,6 @@ export function makeLocalId() {
 	return `node-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function getNodeTypeTone(nodeType: string) {
-	switch (nodeType) {
-		case "worker":
-			return "border-amber-400 bg-amber-50 text-amber-900";
-		case "supervisor":
-			return "border-sky-400 bg-sky-50 text-sky-900";
-		case "condition":
-			return "border-violet-400 bg-violet-50 text-violet-900";
-		case "tool":
-			return "border-emerald-400 bg-emerald-50 text-emerald-900";
-		case "decision":
-			return "border-rose-400 bg-rose-50 text-rose-900";
-		default:
-			return "border-slate-400 bg-slate-100 text-slate-900";
-	}
-}
-
 function buildEditorNode(
 	node: WorkflowDraft["nodes"][number],
 	overrides?: Pick<EditorNode, "tools" | "toolNames" | "modelLabel">,

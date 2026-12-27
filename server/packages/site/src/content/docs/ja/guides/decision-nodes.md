@@ -135,7 +135,7 @@ decision ノードの後ろに `condition` ノードを置きます。`source_ke
 
 回答と来歴はどちらも、`agent_graph_run_steps` のステップの `state_delta` と、実行の `final_state` に保存されます。そのため次の場所で確認できます。
 
-- ダッシュボードの **Runs** タブでは、decision ステップごとに回答と確率の表、プロバイダーとモデルのバージョン、トークン使用量、レイテンシが表示されます
+- ダッシュボードの **Runs** では、decision ステップごとに回答と確率の表、プロバイダーとモデルのバージョン、トークン使用量、レイテンシが表示されます
 - サービス API のクライアントは、`GET /api/service/workflow-executions/:id` が返す実行の `finalState` で確認できます
 
 ## 実行に確認が必要になる条件

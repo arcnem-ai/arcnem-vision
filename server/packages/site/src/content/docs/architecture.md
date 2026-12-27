@@ -192,7 +192,7 @@ A service execution is stored as `queued` until its `run-graph` step starts, the
 
 ## Retrieval And Grounded Chat
 
-The dashboard's Docs tab sits on top of the persisted corpus:
+The dashboard's **Pictures** section sits on top of the persisted corpus:
 
 - semantic search uses stored embeddings and their vector indexes; an organization, project or selection of up to 5,000 documents is compared exactly
 - text search uses stored search columns of the descriptions and OCR results, joined with the object key, project name and key name

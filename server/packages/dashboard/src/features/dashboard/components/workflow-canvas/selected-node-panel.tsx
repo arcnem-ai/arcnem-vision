@@ -6,7 +6,9 @@ import {
 } from "@arcnem-vision/shared";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Notice } from "@/components/ui/notice";
 import {
 	Select,
 	SelectContent,
@@ -14,6 +16,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { Toggle } from "@/components/ui/toggle";
 import type {
 	WorkflowModelOption,
 	WorkflowNodeConfig,
@@ -176,7 +179,7 @@ export function SelectedNodePanel({
 	) => {
 		if (fields.length === 0) {
 			return (
-				<p className="text-xs text-slate-500">
+				<p className="text-sm text-muted-foreground">
 					No schema fields found. Use raw config JSON if needed.
 				</p>
 			);
@@ -195,9 +198,10 @@ export function SelectedNodePanel({
 					: "";
 
 			return (
-				<div key={`${mappingType}-${field}`} className="space-y-1">
-					<p className="text-xs font-medium text-slate-700">{field}</p>
+				<div key={`${mappingType}-${field}`}>
+					<Label htmlFor={`canvas-node-${mappingType}-${field}`}>{field}</Label>
 					<Input
+						id={`canvas-node-${mappingType}-${field}`}
 						value={currentValue}
 						onChange={(event) =>
 							setToolMapping(mappingType, field, event.target.value)
@@ -211,16 +215,9 @@ export function SelectedNodePanel({
 
 	return (
 		<div className="space-y-3">
-			<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-				Selected node
-			</p>
+			<h4 className="text-sm font-semibold">Selected node</h4>
 			<div>
-				<label
-					htmlFor="canvas-node-key"
-					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-				>
-					Node key
-				</label>
+				<Label htmlFor="canvas-node-key">Node key</Label>
 				<Input
 					id="canvas-node-key"
 					value={selectedNode.nodeKey}
@@ -230,14 +227,12 @@ export function SelectedNodePanel({
 				/>
 			</div>
 			<div>
-				<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-					Node type
-				</p>
+				<Label htmlFor="canvas-node-node-type">Node type</Label>
 				<Select
 					value={selectedNode.nodeType}
 					onValueChange={(value) => onChangeSelectedNode({ nodeType: value })}
 				>
-					<SelectTrigger>
+					<SelectTrigger id="canvas-node-node-type">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -252,12 +247,7 @@ export function SelectedNodePanel({
 
 			<div className="grid grid-cols-2 gap-2">
 				<div>
-					<label
-						htmlFor="canvas-node-input-key"
-						className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-					>
-						Input key
-					</label>
+					<Label htmlFor="canvas-node-input-key">Input key</Label>
 					<Input
 						id="canvas-node-input-key"
 						value={selectedNode.inputKey ?? ""}
@@ -271,12 +261,7 @@ export function SelectedNodePanel({
 					/>
 				</div>
 				<div>
-					<label
-						htmlFor="canvas-node-output-key"
-						className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-					>
-						Output key
-					</label>
+					<Label htmlFor="canvas-node-output-key">Output key</Label>
 					<Input
 						id="canvas-node-output-key"
 						value={selectedNode.outputKey ?? ""}
@@ -295,9 +280,7 @@ export function SelectedNodePanel({
 			selectedNode.nodeType === "supervisor" ||
 			isDecisionNode ? (
 				<div>
-					<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-						Model
-					</p>
+					<Label htmlFor="canvas-node-model">Model</Label>
 					<Select
 						value={selectedNode.modelId ?? "__none"}
 						onValueChange={(value) =>
@@ -306,7 +289,7 @@ export function SelectedNodePanel({
 							})
 						}
 					>
-						<SelectTrigger>
+						<SelectTrigger id="canvas-node-model">
 							<SelectValue
 								placeholder={
 									isDecisionNode ? "Select decision model" : "Select model"
@@ -328,7 +311,7 @@ export function SelectedNodePanel({
 						</SelectContent>
 					</Select>
 					{isDecisionNode && selectableModels.length === 0 ? (
-						<p className="mt-1 text-[11px] text-slate-500">
+						<p className="mt-1 text-sm text-muted-foreground">
 							No decision models are in the catalog yet.
 						</p>
 					) : null}
@@ -338,7 +321,7 @@ export function SelectedNodePanel({
 						<JevGuidance readsImage={inputMode === "image_url"} />
 					) : null}
 					{selectedModel && unfitReason ? (
-						<p className="mt-1 text-[11px] text-rose-700">
+						<p className="mt-1 text-sm">
 							{selectedModel.label} {unfitReason}
 						</p>
 					) : null}
@@ -354,19 +337,15 @@ export function SelectedNodePanel({
 			) : null}
 
 			{isDecisionNode ? (
-				<div className="space-y-2 rounded-md border border-slate-200 bg-white p-2">
-					<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-						Decision config
-					</p>
+				<div className="space-y-3 border-t pt-4">
+					<h4 className="text-sm font-semibold">Decision config</h4>
 					<div>
-						<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-							Input mode
-						</p>
+						<Label htmlFor="canvas-node-input-mode">Input mode</Label>
 						<Select
 							value={inputMode}
 							onValueChange={(value) => updateConfig({ input_mode: value })}
 						>
-							<SelectTrigger className="w-full min-w-0">
+							<SelectTrigger id="canvas-node-input-mode">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
@@ -377,13 +356,10 @@ export function SelectedNodePanel({
 						</Select>
 					</div>
 					<div>
-						<label
-							htmlFor="canvas-node-decision-input-prompt"
-							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-						>
+						<Label htmlFor="canvas-node-decision-input-prompt">
 							Input prompt (optional)
-						</label>
-						<textarea
+						</Label>
+						<Textarea
 							id="canvas-node-decision-input-prompt"
 							rows={2}
 							value={
@@ -394,14 +370,13 @@ export function SelectedNodePanel({
 							onChange={(event) =>
 								updateConfig({ input_prompt: event.target.value })
 							}
-							className="w-full rounded-md border border-slate-900/15 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-900/40 focus:ring-2 focus:ring-sky-200"
 						/>
 					</div>
 					<DecisionQuestionsEditor
 						questions={readDecisionQuestions(config.questions)}
 						onChange={(questions) => updateConfig({ questions })}
 					/>
-					<p className="text-[11px] text-slate-500">
+					<p className="text-sm text-muted-foreground">
 						Answers are written to the output key, keyed by question name.
 					</p>
 					<Button
@@ -415,18 +390,11 @@ export function SelectedNodePanel({
 			) : null}
 
 			{selectedNode.nodeType === "worker" ? (
-				<div className="space-y-2 rounded-md border border-slate-200 bg-white p-2">
-					<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-						Worker config
-					</p>
+				<div className="space-y-3 border-t pt-4">
+					<h4 className="text-sm font-semibold">Worker config</h4>
 					<div>
-						<label
-							htmlFor="canvas-node-system-message"
-							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-						>
-							System message
-						</label>
-						<textarea
+						<Label htmlFor="canvas-node-system-message">System message</Label>
+						<Textarea
 							id="canvas-node-system-message"
 							rows={4}
 							value={
@@ -437,16 +405,10 @@ export function SelectedNodePanel({
 							onChange={(event) =>
 								updateConfig({ system_message: event.target.value })
 							}
-							className="w-full rounded-md border border-slate-900/15 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-900/40 focus:ring-2 focus:ring-sky-200"
 						/>
 					</div>
 					<div>
-						<label
-							htmlFor="canvas-node-max-iterations"
-							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-						>
-							Max iterations
-						</label>
+						<Label htmlFor="canvas-node-max-iterations">Max iterations</Label>
 						<Input
 							id="canvas-node-max-iterations"
 							type="number"
@@ -466,36 +428,32 @@ export function SelectedNodePanel({
 						/>
 					</div>
 					<div className="space-y-2">
-						<p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-							Assigned tools
-						</p>
+						<h4 className="text-sm font-semibold">Assigned tools</h4>
 						{toolCatalog.length === 0 ? (
-							<p className="text-xs text-slate-500">No tools available yet.</p>
+							<p className="text-sm text-muted-foreground">
+								No tools available yet.
+							</p>
 						) : (
 							<div className="space-y-1">
 								{toolCatalog.map((tool) => {
 									const selected = selectedNode.toolIds.includes(tool.id);
 									return (
-										<button
+										<Toggle
 											key={tool.id}
-											type="button"
-											onClick={() => toggleWorkerTool(tool.id)}
-											className={`w-full rounded-md border px-2 py-1 text-left text-sm transition ${
-												selected
-													? "border-amber-300 bg-amber-50 text-amber-900"
-													: "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-											}`}
+											pressed={selected}
+											onPressedChange={() => toggleWorkerTool(tool.id)}
+											className="w-full flex-col items-start gap-0 py-1.5 text-left"
 										>
-											<p className="font-medium">{tool.name}</p>
-											<p className="line-clamp-2 text-[11px] text-slate-500">
+											{tool.name}
+											<span className="line-clamp-2 font-normal text-muted-foreground">
 												{tool.description}
-											</p>
-										</button>
+											</span>
+										</Toggle>
 									);
 								})}
 							</div>
 						)}
-						<p className="text-[11px] text-slate-500">
+						<p className="text-sm text-muted-foreground">
 							Workers can use one or more tools during agent execution.
 						</p>
 					</div>
@@ -503,30 +461,24 @@ export function SelectedNodePanel({
 			) : null}
 
 			{selectedNode.nodeType === "supervisor" ? (
-				<div className="space-y-2 rounded-md border border-slate-200 bg-white p-2">
-					<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-						Supervisor members
-					</p>
+				<div className="space-y-3 border-t pt-4">
+					<h4 className="text-sm font-semibold">Supervisor members</h4>
 					{workerMembers.length === 0 ? (
-						<p className="text-xs text-slate-500">
+						<p className="text-sm text-muted-foreground">
 							Add worker nodes, then select them as members.
 						</p>
 					) : (
 						workerMembers.map((memberNodeKey) => {
 							const isSelected = supervisorMembers.includes(memberNodeKey);
 							return (
-								<button
+								<Toggle
 									key={memberNodeKey}
-									type="button"
-									onClick={() => toggleSupervisorMember(memberNodeKey)}
-									className={`w-full rounded-md border px-2 py-1 text-left text-sm transition ${
-										isSelected
-											? "border-sky-300 bg-sky-50 text-sky-900"
-											: "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-									}`}
+									pressed={isSelected}
+									onPressedChange={() => toggleSupervisorMember(memberNodeKey)}
+									className="w-full justify-start"
 								>
 									{memberNodeKey}
-								</button>
+								</Toggle>
 							);
 						})
 					)}
@@ -541,17 +493,10 @@ export function SelectedNodePanel({
 			) : null}
 
 			{selectedNode.nodeType === "condition" ? (
-				<div className="space-y-2 rounded-md border border-slate-200 bg-white p-2">
-					<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-						Condition config
-					</p>
+				<div className="space-y-3 border-t pt-4">
+					<h4 className="text-sm font-semibold">Condition config</h4>
 					<div>
-						<label
-							htmlFor="canvas-node-condition-source-key"
-							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-						>
-							Source key
-						</label>
+						<Label htmlFor="canvas-node-condition-source-key">Source key</Label>
 						<Input
 							id="canvas-node-condition-source-key"
 							value={
@@ -564,12 +509,9 @@ export function SelectedNodePanel({
 						/>
 					</div>
 					<div>
-						<label
-							htmlFor="canvas-node-condition-source-path"
-							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-						>
+						<Label htmlFor="canvas-node-condition-source-path">
 							Source path (optional)
-						</label>
+						</Label>
 						<Input
 							id="canvas-node-condition-source-path"
 							value={
@@ -583,9 +525,7 @@ export function SelectedNodePanel({
 					</div>
 					<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						<div>
-							<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-								Operator
-							</p>
+							<Label htmlFor="canvas-node-operator">Operator</Label>
 							<Select
 								value={
 									typeof config.operator === "string"
@@ -594,7 +534,7 @@ export function SelectedNodePanel({
 								}
 								onValueChange={(value) => updateConfig({ operator: value })}
 							>
-								<SelectTrigger className="w-full min-w-0">
+								<SelectTrigger id="canvas-node-operator">
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
@@ -608,16 +548,14 @@ export function SelectedNodePanel({
 							</Select>
 						</div>
 						<div>
-							<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-								Case sensitive
-							</p>
+							<Label htmlFor="canvas-node-case-sensitive">Case sensitive</Label>
 							<Select
 								value={config.case_sensitive ? "true" : "false"}
 								onValueChange={(value) =>
 									updateConfig({ case_sensitive: value === "true" })
 								}
 							>
-								<SelectTrigger className="w-full min-w-0">
+								<SelectTrigger id="canvas-node-case-sensitive">
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
@@ -628,12 +566,7 @@ export function SelectedNodePanel({
 						</div>
 					</div>
 					<div>
-						<label
-							htmlFor="canvas-node-condition-value"
-							className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-						>
-							Compare value
-						</label>
+						<Label htmlFor="canvas-node-condition-value">Compare value</Label>
 						<Input
 							id="canvas-node-condition-value"
 							value={typeof config.value === "string" ? config.value : ""}
@@ -647,9 +580,7 @@ export function SelectedNodePanel({
 					</div>
 					<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						<div>
-							<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-								True target
-							</p>
+							<Label htmlFor="canvas-node-true-target">True target</Label>
 							<Select
 								value={
 									typeof config.true_target === "string" &&
@@ -663,7 +594,7 @@ export function SelectedNodePanel({
 									})
 								}
 							>
-								<SelectTrigger className="w-full min-w-0">
+								<SelectTrigger id="canvas-node-true-target">
 									<SelectValue placeholder="Choose target" />
 								</SelectTrigger>
 								<SelectContent>
@@ -678,9 +609,7 @@ export function SelectedNodePanel({
 							</Select>
 						</div>
 						<div>
-							<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-								False target
-							</p>
+							<Label htmlFor="canvas-node-false-target">False target</Label>
 							<Select
 								value={
 									typeof config.false_target === "string" &&
@@ -694,7 +623,7 @@ export function SelectedNodePanel({
 									})
 								}
 							>
-								<SelectTrigger className="w-full min-w-0">
+								<SelectTrigger id="canvas-node-false-target">
 									<SelectValue placeholder="Choose target" />
 								</SelectTrigger>
 								<SelectContent>
@@ -709,7 +638,7 @@ export function SelectedNodePanel({
 							</Select>
 						</div>
 					</div>
-					<p className="text-[11px] text-slate-500">
+					<p className="text-sm text-muted-foreground">
 						If you set an output key above, this node stores the boolean match
 						result there.
 					</p>
@@ -717,14 +646,10 @@ export function SelectedNodePanel({
 			) : null}
 
 			{selectedNode.nodeType === "tool" ? (
-				<div className="space-y-2 rounded-md border border-slate-200 bg-white p-2">
-					<p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-						Tool config
-					</p>
+				<div className="space-y-3 border-t pt-4">
+					<h4 className="text-sm font-semibold">Tool config</h4>
 					<div>
-						<p className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600">
-							Tool
-						</p>
+						<Label htmlFor="canvas-node-tool">Tool</Label>
 						<Select
 							value={selectedToolId || "__none"}
 							onValueChange={(value) =>
@@ -733,7 +658,7 @@ export function SelectedNodePanel({
 								})
 							}
 						>
-							<SelectTrigger>
+							<SelectTrigger id="canvas-node-tool">
 								<SelectValue placeholder="Select tool" />
 							</SelectTrigger>
 							<SelectContent>
@@ -749,14 +674,12 @@ export function SelectedNodePanel({
 
 					{selectedTool ? (
 						<>
-							<p className="text-xs text-slate-600">
+							<p className="text-sm text-secondary-foreground">
 								{selectedTool.description}
 							</p>
 
 							<div className="space-y-2">
-								<p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-									Input Mapping
-								</p>
+								<h4 className="text-sm font-semibold">Input mapping</h4>
 								{renderToolMappingRows(
 									"input_mapping",
 									selectedTool.inputFields,
@@ -765,9 +688,7 @@ export function SelectedNodePanel({
 							</div>
 
 							<div className="space-y-2">
-								<p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-									Output Mapping
-								</p>
+								<h4 className="text-sm font-semibold">Output mapping</h4>
 								{renderToolMappingRows(
 									"output_mapping",
 									selectedTool.outputFields,
@@ -775,30 +696,26 @@ export function SelectedNodePanel({
 								)}
 							</div>
 
-							<div className="space-y-2 rounded-md border border-slate-200 bg-slate-50 p-2">
-								<p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-									Tool IO Schemas
-								</p>
+							<div className="space-y-2">
+								<h4 className="text-sm font-semibold">
+									Input and output schemas
+								</h4>
 								<div>
-									<p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-										Input schema
-									</p>
-									<pre className="max-h-32 overflow-auto rounded bg-white p-2 text-[11px] text-slate-700">
+									<p className="mb-1 text-sm">Input schema</p>
+									<pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
 										{JSON.stringify(selectedTool.inputSchema ?? {}, null, 2)}
 									</pre>
 								</div>
 								<div>
-									<p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-										Output schema
-									</p>
-									<pre className="max-h-32 overflow-auto rounded bg-white p-2 text-[11px] text-slate-700">
+									<p className="mb-1 text-sm">Output schema</p>
+									<pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
 										{JSON.stringify(selectedTool.outputSchema ?? {}, null, 2)}
 									</pre>
 								</div>
 							</div>
 						</>
 					) : (
-						<p className="text-xs text-slate-500">
+						<p className="text-sm text-muted-foreground">
 							Select a tool to view its input/output contract.
 						</p>
 					)}
@@ -823,23 +740,20 @@ export function SelectedNodePanel({
 			) : null}
 
 			<div>
-				<label
-					htmlFor="canvas-node-config-json"
-					className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-				>
-					Advanced config JSON
-				</label>
-				<textarea
+				<Label htmlFor="canvas-node-config-json">Advanced config JSON</Label>
+				<Textarea
 					id="canvas-node-config-json"
 					rows={6}
 					value={rawConfigText}
 					onChange={(event) => saveRawConfig(event.target.value)}
-					className="w-full rounded-md border border-slate-900/15 bg-white px-3 py-2 font-mono text-xs text-slate-900 outline-none transition focus:border-slate-900/40 focus:ring-2 focus:ring-sky-200"
+					className="font-mono"
 				/>
 				{rawConfigError ? (
-					<p className="mt-1 text-xs text-rose-600">{rawConfigError}</p>
+					<Notice tone="error" className="mt-1">
+						{rawConfigError}
+					</Notice>
 				) : (
-					<p className="mt-1 text-xs text-slate-500">
+					<p className="mt-1 text-sm text-muted-foreground">
 						Use this for advanced fields not covered above.
 					</p>
 				)}
@@ -847,12 +761,7 @@ export function SelectedNodePanel({
 
 			<div className="grid grid-cols-2 gap-2">
 				<div>
-					<label
-						htmlFor="canvas-node-x"
-						className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-					>
-						X
-					</label>
+					<Label htmlFor="canvas-node-x">X</Label>
 					<Input
 						id="canvas-node-x"
 						type="number"
@@ -863,12 +772,7 @@ export function SelectedNodePanel({
 					/>
 				</div>
 				<div>
-					<label
-						htmlFor="canvas-node-y"
-						className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-600"
-					>
-						Y
-					</label>
+					<Label htmlFor="canvas-node-y">Y</Label>
 					<Input
 						id="canvas-node-y"
 						type="number"

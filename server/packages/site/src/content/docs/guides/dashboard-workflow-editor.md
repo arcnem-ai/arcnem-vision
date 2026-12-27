@@ -7,12 +7,15 @@ The dashboard (`server/packages/dashboard`) is the control plane for Arcnem Visi
 
 ![Dashboard — projects and API keys](/dashboard-projects.png)
 
-## Tabs at a glance
+## Sections at a glance
 
-- **Projects & API Keys**: create projects, issue workflow keys with default workflows, and manage service keys for broader orchestration.
-- **Workflow Library**: create/edit graph workflows, browse reusable templates, generate draft graphs from a natural-language brief, and start new graphs from the template picker.
-- **Docs**: browse seeded or live uploads, run semantic search, ask grounded questions across the collection, upload directly from the dashboard, inspect related OCR and segmentation outputs, and queue workflows against any document.
-- **Runs**: monitor execution history with live updates as runs start, advance, and finish.
+The top bar leads to each section, and each has its own address, so reload, back and shared links keep the place.
+
+- **Overview** (`/`): opens the projects and their keys for now.
+- **Keys** (`/keys`): create projects, issue workflow keys with default workflows, and manage service keys for broader orchestration.
+- **Workflows** (`/workflows`): create/edit graph workflows, browse reusable templates, generate draft graphs from a natural-language brief, and start new graphs from the template picker.
+- **Pictures** (`/pictures`): browse seeded or live uploads, run semantic search, ask grounded questions across the collection, upload directly from the dashboard, inspect related OCR and segmentation outputs, and queue workflows against any document.
+- **Runs** (`/runs`): monitor execution history with live updates as runs start, advance, and finish.
 
 ## Projects and API keys
 
@@ -29,15 +32,15 @@ Notes:
 
 ## Building workflows
 
-![Workflow Library with document and segmentation workflows](/dashboard-workflows.png)
+![Workflows with document and segmentation workflows](/dashboard-workflows.png)
 
-Open **Workflow Library** to create a blank workflow, generate a first draft with AI, start from a reusable template, or edit an existing graph.
+Open **Workflows** to create a blank workflow, generate a first draft with AI, start from a reusable template, or edit an existing graph.
 
 ![AI workflow draft generation dialog with a natural-language brief](/dashboard-workflow-ai-draft.png)
 
 ### Generating a draft with AI
 
-1. Click **Generate With AI** from the Workflow Library hero.
+1. Click **Generate with AI** at the top of **Workflows**.
 2. Describe the workflow steps, routing rules, and the output you want saved.
 3. Submit the brief.
 4. The API matches your live model and tool catalog, then opens an unsaved draft graph in the editor.
@@ -52,10 +55,10 @@ Open **Workflow Library** to create a blank workflow, generate a first draft wit
 
 ### Starting from a template
 
-1. Click **Browse Templates** from the Workflow Library hero.
+1. Click **Browse templates** at the top of **Workflows**.
 2. Search by workflow name, node role, or tool.
 3. Review the template card for version, visibility, entry node, edge count, how many workflows have already been started from it, and sample node keys.
-4. Click **Use Template**.
+4. Click **Use template**.
 5. The dashboard clones the template into a new organization workflow, opens it in the canvas, and keeps the source template + version visible on the started workflow card.
 6. If the template name is already taken, the dashboard auto-increments the new workflow name (`Foo`, `Foo 2`, and so on).
 
@@ -124,9 +127,9 @@ Before save, the canvas enforces unique node keys, model requirements, one tool 
 
 Segmentation flows are ordinary workflows. The difference is the tool they call: versioned segmentation models are registered in the database and invoked through MCP. OCR flows work the same way, except the tool is `create_document_ocr` and the result stays attached to the source document as persisted text plus metadata.
 
-## Docs: search, chat, upload, OCR, and segmented results
+## Pictures: search, chat, upload, OCR, and segmented results
 
-![Docs tab with newer seeded images](/dashboard-docs.png)
+![Pictures with newer seeded images](/dashboard-docs.png)
 
 - Search by meaning uses lexical ranking and can blend in semantic description matches when hybrid search is enabled.
 - **Ask The Collection** opens an org-scoped drawer that answers using document descriptions, OCR text, and related segmentation context.
@@ -136,7 +139,7 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 - Dashboard uploads are intentionally separate from workflow-key automation: they create a document first, then let you queue whichever saved workflow you want.
 - Click any document to choose a different workflow and queue it without changing the source key's saved assignment.
 
-![Docs tab with collection chat open and grounded sources](/dashboard-docs-chat.png)
+![Pictures with collection chat open and grounded sources](/dashboard-docs-chat.png)
 
 ![Selected document with a related segmented result](/dashboard-docs-segmentation-detail.png)
 
@@ -147,10 +150,10 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 
 ## Runs and realtime updates
 
-![Runs tab with expanded run details](/dashboard-run-detail.png)
+![Runs with expanded run details](/dashboard-run-detail.png)
 
 - The dashboard subscribes to `/api/realtime/dashboard` via Server-Sent Events.
-- **Docs** refresh when documents are created, OCR results are written, descriptions are written, or segmentation results are persisted.
+- **Pictures** refresh when documents are created, OCR results are written, descriptions are written, or segmentation results are persisted.
 - **Runs** refresh when a run is created, when steps change, and when the run finishes.
 - Expand a run to inspect initial state, per-step state deltas, final state, timing, and errors.
 - Decision steps show a table of answers with token usage and latency, read from the step's `__decision:<node_key>` provenance.

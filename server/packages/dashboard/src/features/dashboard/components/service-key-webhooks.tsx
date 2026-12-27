@@ -8,9 +8,10 @@ import type {
 import { useServerFn } from "@tanstack/react-start";
 import { ChevronDown, Copy, RefreshCw, Send, Webhook } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Notice } from "@/components/ui/notice";
+import { Status } from "@/components/ui/status";
 import {
 	createWebhookEndpoint,
 	listWebhookDeliveries,
@@ -23,12 +24,12 @@ import { cn } from "@/lib/utils";
 
 const DELIVERY_PAGE_SIZE = 10;
 
-const deliveryStatusStyles: Record<WebhookDelivery["status"], string> = {
-	pending: "bg-amber-100 text-amber-800 hover:bg-amber-100",
-	delivered: "bg-emerald-100 text-emerald-800 hover:bg-emerald-100",
-	failed: "bg-rose-100 text-rose-800 hover:bg-rose-100",
-	cancelled: "bg-slate-200 text-slate-700 hover:bg-slate-200",
-};
+const deliveryStatus = {
+	pending: { kind: "waiting", label: "Pending" },
+	delivered: { kind: "done", label: "Delivered" },
+	failed: { kind: "failed", label: "Failed" },
+	cancelled: { kind: "off", label: "Cancelled" },
+} as const satisfies Record<WebhookDelivery["status"], object>;
 
 function errorText(error: unknown, fallback: string) {
 	return error instanceof Error && error.message ? error.message : fallback;
@@ -70,36 +71,24 @@ function SigningSecretNotice({
 		}
 	};
 	return (
-		<div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="space-y-1">
-					<p className="text-xs font-medium uppercase tracking-[0.16em] text-emerald-700/80">
-						Signing secret
-					</p>
-					<p className="text-xs text-slate-600">
-						Give this to the receiver for {created.endpoint.url}. It is only
-						shown once.
-					</p>
-				</div>
-				<div className="flex gap-2">
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => void copy()}
-						className="rounded-full border-emerald-300 bg-white"
-					>
-						<Copy className="mr-2 size-4" />
-						{copied ? "Copied" : "Copy secret"}
-					</Button>
-					<Button type="button" size="sm" onClick={onDismiss}>
-						Done
-					</Button>
-				</div>
+		<div className="space-y-3 rounded-md border p-3">
+			<div>
+				<p className="font-semibold">Signing secret</p>
+				<p className="text-sm wrap-anywhere text-secondary-foreground">
+					Give this to the receiver for {created.endpoint.url}. It is only shown
+					once.
+				</p>
 			</div>
-			<code className="block overflow-x-auto rounded-2xl bg-slate-950 px-3 py-3 text-sm text-slate-50">
+			<code className="block overflow-x-auto rounded-md bg-muted px-3 py-2 text-sm">
 				{created.signingSecret}
 			</code>
+			<div className="flex gap-2">
+				<Button variant="outline" onClick={() => void copy()}>
+					<Copy />
+					{copied ? "Copied" : "Copy secret"}
+				</Button>
+				<Button onClick={onDismiss}>Done</Button>
+			</div>
 		</div>
 	);
 }
@@ -255,45 +244,31 @@ export function ServiceKeyWebhooks({
 	);
 
 	return (
-		<div className="mt-4 rounded-2xl border border-slate-200/80 bg-slate-50/60">
+		<div className="border-t pt-2">
 			<button
 				type="button"
 				onClick={() => setOpen((current) => !current)}
 				aria-expanded={open}
-				className="flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-violet-500"
+				className="flex w-full items-center gap-2 rounded-sm py-1 text-left text-sm font-medium"
 			>
-				<span className="flex items-center gap-2 text-sm font-medium text-slate-800">
-					<Webhook className="size-4 text-violet-700" />
-					Webhooks
-				</span>
+				<Webhook className="text-muted-foreground" />
+				Webhooks
 				<ChevronDown
 					className={cn(
-						"size-4 text-slate-500 transition-transform",
+						"ml-auto text-muted-foreground transition-transform",
 						open && "rotate-180",
 					)}
 				/>
 			</button>
 
 			{open ? (
-				<div className="space-y-4 border-t border-slate-200/80 px-4 py-4">
-					<p className="text-xs text-slate-500">
-						Endpoints receive signed workflow.completed and workflow.failed
-						events for executions started with this key.
+				<div className="space-y-4 pt-3">
+					<p className="text-sm text-muted-foreground">
+						Signed workflow.completed and workflow.failed events for executions
+						started with this key.
 					</p>
 
-					{message ? (
-						<div
-							role={message.tone === "error" ? "alert" : "status"}
-							className={cn(
-								"rounded-xl border px-3 py-2 text-sm",
-								message.tone === "success"
-									? "border-emerald-200 bg-emerald-50 text-emerald-800"
-									: "border-rose-200 bg-rose-50 text-rose-800",
-							)}
-						>
-							{message.text}
-						</div>
-					) : null}
+					{message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
 					{created ? (
 						<SigningSecretNotice
@@ -313,57 +288,50 @@ export function ServiceKeyWebhooks({
 							value={newUrl}
 							onChange={(event) => setNewUrl(event.target.value)}
 							placeholder="https://example.com/webhooks/vision"
-							className="border-slate-300 bg-white"
 							disabled={addLocked}
 						/>
 						<Button
 							type="submit"
+							variant="outline"
 							disabled={addLocked || newUrl.trim().length === 0}
 						>
 							{adding ? "Adding..." : "Add endpoint"}
 						</Button>
 					</form>
 					{created ? (
-						<p className="text-xs text-slate-500">
+						<p className="text-sm text-muted-foreground">
 							Store the signing secret above and click Done before adding
 							another endpoint.
 						</p>
 					) : null}
 
-					<div className="space-y-2">
-						<div className="flex items-center justify-between">
-							<p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-500">
-								Endpoints
-							</p>
+					<div>
+						<div className="flex items-center justify-between border-b pb-1">
+							<h3 className="text-sm font-semibold">Endpoints</h3>
 							<Button
-								type="button"
 								variant="ghost"
 								size="sm"
 								onClick={() => void load()}
 								disabled={loading}
 							>
-								<RefreshCw
-									className={cn("mr-2 size-4", loading && "animate-spin")}
-								/>
+								<RefreshCw className={cn(loading && "animate-spin")} />
 								Refresh
 							</Button>
 						</div>
 						{endpoints.length === 0 ? (
-							<p className="rounded-xl border border-dashed border-slate-300/80 bg-white/70 px-3 py-3 text-sm text-slate-500">
+							<p className="py-3 text-sm text-muted-foreground">
 								{loading ? "Loading..." : "No endpoints yet."}
 							</p>
 						) : (
-							<ul className="space-y-2">
+							<ul>
 								{endpoints.map((endpoint) => (
 									<li
 										key={endpoint.id}
-										className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2"
+										className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
 									>
-										<div className="min-w-0 space-y-0.5">
-											<p className="truncate font-mono text-sm text-slate-900">
-												{endpoint.url}
-											</p>
-											<p className="text-xs text-slate-500">
+										<div className="min-w-0">
+											<p className="truncate text-sm">{endpoint.url}</p>
+											<p className="text-sm text-muted-foreground tabular-nums">
 												Added {formatWhen(endpoint.createdAt)}
 												{endpoint.revokedAt
 													? ` · revoked ${formatWhen(endpoint.revokedAt)}`
@@ -371,23 +339,16 @@ export function ServiceKeyWebhooks({
 											</p>
 										</div>
 										<div className="flex items-center gap-2">
-											<Badge
-												className={cn(
-													"rounded-full",
-													endpoint.status === "enabled"
-														? "bg-emerald-100 text-emerald-800 hover:bg-emerald-100"
-														: "bg-slate-200 text-slate-700 hover:bg-slate-200",
-												)}
+											<Status
+												kind={endpoint.status === "enabled" ? "done" : "off"}
 											>
 												{endpoint.status === "enabled" ? "Enabled" : "Revoked"}
-											</Badge>
+											</Status>
 											{endpoint.status === "enabled" && !readOnly ? (
 												confirmRevokeId === endpoint.id ? (
 													<>
 														<Button
-															type="button"
 															size="sm"
-															variant="destructive"
 															onClick={() => void revoke(endpoint.id)}
 															disabled={busyId === endpoint.id}
 														>
@@ -396,7 +357,6 @@ export function ServiceKeyWebhooks({
 																: "Confirm revoke"}
 														</Button>
 														<Button
-															type="button"
 															size="sm"
 															variant="ghost"
 															onClick={() => setConfirmRevokeId(null)}
@@ -406,7 +366,6 @@ export function ServiceKeyWebhooks({
 													</>
 												) : (
 													<Button
-														type="button"
 														size="sm"
 														variant="outline"
 														onClick={() => setConfirmRevokeId(endpoint.id)}
@@ -422,60 +381,51 @@ export function ServiceKeyWebhooks({
 						)}
 					</div>
 
-					<div className="space-y-2">
-						<p className="text-xs font-medium uppercase tracking-[0.16em] text-slate-500">
+					<div>
+						<h3 className="border-b pb-2 text-sm font-semibold">
 							Recent deliveries
-						</p>
+						</h3>
 						{deliveries.length === 0 ? (
-							<p className="rounded-xl border border-dashed border-slate-300/80 bg-white/70 px-3 py-3 text-sm text-slate-500">
+							<p className="py-3 text-sm text-muted-foreground">
 								{loading
 									? "Loading..."
 									: "No deliveries yet. They appear when an execution started with this key finishes."}
 							</p>
 						) : (
-							<ul className="space-y-2">
+							<ul>
 								{deliveries.map((delivery) => {
 									// A resend supersedes any earlier request, so it is always safe.
 									const canResend =
 										!readOnly && enabledEndpointIds.has(delivery.endpointId);
+									const status = deliveryStatus[delivery.status];
 									return (
 										<li
 											key={delivery.id}
-											className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2"
+											className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
 										>
-											<div className="min-w-0 space-y-0.5">
-												<div className="flex flex-wrap items-center gap-2">
-													<Badge
-														className={cn(
-															"rounded-full capitalize",
-															deliveryStatusStyles[delivery.status],
-														)}
-													>
-														{delivery.status}
-													</Badge>
-													<span className="font-mono text-xs text-slate-700">
-														{delivery.eventType}
-													</span>
+											<div className="min-w-0">
+												<div className="flex flex-wrap items-center gap-x-3">
+													<Status kind={status.kind}>{status.label}</Status>
+													<span className="text-sm">{delivery.eventType}</span>
 												</div>
-												<p className="text-xs text-slate-500 wrap-anywhere">
+												<p className="text-sm wrap-anywhere text-muted-foreground tabular-nums">
 													Execution {delivery.executionId} ·{" "}
 													{lastAttemptSummary(delivery)} ·{" "}
 													{formatWhen(delivery.createdAt)}
 												</p>
-												<p className="truncate font-mono text-xs text-slate-400">
+												<p className="truncate text-sm text-muted-foreground">
 													{endpointUrlById.get(delivery.endpointId) ??
 														delivery.endpointId}
 												</p>
 											</div>
 											{canResend ? (
 												<Button
-													type="button"
 													size="sm"
 													variant="outline"
 													onClick={() => void resend(delivery.id)}
 													disabled={busyId === delivery.id}
 												>
-													<Send className="mr-2 size-4" />
+													<Send />
 													{busyId === delivery.id ? "Resending..." : "Resend"}
 												</Button>
 											) : null}
@@ -486,9 +436,9 @@ export function ServiceKeyWebhooks({
 						)}
 						{nextCursor ? (
 							<Button
-								type="button"
 								variant="ghost"
 								size="sm"
+								className="mt-2"
 								onClick={() => void loadMore()}
 								disabled={busyId === "more"}
 							>

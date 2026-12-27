@@ -108,7 +108,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 
 **ワークフローキー経路**: ワークフローキーのクライアントや外部連携先が `/api/uploads/presign` を呼び、S3へ直接アップロードし、最後に `/api/uploads/ack` を呼びます。APIはオブジェクトを検証してドキュメントを作成し、`document/process.upload` を発火します。その後、エージェントサービスがそのキーに紐づくデフォルトワークフローを読み込んで実行します。
 
-**ダッシュボード経路**: 運用担当者はDocsタブから画像をプロジェクトにアップロードできます。この経路では、まずワークフローキーに紐付かないドキュメントを作り、その後で保存済みワークフローを任意に投入します。
+**ダッシュボード経路**: 運用担当者は **Pictures** から画像をプロジェクトにアップロードできます。この経路では、まずワークフローキーに紐付かないドキュメントを作り、その後で保存済みワークフローを任意に投入します。
 
 **実行経路**: エージェントサービスがDBのグラフ定義からLangGraphを組み立て、必要に応じてMCPツールを呼び出し、OCR、説明文、埋め込み、セグメンテーション、実行ログをPostgresに保存します。
 
@@ -118,7 +118,7 @@ Arcnem Visionは、画像を受け取り、設定可能なAIワークフロー�
 |---|---|
 | ![ダッシュボード プロジェクト](server/packages/site/public/dashboard-projects.png) | ![ワークフロー編集キャンバスとインスペクター](server/packages/site/public/dashboard-workflow-editor.png) |
 
-| Docs検索とコレクションチャット | 実行の詳細 |
+| Pictures検索とコレクションチャット | 実行の詳細 |
 |---|---|
 | ![Docs検索とコレクションチャット](server/packages/site/public/dashboard-docs-chat.png) | ![エージェント実行詳細](server/packages/site/public/dashboard-run-detail.png) |
 
@@ -187,9 +187,9 @@ Tilt UI で **seed-database** を実行します。
 ### 4. コア機能を順に見る
 
 1. `http://localhost:3001` を開く
-2. **Projects & API Keys** でシード済みワークフローキー、サービスキー、割り当て済みワークフローを確認する
-3. **Workflow Library** でテンプレートを見たり、**Generate With AI** から下書きを作ったり、グラフ構成を確認する
-4. **Docs** でシード済みドキュメントを見るか、ダッシュボードから新しい画像をアップロードする
+2. **Keys** でシード済みワークフローキー、サービスキー、割り当て済みワークフローを確認する
+3. **Workflows** でテンプレートを見たり、**Generate with AI** から下書きを作ったり、グラフ構成を確認する
+4. **Pictures** でシード済みドキュメントを見るか、ダッシュボードから新しい画像をアップロードする
 5. **Runs** で初期状態、各ステップ差分、最終状態、エラーを確認する
 
 ### 5. ワークフローキー経路の自動処理を試す
@@ -258,7 +258,8 @@ arcnem-vision/
 | --- | --- |
 | [server/packages/site/](server/packages/site/) | オンボーディング、アーキテクチャ、ガイド、API例をまとめたドキュメントサイト |
 | [server/packages/site/src/content/docs/ja/architecture.md](server/packages/site/src/content/docs/ja/architecture.md) | 取り込み経路、ワークフロー、保存データ、実行追跡の全体像 |
-| [server/packages/site/src/content/docs/ja/guides/dashboard-workflow-editor.md](server/packages/site/src/content/docs/ja/guides/dashboard-workflow-editor.md) | ダッシュボード運用、ワークフロー編集、Docsタブ、Runsタブ |
+| [server/packages/site/src/content/docs/ja/guides/dashboard-workflow-editor.md](server/packages/site/src/content/docs/ja/guides/dashboard-workflow-editor.md) | ダッシュボード運用、ワークフロー編集、Pictures、Runs |
+| [docs/dashboard-look.md](docs/dashboard-look.md) | ダッシュボードの見た目（色、文字、余白、角、アイコン）と新しい画面のルール（英語） |
 | [server/packages/site/src/content/docs/ja/reference/api.md](server/packages/site/src/content/docs/ja/reference/api.md) | ワークフローキー経路、ダッシュボードアップロード、ワークフロー投入、リアルタイムAPI |
 
 ## コントリビューション

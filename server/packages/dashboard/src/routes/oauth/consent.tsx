@@ -2,6 +2,8 @@ import type { OAuthClient } from "@better-auth/oauth-provider";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/notice";
+import { TopBar } from "@/features/dashboard/components/top-bar";
 import { authClient } from "@/lib/auth-client";
 import { continueOAuthRedirect } from "@/lib/oauth-flow";
 
@@ -80,44 +82,51 @@ function OAuthConsent() {
 		}
 	};
 	return (
-		<main className="mx-auto max-w-xl space-y-6 px-6 py-16">
-			<h1 className="text-2xl font-semibold">Allow access to Vision?</h1>
-			{client ? (
-				<>
-					<p>
-						<strong>{client.client_name || "This application"}</strong> is
-						requesting access on your behalf.
-					</p>
-					<p className="break-all text-sm text-slate-500">{client.client_id}</p>
-					<ul className="list-disc space-y-2 pl-5">
-						{scopes.map((scope) => (
-							<li key={scope}>{scopeDescriptions[scope] ?? scope}</li>
-						))}
-					</ul>
-					<p className="text-sm text-slate-600">
-						Access follows your current organization memberships.
-					</p>
-					<div className="flex gap-3">
-						<Button disabled={pending} onClick={() => void respond(true)}>
-							Allow access
-						</Button>
-						<Button
-							disabled={pending}
-							variant="outline"
-							onClick={() => void respond(false)}
-						>
-							Deny
-						</Button>
-					</div>
-				</>
-			) : !error ? (
-				<p>Loading application…</p>
-			) : null}
-			{error ? (
-				<p role="alert" className="text-red-700">
-					{error}
-				</p>
-			) : null}
-		</main>
+		<>
+			<TopBar />
+			<main className="mx-auto max-w-xl space-y-6 px-4 pt-12 pb-24">
+				<h1 className="text-xl font-semibold">Allow access to Vision?</h1>
+				{client ? (
+					<>
+						<div className="space-y-1">
+							<p>
+								<strong className="font-semibold">
+									{client.client_name || "This application"}
+								</strong>{" "}
+								is requesting access on your behalf.
+							</p>
+							<p className="text-sm break-all text-muted-foreground">
+								{client.client_id}
+							</p>
+						</div>
+						<ul className="border-t">
+							{scopes.map((scope) => (
+								<li key={scope} className="border-b py-2">
+									{scopeDescriptions[scope] ?? scope}
+								</li>
+							))}
+						</ul>
+						<p className="text-sm text-secondary-foreground">
+							Access follows your current organization memberships.
+						</p>
+						<div className="flex gap-2">
+							<Button disabled={pending} onClick={() => void respond(true)}>
+								Allow access
+							</Button>
+							<Button
+								disabled={pending}
+								variant="outline"
+								onClick={() => void respond(false)}
+							>
+								Deny
+							</Button>
+						</div>
+					</>
+				) : !error ? (
+					<p>Loading application…</p>
+				) : null}
+				{error ? <Notice tone="error">{error}</Notice> : null}
+			</main>
+		</>
 	);
 }

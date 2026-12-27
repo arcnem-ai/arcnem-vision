@@ -9,16 +9,45 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
+import { Route as DashboardRouteImport } from './routes/_dashboard'
+import { Route as DashboardIndexRouteImport } from './routes/_dashboard/index'
+import { Route as DashboardKeysRouteImport } from './routes/_dashboard/keys'
+import { Route as DashboardPicturesRouteImport } from './routes/_dashboard/pictures'
+import { Route as DashboardRunsRouteImport } from './routes/_dashboard/runs'
+import { Route as DashboardWorkflowsRouteImport } from './routes/_dashboard/workflows'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 import { Route as OauthLoginRouteImport } from './routes/oauth/login'
 import { Route as ApiDocumentsChatRouteImport } from './routes/api/documents/chat'
 import { Route as ApiRealtimeDashboardRouteImport } from './routes/api/realtime/dashboard'
 
-const IndexRoute = IndexRouteImport.update({
+const DashboardRoute = DashboardRouteImport.update({
+  id: '/_dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardIndexRoute = DashboardIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardKeysRoute = DashboardKeysRouteImport.update({
+  id: '/keys',
+  path: '/keys',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardPicturesRoute = DashboardPicturesRouteImport.update({
+  id: '/pictures',
+  path: '/pictures',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardRunsRoute = DashboardRunsRouteImport.update({
+  id: '/runs',
+  path: '/runs',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardWorkflowsRoute = DashboardWorkflowsRouteImport.update({
+  id: '/workflows',
+  path: '/workflows',
+  getParentRoute: () => DashboardRoute,
 } as any)
 const OauthConsentRoute = OauthConsentRouteImport.update({
   id: '/oauth/consent',
@@ -42,24 +71,37 @@ const ApiRealtimeDashboardRoute = ApiRealtimeDashboardRouteImport.update({
 } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof IndexRoute
+  '/': typeof DashboardIndexRoute
+  '/keys': typeof DashboardKeysRoute
+  '/pictures': typeof DashboardPicturesRoute
+  '/runs': typeof DashboardRunsRoute
+  '/workflows': typeof DashboardWorkflowsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/oauth/login': typeof OauthLoginRoute
   '/api/documents/chat': typeof ApiDocumentsChatRoute
   '/api/realtime/dashboard': typeof ApiRealtimeDashboardRoute
 }
 export interface FileRoutesByTo {
-  '/': typeof IndexRoute
+  '/keys': typeof DashboardKeysRoute
+  '/pictures': typeof DashboardPicturesRoute
+  '/runs': typeof DashboardRunsRoute
+  '/workflows': typeof DashboardWorkflowsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/oauth/login': typeof OauthLoginRoute
+  '/': typeof DashboardIndexRoute
   '/api/documents/chat': typeof ApiDocumentsChatRoute
   '/api/realtime/dashboard': typeof ApiRealtimeDashboardRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
-  '/': typeof IndexRoute
+  '/_dashboard': typeof DashboardRouteWithChildren
+  '/_dashboard/keys': typeof DashboardKeysRoute
+  '/_dashboard/pictures': typeof DashboardPicturesRoute
+  '/_dashboard/runs': typeof DashboardRunsRoute
+  '/_dashboard/workflows': typeof DashboardWorkflowsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/oauth/login': typeof OauthLoginRoute
+  '/_dashboard/': typeof DashboardIndexRoute
   '/api/documents/chat': typeof ApiDocumentsChatRoute
   '/api/realtime/dashboard': typeof ApiRealtimeDashboardRoute
 }
@@ -67,28 +109,41 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/keys'
+    | '/pictures'
+    | '/runs'
+    | '/workflows'
     | '/oauth/consent'
     | '/oauth/login'
     | '/api/documents/chat'
     | '/api/realtime/dashboard'
   fileRoutesByTo: FileRoutesByTo
   to:
-    | '/'
+    | '/keys'
+    | '/pictures'
+    | '/runs'
+    | '/workflows'
     | '/oauth/consent'
     | '/oauth/login'
+    | '/'
     | '/api/documents/chat'
     | '/api/realtime/dashboard'
   id:
     | '__root__'
-    | '/'
+    | '/_dashboard'
+    | '/_dashboard/keys'
+    | '/_dashboard/pictures'
+    | '/_dashboard/runs'
+    | '/_dashboard/workflows'
     | '/oauth/consent'
     | '/oauth/login'
+    | '/_dashboard/'
     | '/api/documents/chat'
     | '/api/realtime/dashboard'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute
+  DashboardRoute: typeof DashboardRouteWithChildren
   OauthConsentRoute: typeof OauthConsentRoute
   OauthLoginRoute: typeof OauthLoginRoute
   ApiDocumentsChatRoute: typeof ApiDocumentsChatRoute
@@ -97,12 +152,47 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
+    '/_dashboard': {
+      id: '/_dashboard'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_dashboard/': {
+      id: '/_dashboard/'
       path: '/'
       fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
+      preLoaderRoute: typeof DashboardIndexRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/keys': {
+      id: '/_dashboard/keys'
+      path: '/keys'
+      fullPath: '/keys'
+      preLoaderRoute: typeof DashboardKeysRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/pictures': {
+      id: '/_dashboard/pictures'
+      path: '/pictures'
+      fullPath: '/pictures'
+      preLoaderRoute: typeof DashboardPicturesRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/runs': {
+      id: '/_dashboard/runs'
+      path: '/runs'
+      fullPath: '/runs'
+      preLoaderRoute: typeof DashboardRunsRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/workflows': {
+      id: '/_dashboard/workflows'
+      path: '/workflows'
+      fullPath: '/workflows'
+      preLoaderRoute: typeof DashboardWorkflowsRouteImport
+      parentRoute: typeof DashboardRoute
     }
     '/oauth/consent': {
       id: '/oauth/consent'
@@ -135,8 +225,28 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface DashboardRouteChildren {
+  DashboardKeysRoute: typeof DashboardKeysRoute
+  DashboardPicturesRoute: typeof DashboardPicturesRoute
+  DashboardRunsRoute: typeof DashboardRunsRoute
+  DashboardWorkflowsRoute: typeof DashboardWorkflowsRoute
+  DashboardIndexRoute: typeof DashboardIndexRoute
+}
+
+const DashboardRouteChildren: DashboardRouteChildren = {
+  DashboardKeysRoute: DashboardKeysRoute,
+  DashboardPicturesRoute: DashboardPicturesRoute,
+  DashboardRunsRoute: DashboardRunsRoute,
+  DashboardWorkflowsRoute: DashboardWorkflowsRoute,
+  DashboardIndexRoute: DashboardIndexRoute,
+}
+
+const DashboardRouteWithChildren = DashboardRoute._addFileChildren(
+  DashboardRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
-  IndexRoute: IndexRoute,
+  DashboardRoute: DashboardRouteWithChildren,
   OauthConsentRoute: OauthConsentRoute,
   OauthLoginRoute: OauthLoginRoute,
   ApiDocumentsChatRoute: ApiDocumentsChatRoute,

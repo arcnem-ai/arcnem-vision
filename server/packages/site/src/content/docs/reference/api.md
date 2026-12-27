@@ -373,7 +373,7 @@ This Server-Sent Events feed publishes:
 - run step changes
 - run completion
 
-The dashboard bundle proxies this feed locally at `/api/realtime/dashboard` to power the live Docs and Runs tabs.
+The dashboard bundle proxies this feed locally at `/api/realtime/dashboard` to power the live Pictures and Runs sections.
 
 ## Health Checks
 

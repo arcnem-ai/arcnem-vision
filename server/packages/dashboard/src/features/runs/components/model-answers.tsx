@@ -1,3 +1,5 @@
+import { Table, TableCell, TableHead } from "@/components/ui/table";
+
 const MODEL_RECORD_PREFIX = "__model:";
 
 type ModelAnswerRow = {
@@ -58,31 +60,29 @@ export function extractModelAnswers(
 
 export function ModelAnswers({ summary }: { summary: ModelAnswersSummary }) {
 	return (
-		<div className="mb-2 space-y-1">
-			<div className="overflow-x-auto rounded-md border border-slate-200">
-				<table className="w-full text-left text-xs text-slate-700">
-					<thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
-						<tr>
-							<th className="px-2 py-1 font-medium">Model</th>
-							<th className="px-2 py-1 font-medium">Host</th>
-							<th className="px-2 py-1 font-medium">Tokens</th>
-							<th className="px-2 py-1 font-medium">Cost</th>
+		<div className="space-y-1.5">
+			<Table>
+				<thead>
+					<tr>
+						<TableHead>Model</TableHead>
+						<TableHead>Host</TableHead>
+						<TableHead>Tokens</TableHead>
+						<TableHead>Cost</TableHead>
+					</tr>
+				</thead>
+				<tbody>
+					{summary.rows.map((row) => (
+						<tr key={row.key}>
+							<TableCell>{row.model}</TableCell>
+							<TableCell>{row.host}</TableCell>
+							<TableCell>{row.tokens}</TableCell>
+							<TableCell>{row.cost}</TableCell>
 						</tr>
-					</thead>
-					<tbody>
-						{summary.rows.map((row) => (
-							<tr key={row.key} className="border-t border-slate-100">
-								<td className="px-2 py-1 font-mono">{row.model}</td>
-								<td className="px-2 py-1">{row.host}</td>
-								<td className="px-2 py-1 tabular-nums">{row.tokens}</td>
-								<td className="px-2 py-1 tabular-nums">{row.cost}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
+					))}
+				</tbody>
+			</Table>
 			{summary.totalCost && summary.rows.length > 1 ? (
-				<p className="text-[11px] text-slate-400">
+				<p className="text-sm text-muted-foreground tabular-nums">
 					{summary.totalCost} for {summary.rows.length} calls
 				</p>
 			) : null}

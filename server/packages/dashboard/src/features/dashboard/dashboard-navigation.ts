@@ -1,34 +1,53 @@
-export const dashboardTabValues = [
-	"project-view",
-	"workflow-view",
-	"documents-view",
-	"runs-view",
+export const dashboardSections = [
+	{ to: "/", label: "Overview" },
+	{ to: "/pictures", label: "Pictures" },
+	{ to: "/workflows", label: "Workflows" },
+	{ to: "/runs", label: "Runs" },
+	{ to: "/keys", label: "Keys" },
 ] as const;
 
-export type DashboardTab = (typeof dashboardTabValues)[number];
-
 export type DashboardSearch = {
-	showArchived: boolean;
-	tab: DashboardTab;
+	/** Only in the address while archived items are shown. */
+	showArchived?: true;
 };
 
-export const DEFAULT_DASHBOARD_TAB: DashboardTab = "project-view";
+export type PicturesSearch = {
+	/** What the person searched for. */
+	q?: string;
+};
 
-const dashboardTabSet = new Set<DashboardTab>(dashboardTabValues);
-
-export function isDashboardTab(value: string): value is DashboardTab {
-	return dashboardTabSet.has(value as DashboardTab);
+function isTrue(value: unknown) {
+	return value === true || value === "true";
 }
 
 export function parseDashboardSearch(
 	search: Record<string, unknown>,
 ): DashboardSearch {
-	return {
-		showArchived:
-			search.showArchived === true || search.showArchived === "true",
-		tab:
-			typeof search.tab === "string" && isDashboardTab(search.tab)
-				? search.tab
-				: DEFAULT_DASHBOARD_TAB,
-	};
+	return isTrue(search.showArchived) ? { showArchived: true } : {};
+}
+
+export function parsePicturesSearch(
+	search: Record<string, unknown>,
+): PicturesSearch {
+	// The router reads a search for `42` or `true` as a number or a boolean.
+	const q = ["string", "number", "boolean"].includes(typeof search.q)
+		? String(search.q).trim()
+		: "";
+	return q ? { q } : {};
+}
+
+// Before each section had its own address, `/?tab=` named it.
+const sectionByOldTab = {
+	"project-view": "/keys",
+	"workflow-view": "/workflows",
+	"documents-view": "/pictures",
+	"runs-view": "/runs",
+} as const;
+
+export function sectionOfOldLink(search: unknown) {
+	const tab =
+		search && typeof search === "object" && "tab" in search ? search.tab : null;
+	return typeof tab === "string" && Object.hasOwn(sectionByOldTab, tab)
+		? sectionByOldTab[tab as keyof typeof sectionByOldTab]
+		: null;
 }

@@ -78,8 +78,8 @@ Sign-up and organization creation are off. The owner invites everyone else.
 
 ## Try it
 
-- In the dashboard, open **Docs**, upload an image, and run **Describe and index images** on it.
-- Or create a workflow key under **Projects & API Keys** and upload through the API. Workflow key uploads run the key's workflow automatically. See the [API reference](/reference/api/).
+- In the dashboard, open **Pictures**, upload an image, and run **Describe and index images** on it.
+- Or create a workflow key under **Keys** and upload through the API. Workflow key uploads run the key's workflow automatically. See the [API reference](/reference/api/).
 
 Each run's steps are shown under **Runs**.
 

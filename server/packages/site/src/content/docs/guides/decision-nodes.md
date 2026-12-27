@@ -135,7 +135,7 @@ It records the provider, the model the node selects, the version that the provid
 
 Both the answers and the provenance are stored in the step's `state_delta` in `agent_graph_run_steps` and in the run's `final_state`. That means:
 
-- the dashboard's **Runs** tab shows a table of answers with their probabilities, the provider and model version, token usage and latency for each decision step
+- the dashboard's **Runs** section shows a table of answers with their probabilities, the provider and model version, token usage and latency for each decision step
 - service API clients see them in the execution's `finalState` from `GET /api/service/workflow-executions/:id`
 
 ## When a run needs review
