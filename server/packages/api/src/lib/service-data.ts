@@ -287,13 +287,12 @@ export async function getServiceExecution(
 	};
 }
 
-export async function getServiceExecutionSteps(
+/** For a caller that has checked the access to the execution. */
+export async function listExecutionSteps(
 	db: PGDB,
-	scope: ProjectScope,
 	executionId: string,
 	input: { stepCursor?: number; limit?: number },
 ) {
-	await getServiceExecution(db, scope, executionId);
 	const limit = input.limit ?? 20;
 	const rows = await db
 		.select({

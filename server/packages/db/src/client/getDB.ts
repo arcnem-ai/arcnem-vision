@@ -8,19 +8,29 @@ export type PGDB = NodePgDatabase<typeof schema> & {
 	$client: Pool;
 };
 
+/**
+ * A database with its own connections. JIT is off on each of them: compiling the
+ * large queries of the run results takes longer than it saves. It is a statement
+ * and not a start option of the connection, because poolers refuse that option.
+ */
+export const createDB = (connectionString: string): PGDB =>
+	drizzle({
+		connection: {
+			connectionString,
+			// The pool waits for this before it gives the connection out.
+			onConnect: async (client) => {
+				await client.query("SET jit = off");
+			},
+		},
+		casing: "snake_case",
+		schema,
+	});
+
 let db: PGDB | null = null;
 
 export const getDB = (): PGDB => {
 	if (!db) {
-		const DATABASE_URL = getDBEnvVar(DB_ENV_VAR.DATABASE_URL);
-
-		db = drizzle({
-			connection: {
-				connectionString: DATABASE_URL,
-			},
-			casing: "snake_case",
-			schema,
-		});
+		db = createDB(getDBEnvVar(DB_ENV_VAR.DATABASE_URL));
 	}
 
 	return db;

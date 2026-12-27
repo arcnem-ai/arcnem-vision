@@ -2,20 +2,6 @@ import type { PGDB } from "@arcnem-vision/db/server";
 import { and, eq, isNull } from "drizzle-orm";
 import { buildWorkflowTemplateAccessCondition } from "@/lib/workflow-template-access";
 
-export async function loadDashboardOrganization(
-	db: PGDB,
-	organizationId: string,
-) {
-	return db.query.organizations.findFirst({
-		where: (row, { eq }) => eq(row.id, organizationId),
-		columns: {
-			id: true,
-			name: true,
-			slug: true,
-		},
-	});
-}
-
 export async function loadDashboardProjects(
 	db: PGDB,
 	organizationId: string,
@@ -36,17 +22,21 @@ export async function loadDashboardProjects(
 	});
 }
 
-export async function loadDashboardWorkflowAPIKeys(
+export async function loadDashboardAPIKeys(
 	db: PGDB,
 	organizationId: string,
 	includeArchived: boolean,
 ) {
 	return db.query.apikeys
 		.findMany({
-			where: (row, { and, eq }) =>
-				and(eq(row.organizationId, organizationId), eq(row.kind, "workflow")),
+			where: (row, { and, eq, inArray }) =>
+				and(
+					eq(row.organizationId, organizationId),
+					inArray(row.kind, ["workflow", "service"]),
+				),
 			columns: {
 				id: true,
+				kind: true,
 				projectId: true,
 				agentGraphId: true,
 				name: true,
@@ -69,45 +59,6 @@ export async function loadDashboardWorkflowAPIKeys(
 						archivedAt: true,
 					},
 				},
-				projects: {
-					columns: {
-						archivedAt: true,
-					},
-				},
-			},
-			orderBy: (row, { desc, asc }) => [desc(row.createdAt), asc(row.id)],
-		})
-		.then((rows) =>
-			rows.filter((row) => includeArchived || row.projects?.archivedAt == null),
-		);
-}
-
-export async function loadDashboardServiceAPIKeys(
-	db: PGDB,
-	organizationId: string,
-	includeArchived: boolean,
-) {
-	return db.query.apikeys
-		.findMany({
-			where: (row, { and, eq }) =>
-				and(eq(row.organizationId, organizationId), eq(row.kind, "service")),
-			columns: {
-				id: true,
-				projectId: true,
-				name: true,
-				start: true,
-				prefix: true,
-				enabled: true,
-				createdAt: true,
-				updatedAt: true,
-				lastRequest: true,
-				expiresAt: true,
-				requestCount: true,
-				rateLimitEnabled: true,
-				rateLimitMax: true,
-				rateLimitTimeWindow: true,
-			},
-			with: {
 				projects: {
 					columns: {
 						archivedAt: true,

@@ -101,6 +101,7 @@ export type DashboardOrganizationResolution =
 export type DashboardDocumentOrganization = {
 	id: string;
 	organizationId: string;
+	visibility: string;
 };
 
 export type DashboardProjectUploadTarget = {
@@ -121,11 +122,13 @@ export type DashboardIssuedUpload = {
 	visibility: string;
 };
 
+export type DashboardDocumentRefusal = {
+	status: 403 | 404;
+	message: string;
+};
+
 export type DashboardDocumentAccessResolution =
 	| {
 			document: DashboardDocumentOrganization;
 	  }
-	| {
-			status: 403 | 404;
-			message: string;
-	  };
+	| DashboardDocumentRefusal;

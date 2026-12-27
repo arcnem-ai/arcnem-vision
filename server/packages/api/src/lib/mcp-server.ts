@@ -17,7 +17,7 @@ import type { McpPrincipal } from "./mcp-auth";
 import {
 	getServiceDocument,
 	getServiceExecution,
-	getServiceExecutionSteps,
+	listExecutionSteps,
 	listServiceDocuments,
 	listServiceExecutions,
 	readServiceDocumentContext,
@@ -285,15 +285,11 @@ export function createVisionMcpServer(
 				access,
 				input.executionId,
 			);
+			// Reading the execution has checked that it belongs to the project.
 			return input.includeSteps
 				? {
 						...execution,
-						...(await getServiceExecutionSteps(
-							db,
-							access,
-							input.executionId,
-							input,
-						)),
+						...(await listExecutionSteps(db, execution.executionId, input)),
 					}
 				: execution;
 		},

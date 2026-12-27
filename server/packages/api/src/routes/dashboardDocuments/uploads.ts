@@ -1,8 +1,8 @@
 import type { Hono } from "hono";
 import {
-	findDashboardDocumentById,
 	findDashboardProjectUploadTarget,
 	findIssuedDashboardUpload,
+	findOrganizationDocumentItem,
 	hasDashboardOrganizationAccess,
 } from "@/lib/dashboard-documents";
 import {
@@ -115,9 +115,13 @@ export function registerDashboardDocumentUploadRoutes(
 					visibility: uploadForKey.visibility,
 				}),
 				async (acknowledgedUpload) => {
-					const document = await findDashboardDocumentById(
-						c,
-						acknowledgedUpload.documentId,
+					const document = await findOrganizationDocumentItem(
+						dbClient,
+						c.get("s3Client"),
+						{
+							documentId: acknowledgedUpload.documentId,
+							organizationId: uploadForKey.organizationId,
+						},
 					);
 					if (!document) {
 						return c.json(

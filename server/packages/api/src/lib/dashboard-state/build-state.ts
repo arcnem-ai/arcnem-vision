@@ -6,12 +6,15 @@ import type { Context } from "hono";
 import type { HonoServerContext } from "@/types/serverContext";
 import { getDashboardSessionContext } from "../dashboard-auth";
 import { buildDashboardAuthPayload } from "./auth-payload";
-import { loadDashboardCatalog } from "./catalog";
 import {
-	loadDashboardOrganization,
+	loadCatalogModels,
+	loadCatalogTools,
+	loadDashboardCatalog,
+	toDashboardCatalog,
+} from "./catalog";
+import {
+	loadDashboardAPIKeys,
 	loadDashboardProjects,
-	loadDashboardServiceAPIKeys,
-	loadDashboardWorkflowAPIKeys,
 	loadDashboardWorkflows,
 	loadDashboardWorkflowTemplates,
 } from "./queries";
@@ -27,7 +30,6 @@ export async function buildDashboardState(
 ): Promise<DashboardData> {
 	const db = c.get("dbClient");
 	const context = await getDashboardSessionContext(c);
-	const organizationId = context.organizationId;
 	const organizationOptions = context.organizations.map((organization) => ({
 		id: organization.organizationId,
 		name: organization.name,
@@ -35,69 +37,49 @@ export async function buildDashboardState(
 		role: organization.role,
 	}));
 	const auth = buildDashboardAuthPayload(context);
-	const { modelCatalog, modelLabelById, toolCatalog, toolOptionById } =
-		await loadDashboardCatalog(db);
+	const nothing = {
+		auth,
+		organizations: organizationOptions,
+		organization: null,
+		projects: [],
+		workflowApiKeys: [],
+		serviceApiKeys: [],
+		workflows: [],
+		workflowTemplates: [],
+	};
 
 	if (!context.session) {
-		return {
-			auth,
-			organizations: [],
-			organization: null,
-			projects: [],
-			workflowApiKeys: [],
-			serviceApiKeys: [],
-			workflows: [],
-			workflowTemplates: [],
-			modelCatalog,
-			toolCatalog,
-		};
+		return { ...nothing, modelCatalog: [], toolCatalog: [] };
 	}
 
-	if (!organizationId) {
-		return {
-			auth,
-			organizations: organizationOptions,
-			organization: null,
-			projects: [],
-			workflowApiKeys: [],
-			serviceApiKeys: [],
-			workflows: [],
-			workflowTemplates: [],
-			modelCatalog,
-			toolCatalog,
-		};
-	}
-
-	const organization = await loadDashboardOrganization(db, organizationId);
-
+	const organization = organizationOptions.find(
+		({ id }) => id === context.organizationId,
+	);
 	if (!organization) {
-		return {
-			auth,
-			organizations: organizationOptions,
-			organization: null,
-			projects: [],
-			workflowApiKeys: [],
-			serviceApiKeys: [],
-			workflows: [],
-			workflowTemplates: [],
-			modelCatalog,
-			toolCatalog,
-		};
+		const { modelCatalog, toolCatalog } = await loadDashboardCatalog(db);
+		return { ...nothing, modelCatalog, toolCatalog };
 	}
 
+	const organizationId = organization.id;
 	const [
+		modelRows,
+		toolRows,
 		projectRows,
-		workflowKeyRows,
-		serviceKeyRows,
+		keyRows,
 		workflowRows,
 		templateRows,
 	] = await Promise.all([
+		loadCatalogModels(db),
+		loadCatalogTools(db),
 		loadDashboardProjects(db, organizationId, includeArchived),
-		loadDashboardWorkflowAPIKeys(db, organizationId, includeArchived),
-		loadDashboardServiceAPIKeys(db, organizationId, includeArchived),
+		loadDashboardAPIKeys(db, organizationId, includeArchived),
 		loadDashboardWorkflows(db, organizationId, includeArchived),
 		loadDashboardWorkflowTemplates(db, organizationId, includeArchived),
 	]);
+	const { modelCatalog, modelLabelById, toolCatalog, toolOptionById } =
+		toDashboardCatalog(modelRows, toolRows);
+	const workflowKeyRows = keyRows.filter((key) => key.kind === "workflow");
+	const serviceKeyRows = keyRows.filter((key) => key.kind === "service");
 
 	const workflowApiKeyCountByProjectId = new Map<string, number>();
 	const apiKeyCountByProjectId = new Map<string, number>();
@@ -138,7 +120,11 @@ export async function buildDashboardState(
 	return {
 		auth,
 		organizations: organizationOptions,
-		organization,
+		organization: {
+			id: organization.id,
+			name: organization.name,
+			slug: organization.slug,
+		},
 		projects: projectRows.map((project) => ({
 			...project,
 			archivedAt: project.archivedAt?.toISOString() ?? null,

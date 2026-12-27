@@ -10,9 +10,9 @@ import type { Hono } from "hono";
 import {
 	type DocumentOCRRow,
 	type DocumentSegmentationRow,
-	findDashboardDocumentById,
 	listDocumentFindings,
 	resolveAccessibleDashboardDocument,
+	resolveDashboardDocumentItem,
 	toOCRResultItem,
 	toSegmentedResultItem,
 } from "@/lib/dashboard-documents";
@@ -46,26 +46,17 @@ export function registerDashboardDocumentDetailRoutes(
 	router.get("/dashboard/documents/:id", requireSession, async (c) => {
 		const requested = readId(c, "documentId", c.req.param("id"));
 		if (!requested.ok) return requested.response;
-		const documentId = requested.id;
 
-		const documentAccess = await resolveAccessibleDashboardDocument(
-			c,
-			documentId,
-		);
-		if ("message" in documentAccess) {
-			return c.json({ message: documentAccess.message }, documentAccess.status);
-		}
-
-		const document = await findDashboardDocumentById(c, documentId);
-		if (!document) {
-			return c.json({ message: "Document not found" }, 404);
+		const document = await resolveDashboardDocumentItem(c, requested.id);
+		if ("message" in document) {
+			return c.json({ message: document.message }, document.status);
 		}
 
 		const [item] = await withLatestResults(
 			c.get("dbClient"),
 			c.get("s3Client"),
-			documentAccess.document.organizationId,
-			[document],
+			document.organizationId,
+			[document.item],
 		);
 		return c.json(item);
 	});
@@ -81,17 +72,7 @@ export function registerDashboardDocumentDetailRoutes(
 				return c.json({ message: access.message }, access.status);
 			}
 
-			const [document] = await c
-				.get("dbClient")
-				.select({
-					id: documents.id,
-					visibility: documents.visibility,
-				})
-				.from(documents)
-				.where(eq(documents.id, requested.id));
-			return document
-				? c.json(toPublication(document))
-				: c.json({ message: "Document not found" }, 404);
+			return c.json(toPublication(access.document));
 		},
 	);
 

@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import type { PGDB } from "./client/getDB";
 import { models, tools } from "./schema";
 
@@ -591,29 +591,65 @@ export type CatalogIds = {
 
 type CatalogDB = Pick<PGDB, "insert" | "select">;
 
+const modelKey = (model: {
+	provider: string;
+	name: string;
+	version: string;
+	type: string | null;
+}) => JSON.stringify([model.provider, model.name, model.version, model.type]);
+
+function idsByKey<Key extends string, Entry extends { name: string }>(
+	kind: string,
+	entries: Record<Key, Entry>,
+	findId: (entry: Entry) => string | undefined,
+) {
+	const ids = {} as Record<Key, string>;
+	for (const key of Object.keys(entries) as Key[]) {
+		const id = findId(entries[key]);
+		if (!id) throw new Error(`Catalog ${kind} ${entries[key].name} is missing`);
+		ids[key] = id;
+	}
+	return ids;
+}
+
 // Inserts missing catalog rows and returns every catalog row's ID.
 export async function ensureCatalog(db: CatalogDB): Promise<CatalogIds> {
-	const modelIds = {} as CatalogIds["models"];
-	for (const [key, model] of Object.entries(CATALOG_MODELS)) {
-		await db.insert(models).values(model).onConflictDoNothing();
-		const [row] = await db
-			.select({ id: models.id })
-			.from(models)
-			.where(
-				sql`${models.provider} = ${model.provider} AND ${models.name} = ${model.name} AND ${models.version} = ${model.version} AND ${models.type} = ${model.type}`,
-			);
-		if (!row) throw new Error(`Catalog model ${model.name} is missing`);
-		modelIds[key as keyof typeof CATALOG_MODELS] = row.id;
-	}
-	const toolIds = {} as CatalogIds["tools"];
-	for (const [key, tool] of Object.entries(CATALOG_TOOLS)) {
-		await db.insert(tools).values(tool).onConflictDoNothing();
-		const [row] = await db
-			.select({ id: tools.id })
-			.from(tools)
-			.where(sql`${tools.name} = ${tool.name}`);
-		if (!row) throw new Error(`Catalog tool ${tool.name} is missing`);
-		toolIds[key as keyof typeof CATALOG_TOOLS] = row.id;
-	}
-	return { models: modelIds, tools: toolIds };
+	const catalogModels = Object.values(CATALOG_MODELS);
+	await db.insert(models).values(catalogModels).onConflictDoNothing();
+	const modelRows = await db
+		.select({
+			id: models.id,
+			provider: models.provider,
+			name: models.name,
+			version: models.version,
+			type: models.type,
+		})
+		.from(models)
+		.where(
+			inArray(
+				models.name,
+				catalogModels.map((model) => model.name),
+			),
+		);
+	const modelIds = new Map(modelRows.map((row) => [modelKey(row), row.id]));
+
+	const catalogTools = Object.values(CATALOG_TOOLS);
+	await db.insert(tools).values(catalogTools).onConflictDoNothing();
+	const toolRows = await db
+		.select({ id: tools.id, name: tools.name })
+		.from(tools)
+		.where(
+			inArray(
+				tools.name,
+				catalogTools.map((tool) => tool.name),
+			),
+		);
+	const toolIds = new Map(toolRows.map((row) => [row.name, row.id]));
+
+	return {
+		models: idsByKey("model", CATALOG_MODELS, (model) =>
+			modelIds.get(modelKey(model)),
+		),
+		tools: idsByKey("tool", CATALOG_TOOLS, (tool) => toolIds.get(tool.name)),
+	};
 }

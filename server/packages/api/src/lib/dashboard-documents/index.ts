@@ -1,8 +1,9 @@
 export {
-	findDashboardDocumentById,
 	findDashboardDocumentOrganization,
+	findOrganizationDocumentItem,
 	hasDashboardOrganizationAccess,
 	resolveAccessibleDashboardDocument,
+	resolveDashboardDocumentItem,
 	resolveDashboardOrganizationId,
 	topLevelDocumentCondition,
 } from "./access";
