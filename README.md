@@ -166,7 +166,7 @@ Add your provider keys:
 
 `models/agents/.env` also sets `AGENTS_ORG_CONCURRENCY_LIMIT` (default `4` in the example), the number of graph runs one organization can execute at the same time. Runs over the limit wait in the queue and start when a slot frees; nothing is dropped. The agents refuse to start without it.
 
-Everything else is wired for local development, including a development-only `WEBHOOK_SECRET_ENCRYPTION_KEY` that the API and seed share and a development-only `MCP_INTERNAL_TOKEN` that the API, the agents and the MCP service share. Deployments must generate their own, with `openssl rand -base64 32` and `openssl rand -hex 32`. Postgres, Redis, and MinIO come from `docker-compose.yaml`.
+Everything else is wired for local development, including a development-only `WEBHOOK_SECRET_ENCRYPTION_KEY` that the API and seed share and a development-only `MCP_INTERNAL_TOKEN` that the API, the agents and the MCP service share. Deployments must generate their own, with `openssl rand -base64 32` and `openssl rand -hex 32`. Postgres, Redis, and S3-compatible storage come from `docker-compose.yaml`.
 
 ### 2. Start the stack
 
@@ -283,7 +283,7 @@ completion, and verifies the document can be published.
 
 It reuses the existing `.env.docker` files for secrets and service config, but
 it overrides the infra endpoints at runtime so the probe runs against a
-separate local Postgres, Redis, and MinIO stack instead of your normal dev
+separate local Postgres, Redis, and storage stack instead of your normal dev
 state. The publish step opens the public address without a key, checks that the
 storage refuses an address without a signature, and checks that taking the
 document back closes the public address.

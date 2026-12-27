@@ -46,7 +46,7 @@ cp models/mcp/.env.example          models/mcp/.env
 
 チャットと下書き生成のモデルは、`server/packages/api/.env` の `DOCUMENT_CHAT_MODEL` と `WORKFLOW_DRAFT_MODEL` で選びます（例: `ANTHROPIC/claude-opus-5-6`、`GOOGLE/gemini-helium`、`OPENROUTER/mistralai/mistral-5-flash`）。各プロバイダーでできることと、AnthropicまたはGoogleのキーだけで動かす方法は[モデルプロバイダー](/ja/guides/model-providers/)を参照してください。
 
-それ以外はローカル開発向けにほぼ初期設定済みです。Postgres、Redis、MinIO は `docker-compose.yaml` から起動されます。
+それ以外はローカル開発向けにほぼ初期設定済みです。Postgres、Redis、S3互換ストレージは `docker-compose.yaml` から起動されます。
 
 ## 2. スタックを起動
 
@@ -115,10 +115,10 @@ GET http://localhost:3021/health   # MCP
 
 ## S3設定の詳細
 
-ローカル開発では `docker-compose.yaml` の MinIO を使います。`.env.example` にはそのまま動くデフォルト値が入っています。
+ローカル開発では `docker-compose.yaml` の `storage` サービス（[Versity S3 Gateway](https://github.com/versity/versitygw)）を使います。`.env.example` にはそのまま動くデフォルト値が入っています。
 
-- `S3_ACCESS_KEY_ID=minioadmin`
-- `S3_SECRET_ACCESS_KEY=minioadmin`
+- `S3_ACCESS_KEY_ID=storageadmin`
+- `S3_SECRET_ACCESS_KEY=storageadmin`
 - `S3_BUCKET=arcnem-vision`
 - `S3_ENDPOINT=http://localhost:9000`
 - `S3_REGION=auto`

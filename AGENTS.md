@@ -35,12 +35,12 @@ Graphs use template/version and instance records. Worker, tool, supervisor, deci
 
 ## Development
 
-Use the Bun version pinned in `server/package.json` and the Go version in `models/go.work`. Docker/Compose, Tilt, and CompileDaemon support the full stack. Copy each service's `.env.example` to `.env`, or `.env.docker.example` to `.env.docker` for Makefile Docker workflows. Local Compose provides Postgres, Redis, and MinIO; hosted S3-compatible storage is also supported.
+Use the Bun version pinned in `server/package.json` and the Go version in `models/go.work`. Docker/Compose, Tilt, and CompileDaemon support the full stack. Copy each service's `.env.example` to `.env`, or `.env.docker.example` to `.env.docker` for Makefile Docker workflows. Local Compose provides Postgres, Redis, and S3-compatible storage; a hosted one is also supported.
 
 | Task | Command from repository root |
 | --- | --- |
 | Full stack | `tilt up` |
-| Local infrastructure | `docker compose up -d postgres redis minio minio-init` |
+| Local infrastructure | `docker compose up -d postgres redis storage` |
 | Install server dependencies | `cd server && bun install --frozen-lockfile` |
 | API | `cd server/packages/api && bun run dev` |
 | Dashboard | `cd server/packages/dashboard && bun run dev` |
@@ -51,7 +51,7 @@ Use the Bun version pinned in `server/package.json` and the Go version in `model
 | Regenerate Go bindings | `cd models/db && go run ./cmd/introspect` |
 | Go services individually | `cd models/agents && go run .` or `cd models/mcp && go run .` |
 
-Default host ports are Postgres `5480`, Redis `6381`, MinIO `9000`/`9001`, API `3000`, dashboard `3001`, agents `3020`, and MCP `3021`. Tilt's UI is normally on `10350`. Keep examples and callers aligned when changing these defaults.
+Default host ports are Postgres `5480`, Redis `6381`, storage `9000`, API `3000`, dashboard `3001`, agents `3020`, and MCP `3021`. Tilt's UI is normally on `10350`. Keep examples and callers aligned when changing these defaults.
 
 Each API, dashboard, database, agents, MCP, and introspection service reads its own environment file. Use one canonical variable per setting; do not add alias fallbacks or silently default critical configuration. The dashboard's server-side API URL and the API's storage, auth, Redis, model, and MCP settings are separate concerns.
 
@@ -63,7 +63,7 @@ Each API, dashboard, database, agents, MCP, and introspection service reads its 
 - Run `cd server && bun test` for deterministic TypeScript tests, including service contracts, authorization, and OpenAPI generation. Run `go test ./...` in each affected Go module; CI covers agents, db, MCP, and shared in one job, and builds the images only on pull requests that change a Dockerfile or a dependency file (`.github/workflows/images.yml`). Database-backed tests run when `TEST_DATABASE_URL` points at a disposable, migrated pgvector database, Redis-backed tests when `TEST_REDIS_URL` points at a disposable Redis, and the agents' per-organization concurrency test when `TEST_INNGEST_DEV_URL` points at a local Inngest dev server (with Inngest in Docker, set `TEST_INNGEST_SERVE_HOST=host.docker.internal`); never point any of them at shared data. `TEST_GEMINI_KEY` runs two real embeddings at Google, for less than $0.001.
 - For dashboard changes, also build the dashboard.
 - Add focused colocated tests (`*.test.ts`, `*_test.go`) for changed behavior. Keep external providers and live infrastructure out of the default suite.
-- `make live-service-test` runs the fuller upload/acknowledge/execute/publish probe. It uses the existing `.env.docker` files but starts isolated Postgres/Redis/MinIO and dedicated service containers. Use it when changing that lifecycle; `make live-service-stack-down` removes only that isolated stack and its volumes.
+- `make live-service-test` runs the fuller upload/acknowledge/execute/publish probe. It uses the existing `.env.docker` files but starts isolated Postgres/Redis/storage and dedicated service containers. Use it when changing that lifecycle; `make live-service-stack-down` removes only that isolated stack and its volumes.
 
 ## Changes and review
 

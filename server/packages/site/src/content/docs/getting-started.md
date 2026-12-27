@@ -46,7 +46,7 @@ Add your provider keys:
 
 `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` in `server/packages/api/.env` choose the chat and drafting models, for example `ANTHROPIC/claude-opus-5-6`, `GOOGLE/gemini-helium` or `OPENROUTER/mistralai/mistral-5-flash`. See [Model Providers](/guides/model-providers/) for what each provider can run and how to run with only an Anthropic or a Google key.
 
-Everything else is already configured for local development. Postgres, Redis, and MinIO come from `docker-compose.yaml`.
+Everything else is already configured for local development. Postgres, Redis, and S3-compatible storage come from `docker-compose.yaml`.
 
 ## 2. Start everything
 
@@ -114,10 +114,10 @@ GET http://localhost:3021/health   # MCP
 
 ## S3 config details
 
-Default local dev uses MinIO from `docker-compose.yaml`. The `.env.example` files ship with working defaults:
+Default local dev uses the `storage` service of `docker-compose.yaml`, a [Versity S3 Gateway](https://github.com/versity/versitygw). The `.env.example` files ship with working defaults:
 
-- `S3_ACCESS_KEY_ID=minioadmin`
-- `S3_SECRET_ACCESS_KEY=minioadmin`
+- `S3_ACCESS_KEY_ID=storageadmin`
+- `S3_SECRET_ACCESS_KEY=storageadmin`
 - `S3_BUCKET=arcnem-vision`
 - `S3_ENDPOINT=http://localhost:9000`
 - `S3_REGION=auto`

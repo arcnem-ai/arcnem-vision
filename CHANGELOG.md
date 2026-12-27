@@ -49,6 +49,13 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A workflow that cannot run is refused.** Every run of a stored workflow with a node that leads nowhere, or with a `pattern` that Go cannot compile, now fails before its first model call. List them with `server/packages/db/queries/workflows-refused-by-save.sql` and repair them before you deploy the agents.
 - Migration `0029` lets a review say wrong. It adds the columns `verdict`, `note`, `correct_answer`, `answer`, `question`, `node_key`, `model_provider`, `model_name`, `undone_at` and `undone_by_user_id` to `agent_graph_run_reviews`, and replaces the unique index on `run_id` by one on the reviews that stand. It deletes no rows; every existing review says right.
 - **Deploy the dashboard last**, after the API, the agents and the MCP service. With the new dashboard on an API without this change, **Wrong** would be stored as right. On a page that was opened before the new dashboard, **Looks right** and taking a review back answer with an error; reload the page.
+- **A local installation has a new storage server.** Docker Hub no longer gives out the image of the old one, so Compose now runs the service `storage`, with new keys and an empty volume. Hosted deployments change nothing. For an existing local installation:
+  1. Set `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` to `storageadmin` in the `.env` (and `.env.docker`) of the API, the database package, the agents and the MCP service. The address and the bucket stay the same.
+  2. Run `docker compose up -d --remove-orphans`. It removes the old storage container, which holds port 9000.
+  3. Apply the migrations and seed again. The files of pictures that you uploaded yourself are not in the new volume: upload them again.
+  4. The old volume `arcnem-vision_minio_data` stays until you remove it with `docker volume rm`.
+
+  The storage has no web console, so port 9001 is free. `STORAGE_HOST_PORT` replaces `MINIO_API_HOST_PORT`.
 
 ### Added
 
@@ -120,7 +127,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Pictures fit the memory.** A picture is measured before it is decoded, may have up to 50 megapixels, and each service decodes one at a time.
 - **A workflow has a highest number of steps.** `max_iterations` is at most 25.
 - **Small moments.** A picture opens from where it was pressed, a new answer arrives in the order of its steps, and pointing and the arrow keys move one choice. Reduced motion turns this off.
-- **Taking a picture back closes its public address.** The API checks on every request that a picture is published and then redirects to a signed link of 5 minutes. The local MinIO bucket has no anonymous reads.
+- **Taking a picture back closes its public address.** The API checks on every request that a picture is published and then redirects to a signed link of 5 minutes. The local bucket has no anonymous reads.
 - **The internal MCP service checks its callers.** It answers only the API and the agents, which send `MCP_INTERNAL_TOKEN`. The organization of a tool call comes from a signed value, and each document and description must belong to it. The image tools take the address of a picture from the document; `temp_url` in a stored workflow stays valid and is not sent.
 - **Package updates.** Better Auth 1.7.31, the MCP TypeScript SDK 2.6, Hono 4.13.27, Zod 4.6.7, Vite 8.4 and undici 8.14.
 - **The adapter comes only from the model's record.** The MCP service no longer guesses it from the provider, the name of the model or `ocr_adapter`.
@@ -134,6 +141,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Fixed
 
+- **A new local installation starts again.** Docker Hub refuses the storage images that Compose used. Compose now runs [Versity S3 Gateway](https://github.com/versity/versitygw), pinned by version and digest, in one container that also creates the bucket.
 - **API key limits.** The limit of a key is measured from the start of its window and resets when the window has passed. Migration `0017` adds the column; existing keys start a new window on their next request.
 - **One model for several jobs.** A database that already had `gpt-6-luna` as a chat model now gets its decision record from the bootstrap, instead of stopping there. Migration `0019` makes a model unique per type.
 - **Every run ends.** A run works for at most 30 minutes. When a step fails for good, the run is marked failed and its webhook is sent. Runs that are `queued` or `running` for more than 2 hours, for example because their event was lost, are marked failed too.
