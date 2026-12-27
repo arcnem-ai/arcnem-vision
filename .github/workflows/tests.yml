@@ -99,6 +99,11 @@ jobs:
       - name: Build documentation site
         run: bun run --filter arcnem-vision-docs build
 
+      # A registry can withdraw an image. This asks for each one without a download.
+      - name: Check that the Compose images can be pulled
+        working-directory: .
+        run: docker compose config --images | xargs -n1 docker manifest inspect > /dev/null
+
   go-tests:
     name: Go Checks
     runs-on: ubuntu-latest

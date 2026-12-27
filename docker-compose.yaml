@@ -32,36 +32,29 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+  # Versity S3 Gateway: every directory in /data is a bucket.
+  storage:
+    image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
     ports:
-      - "${MINIO_API_HOST_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+      - "${STORAGE_HOST_PORT:-9000}:9000"
     volumes:
-      - minio_data:/data
+      - storage_data:/data
     environment:
-      - MINIO_ROOT_USER=minioadmin
-      - MINIO_ROOT_PASSWORD=minioadmin
-    command: server /data --console-address ":9001"
+      - ROOT_ACCESS_KEY_ID=storageadmin
+      - ROOT_SECRET_ACCESS_KEY=storageadmin
+      - VGW_REGION=auto
+      - VGW_CORS_ALLOW_ORIGIN=*
+      - VGW_HEALTH=/health
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - mkdir -p /data/arcnem-vision && exec versitygw --port :9000 posix /data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
       interval: 5s
       timeout: 5s
       retries: 5
 
-  minio-init:
-    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 minioadmin minioadmin;
-      mc mb local/arcnem-vision --ignore-existing;
-      mc anonymous set none local/arcnem-vision;
-      "
-
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
+  storage_data:
