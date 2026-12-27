@@ -12,12 +12,8 @@ export function registerDashboardDocumentListingRoutes(
 	router: Hono<HonoServerContext>,
 ) {
 	router.get("/dashboard/documents", requireSession, async (c) => {
-		const requestedOrganizationId = c.req.query("organizationId") ?? "";
 		const dbClient = c.get("dbClient");
-		const organizationResolution = await resolveDashboardOrganizationId(
-			c,
-			requestedOrganizationId,
-		);
+		const organizationResolution = await resolveDashboardOrganizationId(c);
 		if ("message" in organizationResolution) {
 			return c.json(
 				{ message: organizationResolution.message },

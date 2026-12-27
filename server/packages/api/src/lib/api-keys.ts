@@ -9,7 +9,7 @@ import {
 } from "@arcnem-vision/shared";
 import { eq, sql } from "drizzle-orm";
 
-const { apikeys } = schema;
+const { apikeys, projects } = schema;
 
 export type {
 	APIKeyKind,
@@ -38,6 +38,7 @@ type StoredAPIKeyRow = {
 	permissions: string | null;
 	metadata: string | null;
 	enabled: boolean;
+	projectArchived: boolean;
 	expiresAt: Date | string | null;
 	rateLimitEnabled: boolean;
 	rateLimitTimeWindow: number;
@@ -200,6 +201,12 @@ export async function verifyAndConsumeAPIKey(
 				${apikeys.permissions} AS permissions,
 				${apikeys.metadata} AS metadata,
 				${apikeys.enabled} AS enabled,
+				EXISTS (
+					SELECT 1
+					FROM ${projects}
+					WHERE ${projects.id} = ${apikeys.projectId}
+						AND ${projects.archivedAt} IS NOT NULL
+				) AS "projectArchived",
 				${apikeys.expiresAt} AS "expiresAt",
 				${apikeys.rateLimitEnabled} AS "rateLimitEnabled",
 				${apikeys.rateLimitTimeWindow} AS "rateLimitTimeWindow",
@@ -213,7 +220,7 @@ export async function verifyAndConsumeAPIKey(
 		`);
 
 		const row = (result.rows[0] ?? null) as StoredAPIKeyRow | null;
-		if (!row?.enabled) {
+		if (!row?.enabled || row.projectArchived) {
 			return {
 				ok: false as const,
 				status: 401 as const,
@@ -260,6 +267,8 @@ export async function verifyAndConsumeAPIKey(
 	});
 }
 
+// Debug mode is local only. It accepts disabled keys, and keys of archived
+// projects for the same reason.
 export async function verifyAndConsumeAPIKeyForDebugMode(
 	dbClient: PGDB,
 	rawKey: string,

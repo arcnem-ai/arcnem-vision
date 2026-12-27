@@ -35,6 +35,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Storage links and models.** A signed storage link in a text or a tool result is replaced with `[link removed]` before a worker, supervisor or decision model reads it. Workflow state keeps the link.
 - **Retries in chat and drafting.** Every provider gets up to four attempts within about 20 seconds, and then a message that says what happened. Before, the retries could take more than 90 seconds.
 - **Model answers of a failed step.** The model, host, tokens and cost of the calls that were answered are kept when a step fails or runs out of time.
+- **Read checks.** The dashboard checks the current organization membership for every document, document chat stays inside its selection, and the keys of an archived project answer 401.
 
 ### Fixed
 

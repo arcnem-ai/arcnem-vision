@@ -120,7 +120,7 @@ func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]
 			}
 			guarded["document_ids"] = ids
 			// Use the validated request as the scope as well, so a caller-supplied
-			// non-overlapping scope cannot activate the internal reader's fallback.
+			// scope decides nothing.
 			documentIDs = ids
 		}
 		guarded["scope"] = map[string]any{

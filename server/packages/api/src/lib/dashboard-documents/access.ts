@@ -19,53 +19,23 @@ export const topLevelDocumentCondition = sql`NOT EXISTS (
 	WHERE ds_hidden.segmented_document_id = ${documents.id}
 )`;
 
+// The session keeps its active organization after the member is removed, so
+// access follows the organization that the membership lookup resolves.
 export async function hasDashboardOrganizationAccess(
 	c: HonoContext<HonoServerContext>,
 	organizationId: string,
 ) {
-	const dbClient = c.get("dbClient");
-	const session = c.get("session");
-	const user = c.get("user");
-
-	if (!session || !user) {
-		return true;
-	}
-
-	const activeOrganizationId =
-		(session as { activeOrganizationId?: string | null })
-			.activeOrganizationId ?? null;
-	if (activeOrganizationId) {
-		return activeOrganizationId === organizationId;
-	}
-
-	const membership = await dbClient.query.members.findFirst({
-		where: (row, { and, eq }) =>
-			and(eq(row.userId, user.id), eq(row.organizationId, organizationId)),
-		columns: {
-			organizationId: true,
-		},
-	});
-
-	return Boolean(membership);
+	const sessionContext = await getDashboardSessionContext(c);
+	return sessionContext.organizationId === organizationId;
 }
 
 export async function resolveDashboardOrganizationId(
 	c: HonoContext<HonoServerContext>,
-	requestedOrganizationId: string,
 ): Promise<DashboardOrganizationResolution> {
-	const organizationId = requestedOrganizationId.trim();
 	const sessionContext = await getDashboardSessionContext(c);
 
-	if (!sessionContext.session || !sessionContext.user) {
-		if (!organizationId) {
-			return {
-				status: 400,
-				message:
-					"organizationId is required when no session context is available",
-			};
-		}
-
-		return { organizationId };
+	if (!sessionContext.session) {
+		return { status: 401, message: "Unauthorized" };
 	}
 
 	if (sessionContext.organizationId) {
