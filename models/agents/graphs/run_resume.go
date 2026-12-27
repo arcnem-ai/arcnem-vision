@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/tmc/langchaingo/llms"
 	"gorm.io/gorm"
@@ -88,6 +89,9 @@ func withRecordedSteps(nodeKey string, sharesMessages bool, run nodeFunc) nodeFu
 				if err := restoreMessages(delta); err != nil {
 					return nil, fmt.Errorf("node %q: restore recorded messages: %w", nodeKey, err)
 				}
+			}
+			if err := clients.SignRecordedLinks(ctx, delta); err != nil {
+				return nil, fmt.Errorf("node %q: sign recorded links: %w", nodeKey, err)
 			}
 			log.Printf("graph run node_replayed run_id=%s node=%s", tracker.RunID(), nodeKey)
 			return delta, nil

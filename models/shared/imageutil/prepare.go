@@ -16,6 +16,8 @@ import (
 
 	_ "image/gif"
 	_ "image/png"
+
+	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 )
 
 const (
@@ -78,7 +80,7 @@ func PrepareImageForService(ctx context.Context, imageURL string, options Prepar
 
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid image url: %w", err)
+		return nil, fmt.Errorf("invalid image url: %w", s3.DownloadError(rawURL, err))
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return nil, fmt.Errorf("unsupported image url scheme %q", parsed.Scheme)
@@ -235,24 +237,24 @@ func withDefaults(options PrepareOptions) PrepareOptions {
 func downloadImage(ctx context.Context, imageURL string, options PrepareOptions) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to create image download request: %w", err)
+		return nil, "", fmt.Errorf("failed to create image download request: %w", s3.DownloadError(imageURL, err))
 	}
 	req.Header.Set("Accept", "image/*")
 
 	resp, err := options.HTTPClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to download image: %w", err)
+		return nil, "", fmt.Errorf("failed to download image %w", s3.DownloadError(imageURL, err))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, "", fmt.Errorf("failed to download image: status=%d", resp.StatusCode)
+		return nil, "", fmt.Errorf("failed to download image %w", s3.DownloadError(imageURL, fmt.Errorf("status=%d", resp.StatusCode)))
 	}
 
 	reader := io.LimitReader(resp.Body, int64(options.MaxDownloadBytes)+1)
 	body, err := io.ReadAll(reader)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to read downloaded image: %w", err)
+		return nil, "", fmt.Errorf("failed to read downloaded image %w", s3.DownloadError(imageURL, err))
 	}
 	if len(body) > options.MaxDownloadBytes {
 		return nil, "", fmt.Errorf("downloaded image exceeded max download bytes (%d)", options.MaxDownloadBytes)

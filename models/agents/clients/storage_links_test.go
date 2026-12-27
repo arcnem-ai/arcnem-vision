@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"github.com/tmc/langchaingo/llms"
 )
 
@@ -18,24 +19,6 @@ func mustJSON(t *testing.T, value any) string {
 		t.Fatal(err)
 	}
 	return string(encoded)
-}
-
-func TestRemoveStorageLinks(t *testing.T) {
-	object := map[string]any{"id": "doc-1", "temp_url": signedTestLink, "note": "after"}
-	cleanObject := map[string]any{"id": "doc-1", "temp_url": removedLink, "note": "after"}
-	for name, tc := range map[string]struct{ text, want string }{
-		"plain":         {"see " + signedTestLink + " now", "see " + removedLink + " now"},
-		"download fail": {`Get "` + signedTestLink + `": refused`, `Get "` + removedLink + `": refused`},
-		"JSON":          {mustJSON(t, object), mustJSON(t, cleanObject)},
-		"JSON in JSON":  {mustJSON(t, mustJSON(t, object)), mustJSON(t, mustJSON(t, cleanObject))},
-		"escaped slash": {strings.ReplaceAll(mustJSON(t, object), "/", `\/`), mustJSON(t, cleanObject)},
-		"Replicate":     {`{"result":"https://replicate.delivery/x/out.png"}`, `{"result":"` + removedLink + `"}`},
-		"other link":    {"Pay at https://example.com/pay?id=1&x=2", "Pay at https://example.com/pay?id=1&x=2"},
-	} {
-		if got := removeStorageLinks(tc.text); got != tc.want {
-			t.Errorf("%s: got %s, want %s", name, got, tc.want)
-		}
-	}
 }
 
 type recordingModel struct{ sent []llms.MessageContent }
@@ -85,7 +68,7 @@ func TestNoStorageLinkReachesAModel(t *testing.T) {
 	if _, err := WithDeciderRetry(decider, "n", "OPENAI", "m").Decide(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
-	if decider.sent.Text != removedLink || string(decider.sent.JSON) != mustJSON(t, map[string]any{"id": "doc-1", "temp_url": removedLink}) {
+	if decider.sent.Text != s3.RemovedLink || string(decider.sent.JSON) != mustJSON(t, map[string]any{"id": "doc-1", "temp_url": s3.RemovedLink}) {
 		t.Fatalf("the decision model was sent %s", mustJSON(t, decider.sent))
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -57,5 +58,21 @@ func TestResolveSegmentationResult_DownloadsJSON(t *testing.T) {
 		gotJSON, _ := json.Marshal(got)
 		wantJSON, _ := json.Marshal(want)
 		t.Fatalf("expected %s, got %s", wantJSON, gotJSON)
+	}
+}
+
+func TestFailedResultDownloadDoesNotNameTheLink(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	for name, base := range map[string]string{"status": server.URL, "refused": "http://127.0.0.1:1"} {
+		_, _, err := downloadURL(context.Background(), base+"/result/secret.png?token=secret", 10)
+		if err == nil {
+			t.Fatalf("%s: the download did not fail", name)
+		}
+		if strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), strings.TrimPrefix(base, "http://")) {
+			t.Errorf("%s: want the host and not the link: %v", name, err)
+		}
 	}
 }

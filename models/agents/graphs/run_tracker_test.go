@@ -168,3 +168,25 @@ func TestNodeEndRecordsDecisionAnswersAndProvenance(t *testing.T) {
 		t.Fatalf("state_delta has no provenance: %s", stateDelta)
 	}
 }
+
+func TestStoredStepHasNoSignedLink(t *testing.T) {
+	const signed = "https://storage.example.com/bucket/a.png?X-Amz-Credential=id&X-Amz-Signature=secret"
+	tracker := newTestTracker(t, recordedSteps{}, time.Minute)
+	stored := map[string]string{}
+	if err := tracker.db.Callback().Update().Replace("gorm:update", func(tx *gorm.DB) {
+		values := tx.Statement.Dest.(map[string]any)
+		stored[tx.Statement.Model.(*dbmodels.AgentGraphRunStep).NodeKey], _ = values["state_delta"].(string)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tracker.finishStep(tracker.startStep("ends"), map[string]any{"temp_url": signed})
+	tracker.failStep(tracker.startStep("fails"), errors.New("could not read "+signed))
+	for node, want := range map[string]string{
+		"ends":  `{"temp_url":"https://storage.example.com/bucket/a.png"}`,
+		"fails": `{"error":"could not read [link removed]","state":null}`,
+	} {
+		if stored[node] != want {
+			t.Errorf("step that %s = %s, want %s", node, stored[node], want)
+		}
+	}
+}

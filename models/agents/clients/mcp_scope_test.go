@@ -2,6 +2,7 @@ package clients
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -121,5 +122,53 @@ func TestMCPExecutionScopeRejectsForeignArgumentsBeforeCallingTools(t *testing.T
 	imageURL, err := url.Parse(actual["temp_url"].(string))
 	if err != nil || imageURL.Host != "storage.example.com" || imageURL.Path != "/scope-bucket/derived/image.png" {
 		t.Fatalf("image source was not bound to authorized storage: %v", err)
+	}
+}
+
+func TestSignRecordedLinksSignsOnlyTheRunsDocuments(t *testing.T) {
+	db, err := gorm.Open(gormtests.DummyDialector{}, &gorm.Config{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Query().Replace("gorm:query", func(tx *gorm.DB) {
+		*tx.Statement.Dest.(*[]authorizedMCPDocument) = []authorizedMCPDocument{
+			{DocumentID: "source", Bucket: "bucket", ObjectKey: "a b.png"},
+			{DocumentID: "mask", Bucket: "bucket", ObjectKey: "derived/mask.png"},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "bucket",
+		"S3_ENDPOINT": "https://storage.example.com", "S3_REGION": "auto", "S3_USE_PATH_STYLE": "true",
+	} {
+		t.Setenv(key, value)
+	}
+	s3, err := NewS3Client(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := map[string]any{
+		"path_style": "http://minio:9000/bucket/a%20b.png",
+		"host_style": "https://bucket.storage.example.com/derived/mask.png",
+		"foreign":    "https://storage.example.com/bucket/other.png",
+		"text":       "see https://storage.example.com/bucket/derived/mask.png",
+		"count":      float64(2),
+	}
+	delta := maps.Clone(recorded)
+	ctx := ContextWithMCPExecutionScope(context.Background(), db, s3, "org-1", "project-1", []string{"source"})
+	if err := SignRecordedLinks(ctx, delta); err != nil {
+		t.Fatal(err)
+	}
+	for key, path := range map[string]string{"path_style": "/bucket/a b.png", "host_style": "/bucket/derived/mask.png"} {
+		link, err := url.Parse(delta[key].(string))
+		if err != nil || link.Host != "storage.example.com" || link.Path != path || link.Query().Get("X-Amz-Signature") == "" {
+			t.Errorf("%s was not signed again: %v", key, delta[key])
+		}
+	}
+	for _, key := range []string{"foreign", "text", "count"} {
+		if delta[key] != recorded[key] {
+			t.Errorf("%s changed to %v", key, delta[key])
+		}
 	}
 }

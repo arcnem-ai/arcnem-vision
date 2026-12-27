@@ -10,6 +10,7 @@ import (
 	"time"
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 )
 
 const segmentationDownloadTimeout = 30 * time.Second
@@ -141,23 +142,23 @@ func downloadURL(ctx context.Context, rawURL string, maxBytes int) ([]byte, stri
 
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, strings.TrimSpace(rawURL), nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to build download request: %w", err)
+		return nil, "", fmt.Errorf("failed to build download request: %w", s3.DownloadError(rawURL, err))
 	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to download %q: %w", rawURL, err)
+		return nil, "", fmt.Errorf("failed to download %w", s3.DownloadError(rawURL, err))
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", fmt.Errorf("failed to download %q: status=%d", rawURL, resp.StatusCode)
+		return nil, "", fmt.Errorf("failed to download %w", s3.DownloadError(rawURL, fmt.Errorf("status=%d", resp.StatusCode)))
 	}
 
 	reader := io.LimitReader(resp.Body, int64(maxBytes)+1)
 	body, err := io.ReadAll(reader)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to read download body: %w", err)
+		return nil, "", fmt.Errorf("failed to read download body %w", s3.DownloadError(rawURL, err))
 	}
 	if len(body) > maxBytes {
 		return nil, "", fmt.Errorf("download exceeded max bytes (%d)", maxBytes)

@@ -83,3 +83,27 @@ func TestFailedRunBoundsLongErrors(t *testing.T) {
 		t.Fatalf("short errors should be unchanged: %q", short.Error)
 	}
 }
+
+func TestStoredOutcomeHasNoSignedLink(t *testing.T) {
+	const object = "https://storage.example.com/bucket/a.png"
+	const signed = object + "?X-Amz-Credential=id&X-Amz-Signature=secret"
+	failed := FailedRun(errors.New(`tool returned error: could not read "` + signed + `"`))
+	if want := `tool returned error: could not read "[link removed]"`; failed.Error != want {
+		t.Errorf("error = %s, want %s", failed.Error, want)
+	}
+
+	state := map[string]any{
+		"temp_url": signed, "documents": []map[string]any{{"id": "doc-1", "temp_url": signed}}, "count": int64(1)<<62 + 1,
+	}
+	encoded, err := json.Marshal(GraphRunOutcome(state, nil).FinalState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"count":4611686018427387905,"documents":[{"id":"doc-1","temp_url":"` + object + `"}],"temp_url":"` + object + `"}`
+	if string(encoded) != want {
+		t.Errorf("final state = %s, want %s", encoded, want)
+	}
+	if state["temp_url"] != signed {
+		t.Error("the state of the running graph changed")
+	}
+}
