@@ -152,7 +152,7 @@ decision ノードには、`config.decision_adapter` にモデルのプロバイ
 
 `openai_decisions` アダプターは OpenAI の `POST /v1/decisions` を呼び、エージェントサービスの環境変数 `OPENAI_API_KEY` を使います。`google_decisions` アダプターは Google の `POST /v1beta/decisions` を呼び、`GEMINI_API_KEY` を使います。[Gemini Decision](#gemini-decision) を参照してください。`typesafe_systemone` アダプターは TypeSafe の `POST /v1/systemone` を呼び、同じ場所の `TYPESAFE_API_KEY` を使います。[TypeSafe AI の Jev](#typesafe-ai-の-jev) を参照してください。
 
-どのアダプターも同じ規則に従います。1回のリクエストの上限は60秒です。サービスに接続できない場合と、5xx または 529 の場合は最大3回まで試します。レート制限（429）と拒否されたキー（401）は再試行しません。エラーに出るのはステータスか足りない設定名だけで、入力は出ません。プロバイダーが `max_tokens_exceeded` のようなエラーコードを返した場合は、エージェントのログの `provider request` の行に `code` として残ります。
+どのアダプターも同じ規則に従います。1回のリクエストの上限は60秒です。サービスに接続できない場合と、5xx、529、レート制限（429）の場合は最大3回まで試します。割り当ての使い切りと拒否されたキー（401）は再試行しません。プロバイダーが待ち時間を指定した場合は、その後に再試行します。エラーに出るのはステータスか足りない設定名だけで、入力は出ません。プロバイダーが `max_tokens_exceeded` のようなエラーコードを返した場合は、エージェントのログの `provider request` の行に `code` として残ります。
 
 Claude モデルは decision ノードでは使えません。decision の回答にはプロバイダーが測定した確率が付きますが、Anthropic API はそれを返しません。Messages API には対数確率がなく、decision 用のエンドポイントもありません。Claude が自分の確信度として書く数値は生成されたテキストなので、Arcnem Vision はそれを確率として扱いません。確率なしの選択でよい場合は、`output_schema` を設定した Claude の worker と condition ノードを使ってください。
 

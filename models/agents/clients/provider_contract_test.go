@@ -204,10 +204,10 @@ func TestProviderContractFailures(t *testing.T) {
 			want   string
 		}{
 			{"refusal", 200, fixture.refusal, 1, "provider request failed (status=refused)"},
-			{"rate_limit", 429, errorBody, 1, "provider request failed (status=429)"},
+			{"rate_limit", 429, errorBody, providerRetry.Attempts, "provider request failed (status=429)"},
 			{"wrong_key", 401, errorBody, 1, "provider request failed (status=401): the provider refused the key in " + fixture.keySetting},
-			{"unavailable", 503, errorBody, providerCallMaxAttempts, "provider request failed (status=503)" + fixture.unavailableHint},
-			{"overloaded", 529, errorBody, providerCallMaxAttempts, "provider request failed (status=529)"},
+			{"unavailable", 503, errorBody, providerRetry.Attempts, "provider request failed (status=503)" + fixture.unavailableHint},
+			{"overloaded", 529, errorBody, providerRetry.Attempts, "provider request failed (status=529)"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				model, requests := contractModel(t, fixture, tc.status, tc.reply)

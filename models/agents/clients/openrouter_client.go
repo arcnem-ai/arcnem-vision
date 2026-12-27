@@ -89,7 +89,7 @@ func newOpenRouterClient(modelName string, baseURL string) (*OpenRouterClient, e
 		baseURL = openRouterBaseURL
 	}
 	return &OpenRouterClient{
-		http:    &http.Client{Timeout: providerCallTimeout},
+		http:    providerHTTPClient(providerCallTimeout),
 		baseURL: baseURL,
 		key:     key,
 		model:   modelName,

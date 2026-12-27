@@ -1,6 +1,7 @@
 package graphs
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -149,26 +150,54 @@ func addBuiltNodesToGraph(
 			continue
 		}
 
-		run := built.Fn
-		if info, isSupervisor := supervisors[key]; isSupervisor {
-			run = withNodeTimeout(built, info.result.RoutingTimeout)
-		} else if _, isMember := supervisorMembers[key]; isMember {
-			run = withNodeTimeout(built, defaultMemberWorkerTimeout)
-		}
-		_, isSupervisor := supervisors[key]
+		timeLimit := nodeTimeLimit
+		info, isSupervisor := supervisors[key]
 		_, isMember := supervisorMembers[key]
+		if isSupervisor {
+			timeLimit = info.result.RoutingTimeout
+		} else if isMember {
+			timeLimit = defaultMemberWorkerTimeout
+		}
+		run := withNodeTimeout(built, timeLimit)
 		// The model record is outside the timeout, so a step that ran out of time
 		// keeps it, and inside the recorded step, so a repeat keeps it too.
 		g.AddNode(built.Name, built.Description, withRecordedSteps(key, isSupervisor || isMember, withModelRecord(node, run)))
 	}
 }
 
+// withNodeTimeout ends a node at its time limit, also one that ignores its
+// context. langgraphgo's TimeoutNode does not recover a panic in its goroutine,
+// so one bad node would end the agents process with every run in it.
 func withNodeTimeout(built *NodeToAdd, timeout time.Duration) nodeFunc {
-	return graph.NewTimeoutNode(graph.TypedNode[map[string]any]{
-		Name:        built.Name,
-		Description: built.Description,
-		Function:    built.Fn,
-	}, timeout).Execute
+	return func(ctx context.Context, state map[string]any) (map[string]any, error) {
+		nodeCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+
+		type result struct {
+			delta map[string]any
+			err   error
+		}
+		done := make(chan result, 1)
+		go func() {
+			defer func() {
+				if cause := recover(); cause != nil {
+					done <- result{err: fmt.Errorf("panic in node %s: %v", built.Name, cause)}
+				}
+			}()
+			delta, err := built.Fn(nodeCtx, state)
+			done <- result{delta, err}
+		}()
+
+		select {
+		case ended := <-done:
+			return ended.delta, ended.err
+		case <-nodeCtx.Done():
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("node %s timed out after %v", built.Name, timeout)
+		}
+	}
 }
 
 func graphNodeModelClient(snapshotNode *SnapshotNode, modelClients map[string]any) any {

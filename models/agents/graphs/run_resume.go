@@ -77,15 +77,19 @@ type runTrackerKey struct{}
 // This replaces langgraphgo's Tracer, which writes a map without a lock and so
 // ends the process when nodes run in parallel.
 //
-// sharesMessages says that the node writes typed conversation messages.
-func withRecordedSteps(nodeKey string, sharesMessages bool, run nodeFunc) nodeFunc {
+// inSupervisorLoop says that the node is a supervisor or its member. These write
+// typed conversation messages and have their own limit of turns.
+func withRecordedSteps(nodeKey string, inSupervisorLoop bool, run nodeFunc) nodeFunc {
 	return func(ctx context.Context, state map[string]any) (map[string]any, error) {
 		tracker, tracked := ctx.Value(runTrackerKey{}).(*RunTracker)
 		if !tracked {
 			return run(ctx, state)
 		}
+		if !inSupervisorLoop && tracker.steps.Add(1) > maxRunSteps {
+			return nil, fmt.Errorf("the run reached its limit of %d steps; the workflow may have a loop without a way out", maxRunSteps)
+		}
 		if delta, ok := tracker.takeFinishedStep(nodeKey); ok {
-			if sharesMessages {
+			if inSupervisorLoop {
 				if err := restoreMessages(delta); err != nil {
 					return nil, fmt.Errorf("node %q: restore recorded messages: %w", nodeKey, err)
 				}

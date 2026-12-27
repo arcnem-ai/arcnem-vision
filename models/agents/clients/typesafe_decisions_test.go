@@ -351,9 +351,9 @@ func TestDeciderContractFailures(t *testing.T) {
 			}{
 				{"bad_request", 400, 1, "provider request failed (status=400)"},
 				{"wrong_key", 401, 1, "provider request failed (status=401): the provider refused the key in " + provider.keySetting},
-				{"rate_limit", 429, 1, "provider request failed (status=429)"},
-				{"unavailable", 503, providerCallMaxAttempts, "provider request failed (status=503)"},
-				{"overloaded", 529, providerCallMaxAttempts, "provider request failed (status=529)"},
+				{"rate_limit", 429, providerRetry.Attempts, "provider request failed (status=429)"},
+				{"unavailable", 503, providerRetry.Attempts, "provider request failed (status=503)"},
+				{"overloaded", 529, providerRetry.Attempts, "provider request failed (status=529)"},
 				{"not_json", 200, 1, "decision response could not be read: response body is not valid JSON"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
@@ -392,7 +392,7 @@ func TestDeciderContractFailures(t *testing.T) {
 					t.Fatal(err)
 				}
 				_, err = WithDeciderRetry(decider, "gate", provider.name, provider.model).Decide(context.Background(), request)
-				if err == nil || err.Error() != "provider request failed (status=transport_error)" || strings.Count(logs.String(), "attempt=") != providerCallMaxAttempts {
+				if err == nil || err.Error() != "provider request failed (status=transport_error)" || strings.Count(logs.String(), "attempt=") != providerRetry.Attempts {
 					t.Fatalf("got %v, log: %s", err, logs)
 				}
 			})

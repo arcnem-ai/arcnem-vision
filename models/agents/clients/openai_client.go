@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
 	"reflect"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
@@ -32,7 +31,7 @@ func newOpenAIClient(modelName string, baseURL string) (*OpenAIClient, error) {
 	if baseURL != "" {
 		cfg.BaseURL = baseURL
 	}
-	cfg.HTTPClient = &http.Client{Timeout: providerCallTimeout}
+	cfg.HTTPClient = providerHTTPClient(providerCallTimeout)
 	return &OpenAIClient{client: openai.NewClientWithConfig(cfg), model: modelName}, nil
 }
 

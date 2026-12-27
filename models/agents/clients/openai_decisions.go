@@ -65,7 +65,7 @@ func newOpenAIDecider(modelName string, baseURL string) (*OpenAIDecider, error) 
 		apiKey:     key,
 		model:      modelName,
 		baseURL:    strings.TrimRight(baseURL, "/"),
-		httpClient: &http.Client{Timeout: decisionTimeout},
+		httpClient: providerHTTPClient(decisionTimeout),
 	}, nil
 }
 
