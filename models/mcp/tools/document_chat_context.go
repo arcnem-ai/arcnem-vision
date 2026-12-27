@@ -21,7 +21,7 @@ func readDocumentContext(ctx context.Context, db *gorm.DB, input ReadDocumentCon
 		return []DocumentContextItem{}, nil
 	}
 
-	segmentationRows, err := loadSegmentationContext(ctx, db, rows)
+	segmentationRows, err := loadSegmentationContext(ctx, db, scope.OrganizationID, rows)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,7 @@ func buildDocumentContextItems(
 	return documents
 }
 
-func loadSegmentationContext(ctx context.Context, db *gorm.DB, rows []documentContextRow) ([]segmentationContextRow, error) {
+func loadSegmentationContext(ctx context.Context, db *gorm.DB, organizationID string, rows []documentContextRow) ([]segmentationContextRow, error) {
 	sourceDocumentIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
 		sourceDocumentIDs = append(sourceDocumentIDs, row.DocumentID)
@@ -169,23 +169,24 @@ func loadSegmentationContext(ctx context.Context, db *gorm.DB, rows []documentCo
 		FROM document_segmentations ds
 		LEFT JOIN models m ON m.id = ds.model_id
 		LEFT JOIN documents segmented_document ON segmented_document.id = ds.segmented_document_id
+			AND segmented_document.organization_id = ?
 		LEFT JOIN LATERAL (
 			SELECT dd.text
 			FROM document_descriptions dd
-			WHERE dd.document_id = ds.segmented_document_id
+			WHERE dd.document_id = segmented_document.id
 			ORDER BY dd.created_at DESC
 			LIMIT 1
 		) seg_description ON TRUE
 		LEFT JOIN LATERAL (
 			SELECT dor.text
 			FROM document_ocr_results dor
-			WHERE dor.document_id = ds.segmented_document_id
+			WHERE dor.document_id = segmented_document.id
 			ORDER BY dor.created_at DESC
 			LIMIT 1
 		) seg_ocr ON TRUE
 		WHERE ds.source_document_id IN ?
 		ORDER BY ds.created_at DESC
-	`, sourceDocumentIDs).Scan(&segmentationRows).Error
+	`, organizationID, sourceDocumentIDs).Scan(&segmentationRows).Error
 	if err != nil {
 		return nil, fmt.Errorf("read_document_context segmentation query failed: %w", err)
 	}

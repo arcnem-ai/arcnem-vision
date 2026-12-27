@@ -26,6 +26,10 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDescriptionEmbeddingInput) (*mcp.CallToolResult, CreateDescriptionEmbeddingOutput, error) {
 		startedAt := time.Now()
 
+		document, err := findDescriptionDocument(ctx, db, input.DocumentDescriptionID)
+		if err != nil {
+			return nil, CreateDescriptionEmbeddingOutput{}, err
+		}
 		model, err := findEmbeddingModel(db.WithContext(ctx), input.EmbeddingModelInput)
 		if err != nil {
 			return nil, CreateDescriptionEmbeddingOutput{}, err
@@ -52,7 +56,7 @@ func RegisterCreateDescriptionEmbedding(server *mcp.Server) error {
 		if err == nil {
 			embedding, err = embeddingVector(model, values)
 		}
-		recordModelCall(ctx, db, req, model, descriptionDocumentID(ctx, db, input.DocumentDescriptionID), info, err)
+		recordModelCall(ctx, db, req, model, document.ID, info, err)
 		if err != nil {
 			return nil, CreateDescriptionEmbeddingOutput{}, fmt.Errorf(
 				"embedding failed for document_description_id=%s model=%s/%s text_len=%d normalized_text_len=%d run_duration_ms=%d total_duration_ms=%d: %w",

@@ -61,17 +61,17 @@ func TestCallToolNamesTheCallByItsStep(t *testing.T) {
 
 func TestToolCallKeyFollowsTheArguments(t *testing.T) {
 	ctx := ContextWithRunStep(context.Background(), RunStep{ID: "step-1"})
-	key := func(tool, link, prompt string) string {
-		return ToolCallKey(ctx, tool, map[string]any{"document_id": "d", "temp_url": link, "input_params": map[string]any{"text_prompt": prompt}})
+	key := func(tool, prompt string) string {
+		return ToolCallKey(ctx, tool, map[string]any{"document_id": "d", "input_params": map[string]any{"text_prompt": prompt}})
 	}
-	want := key("create_document_segmentation", "https://storage.example.com/a?X-Amz-Signature=1", "car")
-	if got := key("create_document_segmentation", "https://storage.example.com/a?X-Amz-Signature=2", "car"); got != want {
-		t.Error("a new signature changed the key")
+	want := key("create_document_segmentation", "car")
+	if key("create_document_segmentation", "car") != want {
+		t.Error("the same call has another key")
 	}
-	if key("create_document_segmentation", "", "road") == want {
+	if key("create_document_segmentation", "road") == want {
 		t.Error("another prompt has the same key")
 	}
-	if key("create_document_ocr", "", "car") == want {
+	if key("create_document_ocr", "car") == want {
 		t.Error("another tool has the same key")
 	}
 }

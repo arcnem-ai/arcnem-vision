@@ -273,11 +273,11 @@ describe.each(["OPENAI", "ANTHROPIC", "GOOGLE", "OPENROUTER"] as const)(
 			expect(result.error).toBeUndefined();
 			expect(result.answer.trim()).toBe("Invoice 7 is overdue.");
 			expect(result.sources).toEqual([citation]);
-			expect(callTool.mock.calls[0]?.[1]).toEqual({
-				query: "overdue invoice",
-				limit: 5,
-				scope: { organization_id: "org" },
-			});
+			expect(callTool.mock.calls[0]).toEqual([
+				"org",
+				"search_documents_in_scope",
+				{ query: "overdue invoice", limit: 5, scope: {} },
+			]);
 			expect(fake.requests).toHaveLength(4);
 			for (const request of fake.requests) {
 				expect(request).toMatchObject({

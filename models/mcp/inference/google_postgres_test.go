@@ -21,7 +21,7 @@ func TestEmbeddingsOfTwoModelsPostgres(t *testing.T) {
 	gemini := map[string]any{"model_provider": "GOOGLE", "model_name": "gemini-embedding-2", "model_version": ""}
 	call := func(tool string, model map[string]any) (*mcp.CallToolResult, string) {
 		t.Helper()
-		arguments := map[string]any{"document_id": testDocumentID, "temp_url": w.serverURL + "/source.jpg"}
+		arguments := map[string]any{"document_id": testDocumentID}
 		if tool == "create_description_embedding" {
 			arguments = map[string]any{"document_description_id": testDescriptionID, "text": "a red car"}
 		}

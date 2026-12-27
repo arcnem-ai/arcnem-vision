@@ -6,7 +6,6 @@ import type {
 } from "./types";
 
 type DashboardDocumentSearchScope = {
-	organization_id: string;
 	project_ids?: string[];
 	api_key_ids?: string[];
 	dashboard_uploads_only?: true;
@@ -17,12 +16,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function buildDashboardDocumentSearchScope(
-	organizationId: string,
 	filters: DashboardDocumentSearchFilters,
 ): DashboardDocumentSearchScope {
-	const scope: DashboardDocumentSearchScope = {
-		organization_id: organizationId,
-	};
+	const scope: DashboardDocumentSearchScope = {};
 
 	if (filters.projectId) {
 		scope.project_ids = [filters.projectId];
@@ -110,11 +106,12 @@ export async function searchDashboardDocumentsByMeaning(
 	filters: DashboardDocumentSearchFilters,
 ): Promise<DocumentRow[]> {
 	const response = await getApiMcpClient().callTool<unknown>(
+		organizationId,
 		"search_documents_in_scope",
 		{
 			query,
 			limit,
-			scope: buildDashboardDocumentSearchScope(organizationId, filters),
+			scope: buildDashboardDocumentSearchScope(filters),
 		},
 	);
 

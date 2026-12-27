@@ -8,13 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/internalauth"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -22,6 +22,7 @@ import (
 type MCPClient struct {
 	client   *mcp.Client
 	endpoint string
+	token    internalauth.Token
 	// callTimeLimit is how long one tool call may take, with its repeats.
 	callTimeLimit time.Duration
 	retry         retry.Policy
@@ -41,6 +42,10 @@ func NewMCPClient() (*MCPClient, error) {
 	if endpoint == "" {
 		return nil, fmt.Errorf("MCP_SERVER_URL not set")
 	}
+	token, err := internalauth.LoadToken()
+	if err != nil {
+		return nil, err
+	}
 
 	return &MCPClient{
 		client: mcp.NewClient(&mcp.Implementation{
@@ -48,6 +53,7 @@ func NewMCPClient() (*MCPClient, error) {
 			Version: mcpClientVersion,
 		}, nil),
 		endpoint:      endpoint,
+		token:         token,
 		callTimeLimit: mcpCallTimeLimit,
 		retry:         retry.Default,
 	}, nil
@@ -64,9 +70,14 @@ func (e *mcpUnavailableError) Error() string {
 	return fmt.Sprintf("the MCP service is not available (status=%d)", e.status)
 }
 
-type mcpTransport struct{}
+// mcpTransport sends the internal token with every request.
+type mcpTransport struct {
+	token internalauth.Token
+}
 
-func (mcpTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+func (t mcpTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	request = request.Clone(request.Context())
+	t.token.Authorize(request.Header)
 	response, err := http.DefaultTransport.RoundTrip(request)
 	if err != nil || !retry.TransientStatus(response.StatusCode) {
 		return response, err
@@ -108,10 +119,7 @@ func ToolCallKey(ctx context.Context, toolName string, args map[string]any) stri
 	if step.ID == "" {
 		return ""
 	}
-	// Each attempt signs a new link to the same image.
-	named := maps.Clone(args)
-	delete(named, "temp_url")
-	encoded, err := json.Marshal([]any{step.ID, toolName, named})
+	encoded, err := json.Marshal([]any{step.ID, toolName, args})
 	if err != nil {
 		return ""
 	}
@@ -122,14 +130,17 @@ func ToolCallKey(ctx context.Context, toolName string, args map[string]any) stri
 // CallTool calls a tool of the MCP service. While the service cannot be reached,
 // for example because a deploy restarts it, the call is repeated.
 func (m *MCPClient) CallTool(ctx context.Context, toolName string, args map[string]any) (*mcp.CallToolResult, error) {
-	args, err := authorizeMCPToolCall(ctx, toolName, args)
+	args, organizationID, err := authorizeMCPToolCall(ctx, toolName, args)
 	if err != nil {
 		return nil, err
 	}
-	params := &mcp.CallToolParams{Name: toolName, Arguments: args}
+	params := &mcp.CallToolParams{Name: toolName, Arguments: args, Meta: mcp.Meta{
+		internalauth.OrganizationMeta: m.token.SignOrganization(organizationID),
+	}}
 	key := ToolCallKey(ctx, toolName, args)
 	if key != "" {
-		params.Meta = mcp.Meta{idempotencyKeyMeta: key, runStepMeta: ctx.Value(runStepKey{})}
+		params.Meta[idempotencyKeyMeta] = key
+		params.Meta[runStepMeta] = ctx.Value(runStepKey{})
 	}
 
 	sessions, shared := ctx.Value(mcpSessionsKey{}).(*mcpSessions)

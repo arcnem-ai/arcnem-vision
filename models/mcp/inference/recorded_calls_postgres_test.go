@@ -41,7 +41,7 @@ func TestEveryModelCallIsRecordedPostgres(t *testing.T) {
 	}
 	image := func(model string) map[string]any {
 		return map[string]any{
-			"document_id": testDocumentID, "temp_url": w.serverURL + "/source.jpg", "model_provider": "REPLICATE",
+			"document_id": testDocumentID, "model_provider": "REPLICATE",
 			"model_name": storedModels[model].name, "model_version": storedModels[model].version,
 		}
 	}
@@ -51,7 +51,7 @@ func TestEveryModelCallIsRecordedPostgres(t *testing.T) {
 	}{
 		{"segmentation", "create_document_segmentation", "segmentation", "lang", "lang-1", image("lang")},
 		{"ocr", "create_document_ocr", "ocr", "deepseek", "deepseek-1", image("deepseek")},
-		{"image embedding", "create_document_embedding", "embedding", "clip", "clip-1", map[string]any{"document_id": testDocumentID, "temp_url": w.serverURL + "/source.jpg"}},
+		{"image embedding", "create_document_embedding", "embedding", "clip", "clip-1", map[string]any{"document_id": testDocumentID}},
 		{"text embedding", "create_description_embedding", "embedding", "clip", "clip-1", map[string]any{"document_description_id": testDescriptionID, "text": "a red car"}},
 	} {
 		for _, outcome := range []struct {
@@ -133,7 +133,7 @@ func TestRecordedCallDetailsPostgres(t *testing.T) {
 	dots := storedModels["dots"]
 	w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'ocr', ?::jsonb || '{\"price\":{\"usd\":0.25,\"per\":\"second\"}}')", dots.name, dots.version, dots.migrated)
 	arguments := map[string]any{
-		"document_id": testDocumentID, "temp_url": w.serverURL + "/source.jpg",
+		"document_id":    testDocumentID,
 		"model_provider": "REPLICATE", "model_name": dots.name, "model_version": dots.version,
 	}
 	params := &mcp.CallToolParams{Name: "create_document_ocr", Arguments: arguments, Meta: mcp.Meta{"arcnem-vision/idempotency-key": "step-1"}}

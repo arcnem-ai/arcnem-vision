@@ -160,7 +160,7 @@ cp models/mcp/.env.example          models/mcp/.env
 
 `models/agents/.env` では `AGENTS_ORG_CONCURRENCY_LIMIT`（サンプルの値は `4`）も設定します。1つの組織が同時に実行できるグラフ実行の数です。上限を超えた実行はキューで待ち、空きができると開始します。破棄されることはありません。この設定がないとエージェントは起動しません。
 
-それ以外はローカル開発向けに初期設定済みです。Postgres、Redis、MinIO は `docker-compose.yaml` 側で起動します。
+それ以外はローカル開発向けに初期設定済みです。API、エージェント、MCPサービスが共有する `MCP_INTERNAL_TOKEN` には開発専用の値が入っています。デプロイ環境では `openssl rand -hex 32` で別の値を生成してください。Postgres、Redis、MinIO は `docker-compose.yaml` 側で起動します。
 
 ### 2. スタックを起動
 

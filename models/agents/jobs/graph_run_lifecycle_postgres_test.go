@@ -185,7 +185,7 @@ func newLifecycle(t *testing.T) *lifecycle {
 		"INNGEST_EVENT_KEY": "test", "INNGEST_SIGNING_KEY": "", "REDIS_URL": "",
 		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "bucket",
 		"S3_ENDPOINT": storageEndpoint, "S3_REGION": "auto",
-		"OPENAI_API_KEY": "test-key", "MCP_SERVER_URL": mcpAPI.URL,
+		"OPENAI_API_KEY": "test-key", "MCP_SERVER_URL": mcpAPI.URL, "MCP_INTERNAL_TOKEN": "test-token-test-token-test-token-1",
 	} {
 		t.Setenv(key, value)
 	}

@@ -46,9 +46,9 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 			return nil, CreateDocumentSegmentationOutput{}, err
 		}
 
-		var sourceDocument dbmodels.Document
-		if err := db.Where("id = ?", input.DocumentID).First(&sourceDocument).Error; err != nil {
-			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to load source document: %w", err)
+		sourceDocument, err := findDocument(ctx, db, input.DocumentID)
+		if err != nil {
+			return nil, CreateDocumentSegmentationOutput{}, err
 		}
 
 		key := idempotencyKey(req)
@@ -57,7 +57,7 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 			return nil, CreateDocumentSegmentationOutput{}, err
 		}
 		if record == nil {
-			image, err := inference.PrepareImage(ctx, input.DocumentID+"-segmentation", input.TempURL)
+			image, err := prepareDocumentImage(ctx, s3Client, sourceDocument, input.DocumentID+"-segmentation")
 			if err != nil {
 				return nil, CreateDocumentSegmentationOutput{}, imageToolError("segmentation", input.DocumentID, model, startedAt, err)
 			}
@@ -78,7 +78,7 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 
 			var mask *dbmodels.Document
 			if segmentation.Overlay != nil {
-				mask, err = uploadMask(ctx, s3Client, sourceDocument, model, segmentation.Overlay)
+				mask, err = uploadMask(ctx, s3Client, *sourceDocument, model, segmentation.Overlay)
 				if err != nil {
 					return nil, CreateDocumentSegmentationOutput{}, err
 				}
@@ -102,7 +102,7 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 			return nil, CreateDocumentSegmentationOutput{}, err
 		}
 
-		publishDashboardSegmentationEvent(ctx, sourceDocument, out.SegmentedDocumentID)
+		publishDashboardSegmentationEvent(ctx, *sourceDocument, out.SegmentedDocumentID)
 
 		return segmentationToolResult(out), out, nil
 	})

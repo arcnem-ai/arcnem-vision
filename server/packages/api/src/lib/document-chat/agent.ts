@@ -46,7 +46,6 @@ const runtimeContextSchema = z.object({
 
 function toMcpScope(scope: ChatScope) {
 	return {
-		organization_id: scope.organizationId,
 		project_ids: scope.projectIds,
 		api_key_ids: scope.apiKeyIds,
 		document_ids: scope.documentIds,
@@ -59,6 +58,7 @@ const browseDocumentsTool = tool(
 		runtime: ToolRuntime<Record<string, never>, DocumentChatRuntimeContext>,
 	) => {
 		const response = await getApiMcpClient().callTool(
+			runtime.context.scope.organizationId,
 			"browse_documents_in_scope",
 			{
 				limit: input.limit,
@@ -85,6 +85,7 @@ const searchDocumentsTool = tool(
 		runtime: ToolRuntime<Record<string, never>, DocumentChatRuntimeContext>,
 	) => {
 		const response = await getApiMcpClient().callTool(
+			runtime.context.scope.organizationId,
 			"search_documents_in_scope",
 			{
 				query: input.query,
@@ -111,10 +112,14 @@ const readDocumentContextTool = tool(
 		input: { documentIds: string[] },
 		runtime: ToolRuntime<Record<string, never>, DocumentChatRuntimeContext>,
 	) => {
-		const response = await getApiMcpClient().callTool("read_document_context", {
-			document_ids: input.documentIds,
-			scope: toMcpScope(runtime.context.scope),
-		});
+		const response = await getApiMcpClient().callTool(
+			runtime.context.scope.organizationId,
+			"read_document_context",
+			{
+				document_ids: input.documentIds,
+				scope: toMcpScope(runtime.context.scope),
+			},
+		);
 		const parsed = readDocumentContextOutputSchema.parse(response);
 		runtime.context.citationSink.citations.push(
 			...parsed.documents.map((document) => document.citation),

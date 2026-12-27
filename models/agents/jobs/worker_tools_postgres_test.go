@@ -64,8 +64,8 @@ func TestSavedWorkerCallsItsToolOnlyForDocumentsOfTheRunPostgres(t *testing.T) {
 	if len(l.toolCalls) != 1 || l.toolCalls[0]["document_id"] != lifecycleDocument {
 		t.Fatalf("the MCP service got %v, want one call for the document of the run", l.toolCalls)
 	}
-	if link := fmt.Sprint(l.toolCalls[0]["temp_url"]); !strings.HasPrefix(link, "http://bucket.localhost:9000/a.png?") {
-		t.Errorf("the tool got the link %q, not that of the run's document", link)
+	if link, sent := l.toolCalls[0]["temp_url"]; sent {
+		t.Errorf("the tool got the link %q, but the service takes it from the document", link)
 	}
 	execution.requireNoSignedLink(t)
 }

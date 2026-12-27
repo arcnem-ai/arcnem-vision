@@ -83,19 +83,6 @@ func recordModelCall(ctx context.Context, db *gorm.DB, req *mcp.CallToolRequest,
 	}
 }
 
-// descriptionDocumentID returns the document of a description for the record of a
-// call, or "" when it cannot be found.
-func descriptionDocumentID(ctx context.Context, db *gorm.DB, descriptionID string) string {
-	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
-	defer cancel()
-	var ids []string
-	if err := db.WithContext(recordCtx).Raw("SELECT document_id FROM document_descriptions WHERE id = ?", descriptionID).Scan(&ids).Error; err != nil || len(ids) == 0 {
-		log.Printf("no document found for the record of a model call document_description_id=%s err=%v", descriptionID, err)
-		return ""
-	}
-	return ids[0]
-}
-
 func nullable(value string) *string {
 	if value == "" {
 		return nil

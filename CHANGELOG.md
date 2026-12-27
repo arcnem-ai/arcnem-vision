@@ -35,6 +35,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Lower limits.** A picture of more than 50 megapixels is refused, and a stored workflow with `max_iterations` above 25 runs with 25. The editor refuses a higher number on the next save.
 - Migration `0027` adds the nullable column `file_name` to `documents` and `presigned_uploads`, and the table `agent_graph_run_reviews`. It changes no rows. Apply it before the new API and MCP service start: on the old schema the new API cannot list pictures or runs, and the new MCP service cannot search or save masks.
 - **Published pictures have a new address (breaking).** `publicUrl` is now `/api/public/documents/:id` on the API, and `S3_PUBLIC_BASE_URL` is no longer read. Replace the addresses that you shared, and then turn off the public access of the bucket. Nothing does it for you, and no stored picture changes. Follow [Close a bucket that was public](server/packages/site/src/content/docs/guides/deploy-railway.md#close-a-bucket-that-was-public).
+- **Set `MCP_INTERNAL_TOKEN` before you deploy (breaking).** The API, the agents and the MCP service need the same value of at least 32 characters (`openssl rand -hex 32`) and refuse to start without it, or with the example value outside local development. For local Docker with the example value, add `ENVIRONMENT=local` to `.env.docker` of the agents and the MCP service. A Railway deployment from the published template needs it on `vision-api`, `vision-agents` and `vision-mcp`. Deploy the three together, and roll them back together: while an old and a new one run side by side, search, chat and the tools of workflow runs fail, and a run that fails in that time is started with **Run again**.
 
 ### Added
 
@@ -104,6 +105,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A workflow has a highest number of steps.** `max_iterations` is at most 25.
 - **Small moments.** A picture opens from where it was pressed, a new answer arrives in the order of its steps, and pointing and the arrow keys move one choice. Reduced motion turns this off.
 - **Taking a picture back closes its public address.** The API checks on every request that a picture is published and then redirects to a signed link of 5 minutes. The local MinIO bucket has no anonymous reads.
+- **The internal MCP service checks its callers.** It answers only the API and the agents, which send `MCP_INTERNAL_TOKEN`. The organization of a tool call comes from a signed value, and each document and description must belong to it. The image tools take the address of a picture from the document; `temp_url` in a stored workflow stays valid and is not sent.
+- **Package updates.** Better Auth 1.7.31, the MCP TypeScript SDK 2.6, Hono 4.13.27, Zod 4.6.7, Vite 8.4 and undici 8.14.
 
 ### Removed
 
@@ -128,6 +131,8 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A panic fails only its own run.** The agents process and its other runs go on. The log has the stack, and the run stores a short error.
 - **A worker with tools can be saved.** The editor offered tools for a worker, but every save refused them. Workflows, templates and drafts now accept them. A worker calls its tools only for the documents of the run, and `max_iterations` (10 when it is not set) now also limits how many calls it makes.
 - **Renaming a node keeps its edges.** Clearing a name, or typing through the name of another node, left edges that nobody could remove.
+- **Search and chat recover after a failed connection.** When the API's first connection to the MCP service failed, every later call failed until the API restarted. The next call now connects again.
+- **Document context reads a mask only within the organization of its picture.**
 
 ## 0.3.0 (2026-12-19)
 

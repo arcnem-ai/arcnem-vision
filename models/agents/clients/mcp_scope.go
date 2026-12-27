@@ -118,27 +118,27 @@ func SignRecordedLinks(ctx context.Context, delta map[string]any) error {
 	return nil
 }
 
-func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]any) (map[string]any, error) {
+// authorizeMCPToolCall returns the arguments that a call may use and the
+// organization of the run.
+func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]any) (map[string]any, string, error) {
 	scope, ok := ctx.Value(mcpScopeKey{}).(mcpExecutionScope)
 	if !ok || scope.db == nil || scope.organizationID == "" || scope.projectID == "" || len(scope.documentIDs) == 0 {
-		return nil, fmt.Errorf("MCP tool call requires a trusted workflow execution scope")
+		return nil, "", fmt.Errorf("MCP tool call requires a trusted workflow execution scope")
 	}
 	rows, err := scope.authorizedDocuments(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	allowedDocuments := make(map[string]bool, len(rows))
 	allowedDescriptions := make(map[string]bool, len(rows))
-	documentsByID := make(map[string]authorizedMCPDocument, len(rows))
 	for _, row := range rows {
 		allowedDocuments[row.DocumentID] = true
-		documentsByID[row.DocumentID] = row
 		if row.DescriptionID != nil {
 			allowedDescriptions[*row.DescriptionID] = true
 		}
 	}
 	if len(allowedDocuments) == 0 {
-		return nil, fmt.Errorf("workflow has no accessible documents")
+		return nil, "", fmt.Errorf("workflow has no accessible documents")
 	}
 
 	guarded := maps.Clone(args)
@@ -157,19 +157,19 @@ func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]
 	case "create_document_embedding", "create_document_description", "create_document_segmentation", "create_document_ocr", "find_similar_documents":
 		requiredField = "document_id"
 		if err := requireID(requiredField, allowedDocuments); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	case "create_description_embedding", "find_similar_descriptions":
 		requiredField = "document_description_id"
 		if err := requireID(requiredField, allowedDescriptions); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	case "search_documents_in_scope", "browse_documents_in_scope", "read_document_context":
 		documentIDs := append([]string(nil), scope.documentIDs...)
 		if requested, ok := guarded["scope"].(map[string]any); ok && requested["document_ids"] != nil {
 			ids, err := authorizedMCPIDs(requested["document_ids"], allowedDocuments)
 			if err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			if len(ids) > 0 {
 				documentIDs = ids
@@ -178,10 +178,10 @@ func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]
 		if toolName == "read_document_context" {
 			ids, err := authorizedMCPIDs(guarded["document_ids"], allowedDocuments)
 			if err != nil {
-				return nil, err
+				return nil, "", err
 			}
 			if len(ids) == 0 {
-				return nil, fmt.Errorf("read_document_context requires document_ids")
+				return nil, "", fmt.Errorf("read_document_context requires document_ids")
 			}
 			guarded["document_ids"] = ids
 			// Use the validated request as the scope as well, so a caller-supplied
@@ -189,27 +189,16 @@ func authorizeMCPToolCall(ctx context.Context, toolName string, args map[string]
 			documentIDs = ids
 		}
 		guarded["scope"] = map[string]any{
-			"organization_id": scope.organizationID,
-			"project_ids":     []string{scope.projectID},
-			"document_ids":    documentIDs,
+			"project_ids":  []string{scope.projectID},
+			"document_ids": documentIDs,
 		}
 	default:
-		return nil, fmt.Errorf("MCP tool %q has no workflow authorization rule", toolName)
+		return nil, "", fmt.Errorf("MCP tool %q has no workflow authorization rule", toolName)
 	}
-	if toolName == "create_document_embedding" || toolName == "create_document_ocr" || toolName == "create_document_segmentation" {
-		if scope.s3 == nil {
-			return nil, fmt.Errorf("image tool requires trusted storage configuration")
-		}
-		document := documentsByID[guarded["document_id"].(string)]
-		// The image source must match the authorized document, not a URL supplied
-		// by graph configuration, initial state, or model output.
-		imageURL, err := scope.signDocument(ctx, document)
-		if err != nil {
-			return nil, fmt.Errorf("prepare authorized document URL: %w", err)
-		}
-		guarded["temp_url"] = imageURL
-	}
-	return guarded, nil
+	// Workflows map the address of the picture, but the service takes it from the
+	// document's row.
+	delete(guarded, "temp_url")
+	return guarded, scope.organizationID, nil
 }
 
 func authorizedMCPIDs(value any, allowed map[string]bool) ([]string, error) {

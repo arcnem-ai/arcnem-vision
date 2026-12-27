@@ -64,9 +64,9 @@ func TestToolErrorsNameTheReasonOfTheProvider(t *testing.T) {
 			mcp.AddTool(server, &mcp.Tool{Name: "segment"}, func(context.Context, *mcp.CallToolRequest, map[string]any) (*mcp.CallToolResult, map[string]any, error) {
 				return nil, nil, callErr
 			})
-			api := httptest.NewServer(newStreamableHTTPHandler(server))
+			api := httptest.NewServer(newStreamableHTTPHandler(server, testToken))
 			t.Cleanup(api.Close)
-			session, err := mcp.NewClient(&mcp.Implementation{Name: "agents", Version: "1"}, nil).Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: api.URL}, nil)
+			session, err := mcp.NewClient(&mcp.Implementation{Name: "agents", Version: "1"}, nil).Connect(t.Context(), withToken(api.URL), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -119,12 +119,12 @@ export async function searchServiceDocuments(
 	}
 	try {
 		const response = await getApiMcpClient().callTool<unknown>(
+			scope.organizationId,
 			"search_documents_in_scope",
 			{
 				query: input.query,
 				limit: input.limit ?? 5,
 				scope: {
-					organization_id: scope.organizationId,
 					project_ids: [scope.projectId],
 					...(input.documentIds ? { document_ids: input.documentIds } : {}),
 				},
@@ -165,14 +165,17 @@ export async function readServiceDocumentContext(
 		);
 	try {
 		const parsed = readDocumentContextOutputSchema.parse(
-			await getApiMcpClient().callTool<unknown>("read_document_context", {
-				document_ids: [documentId],
-				scope: {
-					organization_id: scope.organizationId,
-					project_ids: [scope.projectId],
+			await getApiMcpClient().callTool<unknown>(
+				scope.organizationId,
+				"read_document_context",
+				{
 					document_ids: [documentId],
+					scope: {
+						project_ids: [scope.projectId],
+						document_ids: [documentId],
+					},
 				},
-			}),
+			),
 		);
 		if (
 			parsed.documents.some(

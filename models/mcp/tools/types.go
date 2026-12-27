@@ -9,7 +9,6 @@ type EmbeddingModelInput struct {
 
 type CreateDocumentEmbeddingInput struct {
 	DocumentID string `json:"document_id"`
-	TempURL    string `json:"temp_url"`
 	EmbeddingModelInput
 }
 
@@ -42,7 +41,6 @@ type CreateDocumentDescriptionOutput struct {
 
 type CreateDocumentSegmentationInput struct {
 	DocumentID    string         `json:"document_id"`
-	TempURL       string         `json:"temp_url"`
 	ModelProvider string         `json:"model_provider"`
 	ModelName     string         `json:"model_name"`
 	ModelVersion  string         `json:"model_version"`
@@ -58,7 +56,6 @@ type CreateDocumentSegmentationOutput struct {
 
 type CreateDocumentOCRInput struct {
 	DocumentID    string         `json:"document_id"`
-	TempURL       string         `json:"temp_url"`
 	ModelProvider string         `json:"model_provider"`
 	ModelName     string         `json:"model_name"`
 	ModelVersion  string         `json:"model_version"`
@@ -92,7 +89,8 @@ type SimilarMatch struct {
 }
 
 type ChatDocumentScope struct {
-	OrganizationID       string   `json:"organization_id"`
+	// The signed organization of the call, never an argument.
+	OrganizationID       string   `json:"-"`
 	ProjectIDs           []string `json:"project_ids,omitempty"`
 	APIKeyIDs            []string `json:"api_key_ids,omitempty"`
 	DocumentIDs          []string `json:"document_ids,omitempty"`

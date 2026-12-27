@@ -18,6 +18,9 @@ func RegisterFindSimilarDocuments(server *mcp.Server) error {
 		Name:        "find_similar_documents",
 		Description: "Find documents with similar embeddings of one model using cosine distance. Uses CLIP unless a model is given.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input FindSimilarDocumentsInput) (*mcp.CallToolResult, FindSimilarOutput, error) {
+		if _, err := findDocument(ctx, db, input.DocumentID); err != nil {
+			return nil, FindSimilarOutput{}, err
+		}
 		model, err := findEmbeddingModel(db.WithContext(ctx), input.EmbeddingModelInput)
 		if err != nil {
 			return nil, FindSimilarOutput{}, err

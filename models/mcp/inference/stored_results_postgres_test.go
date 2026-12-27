@@ -20,6 +20,7 @@ import (
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	"github.com/arcnem-ai/arcnem-vision/models/mcp/tools"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/internalauth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
 )
@@ -123,7 +124,7 @@ func (f *fakeHosts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.stored[r.URL.Path] = string(body)
 			f.mu.Unlock()
 			w.Header().Set("ETag", `"etag-1"`)
-		case r.URL.Path == "/source.jpg":
+		case strings.HasPrefix(r.URL.Path, "/bucket/") && strings.HasSuffix(r.URL.Path, ".jpg"):
 			w.Header().Set("Content-Type", "image/jpeg")
 			_, _ = w.Write(f.jpeg)
 		default:
@@ -193,7 +194,7 @@ func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // startFakeHosts sends the tools' requests to a fake server and their rows to
 // databaseURL.
-func startFakeHosts(t *testing.T, databaseURL string) (*fakeHosts, string) {
+func startFakeHosts(t *testing.T, databaseURL string) *fakeHosts {
 	t.Helper()
 	var source bytes.Buffer
 	if err := jpeg.Encode(&source, image.NewRGBA(image.Rect(0, 0, 8, 6)), nil); err != nil {
@@ -220,13 +221,13 @@ func startFakeHosts(t *testing.T, databaseURL string) (*fakeHosts, string) {
 	} {
 		t.Setenv(name, value)
 	}
-	return hosts, server.URL
+	return hosts
 }
 
 // newToolsDatabase makes a schema with the tables of the image tools, and sends
 // the tools' requests to a fake server. NewPGClient connects once per process, so
 // every test here uses this schema.
-func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts, string) {
+func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts) {
 	t.Helper()
 	databaseURL := os.Getenv("TEST_DATABASE_URL")
 	if databaseURL == "" {
@@ -237,7 +238,7 @@ func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts,
 		separator = "&"
 	}
 
-	hosts, serverURL := startFakeHosts(t, databaseURL+separator+"search_path="+testSchema)
+	hosts := startFakeHosts(t, databaseURL+separator+"search_path="+testSchema)
 	db, err := dbclient.NewPGClient()
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +268,7 @@ func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts,
 	for _, statement := range toolMigrations(t) {
 		exec(statement)
 	}
-	return db, exec, hosts, serverURL
+	return db, exec, hosts
 }
 
 var toolStatement = regexp.MustCompile(`"document_(ocr_results|segmentations)".*"idempotency_key"|ALTER TABLE "document_(ocr_results|segmentations)" ADD (COLUMN|CONSTRAINT "[a-z_]*agent_graph_run_id)|CREATE TABLE "model_inference_calls"`)
@@ -300,7 +301,7 @@ func toolMigrations(t *testing.T) (statements []string) {
 // the providers moved behind this package. They must not change with the rows'
 // adapter names, so the check runs with the rows of both sides of the release.
 func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
-	db, exec, hosts, serverURL := newToolsDatabase(t)
+	db, exec, hosts := newToolsDatabase(t)
 	session := connectTools(t)
 	for _, rows := range []string{"rows as they are today", "rows after the migration"} {
 		t.Run(rows, func(t *testing.T) {
@@ -318,19 +319,33 @@ func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
 			}
 			exec("INSERT INTO documents (id, bucket, object_key, content_type, etag, size_bytes, last_modified_at, visibility, organization_id, project_id) VALUES (?, 'bucket', 'source.jpg', 'image/jpeg', 'e', 1, now(), 'org', ?, ?)",
 				testDocumentID, testDocumentID, testDocumentID)
-			checkStoredResults(t, db, session, hosts, serverURL)
+			checkStoredResults(t, db, session, hosts)
 		})
 	}
 }
 
+const testToken = internalauth.Token("test-token-test-token-test-token-1")
+
+// connectTools calls the tools for the organization of the test documents.
 func connectTools(t *testing.T) *mcp.ClientSession {
 	t.Helper()
+	return connectToolsAs(t, testToken.SignOrganization(testDocumentID))
+}
+
+// connectToolsAs sends signed as the organization of every call.
+func connectToolsAs(t *testing.T, signed string) *mcp.ClientSession {
+	t.Helper()
 	server := mcp.NewServer(&mcp.Implementation{Name: "test-server", Version: "1.0.0"}, nil)
+	server.AddReceivingMiddleware(tools.WithOrganization(testToken))
 	for _, register := range []func(*mcp.Server) error{
 		tools.RegisterCreateDocumentEmbedding,
 		tools.RegisterCreateDescriptionEmbedding,
 		tools.RegisterCreateDocumentOCR,
 		tools.RegisterCreateDocumentSegmentation,
+		tools.RegisterCreateDocumentDescription,
+		tools.RegisterFindSimilarDocuments,
+		tools.RegisterFindSimilarDescriptions,
+		tools.RegisterReadDocumentContext,
 	} {
 		if err := register(server); err != nil {
 			t.Fatal(err)
@@ -340,8 +355,19 @@ func connectTools(t *testing.T) *mcp.ClientSession {
 	if _, err := server.Connect(context.Background(), serverSide, nil); err != nil {
 		t.Fatal(err)
 	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil).
-		Connect(context.Background(), clientSide, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+	client.AddSendingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if params, ok := req.GetParams().(*mcp.CallToolParams); ok {
+				if params.Meta == nil {
+					params.Meta = mcp.Meta{}
+				}
+				params.Meta[internalauth.OrganizationMeta] = signed
+			}
+			return next(ctx, method, req)
+		}
+	})
+	session, err := client.Connect(context.Background(), clientSide, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,11 +375,11 @@ func connectTools(t *testing.T) *mcp.ClientSession {
 	return session
 }
 
-func checkStoredResults(t *testing.T, db *gorm.DB, session *mcp.ClientSession, hosts *fakeHosts, serverURL string) {
+func checkStoredResults(t *testing.T, db *gorm.DB, session *mcp.ClientSession, hosts *fakeHosts) {
 	const fileURL = `"https://api.replicate.com/v1/files/file-1"`
 	imageTool := func(model string, params map[string]any) map[string]any {
 		arguments := map[string]any{
-			"document_id": testDocumentID, "temp_url": serverURL + "/source.jpg",
+			"document_id":    testDocumentID,
 			"model_provider": "REPLICATE", "model_name": storedModels[model].name, "model_version": storedModels[model].version,
 		}
 		if params != nil {
@@ -373,7 +399,7 @@ func checkStoredResults(t *testing.T, db *gorm.DB, session *mcp.ClientSession, h
 	}{
 		{
 			"image embedding", "create_document_embedding", "clip",
-			map[string]any{"document_id": testDocumentID, "temp_url": serverURL + "/source.jpg"},
+			map[string]any{"document_id": testDocumentID},
 			[]string{"upload", `/v1/models/openai/clip/predictions wait=wait=60 {"input":{"image":` + fileURL + `}}`, "delete"},
 			"SELECT e.embedding_dim || e.embedding FROM document_embeddings e JOIN models m ON m.id = e.model_id WHERE m.name = ?",
 			"768" + vector,

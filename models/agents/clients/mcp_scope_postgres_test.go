@@ -76,28 +76,31 @@ func TestMCPExecutionScopePostgres(t *testing.T) {
 	}
 	ctx := ContextWithMCPExecutionScope(context.Background(), tx, nil, org, project, ids[:1])
 	for _, id := range ids[:3] {
-		if _, err := authorizeMCPToolCall(ctx, "create_document_description", map[string]any{"document_id": id}); err != nil {
+		if _, _, err := authorizeMCPToolCall(ctx, "create_document_description", map[string]any{"document_id": id}); err != nil {
 			t.Fatalf("selected root/descendant rejected: %v", err)
 		}
 	}
 	for _, id := range ids[3:] {
-		if _, err := authorizeMCPToolCall(ctx, "create_document_description", map[string]any{"document_id": id}); err == nil {
+		if _, _, err := authorizeMCPToolCall(ctx, "create_document_description", map[string]any{"document_id": id}); err == nil {
 			t.Fatal("foreign, other-project, or unselected document accepted")
 		}
 	}
-	if _, err := authorizeMCPToolCall(ctx, "create_description_embedding", map[string]any{"document_description_id": childDescription}); err != nil {
+	if _, _, err := authorizeMCPToolCall(ctx, "create_description_embedding", map[string]any{"document_description_id": childDescription}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authorizeMCPToolCall(ctx, "create_description_embedding", map[string]any{"document_description_id": foreignDescription}); err == nil {
+	if _, _, err := authorizeMCPToolCall(ctx, "create_description_embedding", map[string]any{"document_description_id": foreignDescription}); err == nil {
 		t.Fatal("foreign description accepted")
 	}
-	guarded, err := authorizeMCPToolCall(ctx, "read_document_context", map[string]any{
+	guarded, organization, err := authorizeMCPToolCall(ctx, "read_document_context", map[string]any{
 		"document_ids": []string{ids[0]}, "scope": map[string]any{"organization_id": other, "project_ids": []string{other}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(guarded["scope"], map[string]any{"organization_id": org, "project_ids": []string{project}, "document_ids": ids[:1]}) {
+	if !reflect.DeepEqual(guarded["scope"], map[string]any{"project_ids": []string{project}, "document_ids": ids[:1]}) {
 		t.Fatal("caller scope was not replaced")
+	}
+	if organization != org {
+		t.Fatalf("the call is for the organization %s, want the run's", organization)
 	}
 }
