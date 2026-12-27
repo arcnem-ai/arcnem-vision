@@ -28,7 +28,7 @@ func newWriteOnceTest(t *testing.T) *writeOnceTest {
 	w := &writeOnceTest{t: t, db: db, exec: exec, session: connectTools(t), hosts: hosts}
 	for _, name := range []string{"lang", "deepseek"} {
 		model := storedModels[name]
-		w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, ?, ?::jsonb)", model.name, model.version, model.modelType, model.migrated)
+		w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, ?, ?::jsonb)", model.name, model.version, model.modelType, model.config)
 	}
 	for _, id := range []string{testDocumentID, testDescriptionID} {
 		w.exec("INSERT INTO documents (id, bucket, object_key, content_type, etag, size_bytes, last_modified_at, visibility, organization_id, project_id) VALUES (?, 'bucket', ?, 'image/jpeg', 'e', 1, now(), 'org', ?, ?)",
@@ -281,7 +281,7 @@ func TestAnUnknownRunDoesNotLoseTheResultPostgres(t *testing.T) {
 func TestFindingsDoNotLoseTheResultPostgres(t *testing.T) {
 	w := newWriteOnceTest(t)
 	dots := storedModels["dots"]
-	w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'ocr', ?::jsonb)", dots.name, dots.version, dots.migrated)
+	w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'ocr', ?::jsonb)", dots.name, dots.version, dots.config)
 	w.exec("INSERT INTO agent_graph_runs (id) VALUES (?)", testRunID)
 	withDots := func(params *mcp.CallToolParams) {
 		arguments := params.Arguments.(map[string]any)

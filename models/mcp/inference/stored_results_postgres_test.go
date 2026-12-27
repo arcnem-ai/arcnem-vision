@@ -32,39 +32,32 @@ const (
 	testSchema = "image_tools_stored_results"
 )
 
-// storedModel is a model row. Today is its config before the model-inference-adapters
-// migration and migrated its config after it.
 type storedModel struct {
 	name, version, modelType string
 	embeddingDim             any
-	today, migrated          string
+	config                   string
 }
 
 var storedModels = map[string]storedModel{
 	"clip": {
 		name: "openai/clip", modelType: "embedding", embeddingDim: 768,
-		today:    `{}`,
-		migrated: `{"embedding_adapter":"replicate_clip"}`,
+		config: `{"embedding_adapter":"replicate_clip"}`,
 	},
 	"semantic": {
 		name: "cjwbw/semantic-segment-anything", version: "v-semantic", modelType: "segmentation",
-		today:    `{"input_image_field":"image","input_defaults":{"output_json":true},"result_path":"json_out","result_source":"url_json","output_image_path":"img_out"}`,
-		migrated: `{"input_image_field":"image","input_defaults":{"output_json":true},"result_path":"json_out","result_source":"url_json","output_image_path":"img_out","segmentation_adapter":"replicate_segmentation"}`,
+		config: `{"input_image_field":"image","input_defaults":{"output_json":true},"result_path":"json_out","result_source":"url_json","output_image_path":"img_out","segmentation_adapter":"replicate_segmentation"}`,
 	},
 	"lang": {
 		name: "tmappdev/lang-segment-anything", version: "v-lang", modelType: "segmentation",
-		today:    `{"input_image_field":"image","input_defaults":{},"result_path":"$","result_source":"raw","output_image_path":"$"}`,
-		migrated: `{"input_image_field":"image","input_defaults":{},"result_path":"$","result_source":"raw","output_image_path":"$","segmentation_adapter":"replicate_segmentation"}`,
+		config: `{"input_image_field":"image","input_defaults":{},"result_path":"$","result_source":"raw","output_image_path":"$","segmentation_adapter":"replicate_segmentation"}`,
 	},
 	"deepseek": {
 		name: "lucataco/deepseek-ocr", version: "v-deepseek", modelType: "ocr",
-		today:    `{"input_image_field":"image","input_defaults":{"task_type":"Convert to Markdown"},"ocr_adapter":"deepseek_markdown"}`,
-		migrated: `{"input_image_field":"image","input_defaults":{"task_type":"Convert to Markdown"},"ocr_adapter":"deepseek_markdown","text_reader_adapter":"replicate_deepseek_markdown"}`,
+		config: `{"input_image_field":"image","input_defaults":{"task_type":"Convert to Markdown"},"text_reader_adapter":"replicate_deepseek_markdown"}`,
 	},
 	"dots": {
 		name: "mind-ware/dots-ocr-with-confidence", version: "v-dots", modelType: "ocr",
-		today:    `{"input_image_field":"image","input_defaults":{"return_confidence":true,"confidence_threshold":0.7},"ocr_adapter":"dots_confidence"}`,
-		migrated: `{"input_image_field":"image","input_defaults":{"return_confidence":true,"confidence_threshold":0.7},"ocr_adapter":"dots_confidence","text_reader_adapter":"replicate_dots_confidence"}`,
+		config: `{"input_image_field":"image","input_defaults":{"return_confidence":true,"confidence_threshold":0.7},"text_reader_adapter":"replicate_dots_confidence"}`,
 	},
 }
 
@@ -298,30 +291,19 @@ func toolMigrations(t *testing.T) (statements []string) {
 }
 
 // The expected calls and rows below are what the tools sent and stored before
-// the providers moved behind this package. They must not change with the rows'
-// adapter names, so the check runs with the rows of both sides of the release.
+// the providers moved behind this package.
 func TestToolsStoreTheSameResultsPostgres(t *testing.T) {
 	db, exec, hosts := newToolsDatabase(t)
 	session := connectTools(t)
-	for _, rows := range []string{"rows as they are today", "rows after the migration"} {
-		t.Run(rows, func(t *testing.T) {
-			hosts.t = t
-			exec("TRUNCATE models, documents, document_segmentations, document_ocr_results, document_embeddings, document_description_embeddings, model_inference_calls")
-			for _, model := range storedModels {
-				config := model.today
-				if rows != "rows as they are today" {
-					config = model.migrated
-				}
-				// A model can also have a row for another job, which must not be used.
-				exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'chat', '{}')", model.name, model.version)
-				exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', ?, ?, ?, ?, ?::jsonb)",
-					model.name, model.version, model.modelType, model.embeddingDim, config)
-			}
-			exec("INSERT INTO documents (id, bucket, object_key, content_type, etag, size_bytes, last_modified_at, visibility, organization_id, project_id) VALUES (?, 'bucket', 'source.jpg', 'image/jpeg', 'e', 1, now(), 'org', ?, ?)",
-				testDocumentID, testDocumentID, testDocumentID)
-			checkStoredResults(t, db, session, hosts)
-		})
+	for _, model := range storedModels {
+		// A model can also have a row for another job, which must not be used.
+		exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'chat', '{}')", model.name, model.version)
+		exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', ?, ?, ?, ?, ?::jsonb)",
+			model.name, model.version, model.modelType, model.embeddingDim, model.config)
 	}
+	exec("INSERT INTO documents (id, bucket, object_key, content_type, etag, size_bytes, last_modified_at, visibility, organization_id, project_id) VALUES (?, 'bucket', 'source.jpg', 'image/jpeg', 'e', 1, now(), 'org', ?, ?)",
+		testDocumentID, testDocumentID, testDocumentID)
+	checkStoredResults(t, db, session, hosts)
 }
 
 const testToken = internalauth.Token("test-token-test-token-test-token-1")

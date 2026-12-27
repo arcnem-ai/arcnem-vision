@@ -13,7 +13,7 @@ import (
 // the wrong length is recorded as a failed call and not stored.
 func TestEmbeddingsOfTwoModelsPostgres(t *testing.T) {
 	w := newWriteOnceTest(t)
-	w.exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', 'openai/clip', '', 'embedding', 768, ?::jsonb)", storedModels["clip"].migrated)
+	w.exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', 'openai/clip', '', 'embedding', 768, ?::jsonb)", storedModels["clip"].config)
 	w.exec(`INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('GOOGLE', 'gemini-embedding-2', '', 'embedding', 768,
 		'{"embedding_adapter":"google_embedding","price":[{"usd":0.5,"per":"image_token"},{"usd":0.25,"per":"text_token"}]}')`)
 	vector := "[" + strings.TrimSuffix(strings.Repeat("0.25,", 768), ",") + "]"

@@ -28,7 +28,7 @@ func text(value *string) string {
 func TestEveryModelCallIsRecordedPostgres(t *testing.T) {
 	const runID = "019f0000-0000-7000-8000-00000000000c"
 	w := newWriteOnceTest(t)
-	w.exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', 'openai/clip', '', 'embedding', 768, ?::jsonb)", storedModels["clip"].migrated)
+	w.exec("INSERT INTO models (provider, name, version, type, embedding_dim, config) VALUES ('REPLICATE', 'openai/clip', '', 'embedding', 768, ?::jsonb)", storedModels["clip"].config)
 
 	busy := func(times int) func(*http.Request) (int, string) {
 		return func(r *http.Request) (int, string) {
@@ -131,7 +131,7 @@ func TestEveryModelCallIsRecordedPostgres(t *testing.T) {
 func TestRecordedCallDetailsPostgres(t *testing.T) {
 	w := newWriteOnceTest(t)
 	dots := storedModels["dots"]
-	w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'ocr', ?::jsonb || '{\"price\":{\"usd\":0.25,\"per\":\"second\"}}')", dots.name, dots.version, dots.migrated)
+	w.exec("INSERT INTO models (provider, name, version, type, config) VALUES ('REPLICATE', ?, ?, 'ocr', ?::jsonb || '{\"price\":{\"usd\":0.25,\"per\":\"second\"}}')", dots.name, dots.version, dots.config)
 	arguments := map[string]any{
 		"document_id":    testDocumentID,
 		"model_provider": "REPLICATE", "model_name": dots.name, "model_version": dots.version,

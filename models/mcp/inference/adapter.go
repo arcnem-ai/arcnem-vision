@@ -29,10 +29,6 @@ type job struct {
 	modelType string
 	configKey string
 	providers map[string]string
-	// beforeMigration names the adapter of a row that has no configKey yet, or
-	// returns "". Migration model-inference-adapters writes the key, but the MCP service can start
-	// before the API's deploy has run it. Remove this one release later.
-	beforeMigration func(model *dbmodels.Model, config map[string]any) string
 }
 
 var segmentationJob = job{
@@ -41,12 +37,6 @@ var segmentationJob = job{
 	providers: map[string]string{
 		AdapterReplicateSegmentation: providerReplicate,
 		AdapterReplicateSAM3:         providerReplicate,
-	},
-	beforeMigration: func(model *dbmodels.Model, _ map[string]any) string {
-		if model.Provider == providerReplicate {
-			return AdapterReplicateSegmentation
-		}
-		return ""
 	},
 }
 
@@ -57,16 +47,6 @@ var textReaderJob = job{
 		AdapterReplicateDeepseekMarkdown: providerReplicate,
 		AdapterReplicateDotsConfidence:   providerReplicate,
 	},
-	beforeMigration: func(_ *dbmodels.Model, config map[string]any) string {
-		name, _ := config["ocr_adapter"].(string)
-		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "deepseek_markdown":
-			return AdapterReplicateDeepseekMarkdown
-		case "dots_confidence":
-			return AdapterReplicateDotsConfidence
-		}
-		return ""
-	},
 }
 
 var embeddingJob = job{
@@ -75,12 +55,6 @@ var embeddingJob = job{
 	providers: map[string]string{
 		AdapterReplicateCLIP:   providerReplicate,
 		AdapterGoogleEmbedding: providerGoogle,
-	},
-	beforeMigration: func(model *dbmodels.Model, _ map[string]any) string {
-		if model.Provider == providerReplicate && model.Name == "openai/clip" {
-			return AdapterReplicateCLIP
-		}
-		return ""
 	},
 }
 
@@ -98,9 +72,7 @@ func (j job) adapter(model *dbmodels.Model) (string, error) {
 
 	value, ok := config[j.configKey]
 	if !ok {
-		if value = j.beforeMigration(model, config); value == "" {
-			return "", fmt.Errorf("the config of model %s has no %s", modelLabel(model), j.configKey)
-		}
+		return "", fmt.Errorf("the config of model %s has no %s", modelLabel(model), j.configKey)
 	}
 	name, ok := value.(string)
 	if !ok || strings.TrimSpace(name) == "" {

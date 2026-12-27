@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0027` before you start the new API and agents.
+- Apply the migrations `0017` to `0028` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -16,7 +16,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - To use models through OpenRouter, set `OPENROUTER_API_KEY` on the agents, and on the API if chat or drafting uses them. `OPENROUTER_DATA_POLICY` on both limits which hosts may see your images and text; without it, the strictest value `zdr` applies. The catalog gains no models: add the ones you want in the workflow editor. A Railway deployment from the published template needs both settings on `vision-api` and `vision-agents`.
 - `bun run bootstrap`, which `deploy:prepare` runs, adds seven example workflows to the first organization of the installation. They run only when you use them. Archive the ones that you do not want; the bootstrap does not bring them back.
 - The first sweep closes old runs that never ended, and sends a `workflow.failed` webhook for those with an endpoint, at most 100 runs every 10 minutes. With a self-hosted Inngest server nothing needs to be registered by hand: the agents register the new functions when they start.
-- **Image models name their adapter.** Migration `0020` adds `segmentation_adapter`, `text_reader_adapter` or `embedding_adapter` to the config of the existing Replicate models. `text_reader_adapter` replaces `ocr_adapter`; its values are `replicate_deepseek_markdown` and `replicate_dots_confidence`. A segmentation, OCR or embedding model that you added yourself for another provider now fails; before, it was sent to Replicate.
+- **Image models name their adapter.** Migration `0020` adds `segmentation_adapter`, `text_reader_adapter` or `embedding_adapter` to the config of the existing Replicate models. Apply it before the new MCP service starts, which refuses a model without its name. `text_reader_adapter` replaces `ocr_adapter`; its values are `replicate_deepseek_markdown` and `replicate_dots_confidence`. A segmentation, OCR or embedding model that you added yourself for another provider now fails; before, it was sent to Replicate.
 - Migration `0021` adds generated text search columns with an index to `document_descriptions` and `document_ocr_results`. Reads and writes of these two tables wait while it runs, so expect a pause on a large database.
 - With `DOCUMENT_SEARCH_MODE=hybrid`, saving a description now makes one OpenAI embedding request. Set `lexical` to make none.
 - To use Gemini models, set `GEMINI_API_KEY` on the agents, and on the API if chat or drafting uses them. The catalog gains four `GOOGLE` chat models and the `GOOGLE` / `gemini-decision-2` decision model.
@@ -36,6 +36,15 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - Migration `0027` adds the nullable column `file_name` to `documents` and `presigned_uploads`, and the table `agent_graph_run_reviews`. It changes no rows. Apply it before the new API and MCP service start: on the old schema the new API cannot list pictures or runs, and the new MCP service cannot search or save masks.
 - **Published pictures have a new address (breaking).** `publicUrl` is now `/api/public/documents/:id` on the API, and `S3_PUBLIC_BASE_URL` is no longer read. Replace the addresses that you shared, and then turn off the public access of the bucket. Nothing does it for you, and no stored picture changes. Follow [Close a bucket that was public](server/packages/site/src/content/docs/guides/deploy-railway.md#close-a-bucket-that-was-public).
 - **Set `MCP_INTERNAL_TOKEN` before you deploy (breaking).** The API, the agents and the MCP service need the same value of at least 32 characters (`openssl rand -hex 32`) and refuse to start without it, or with the example value outside local development. For local Docker with the example value, add `ENVIRONMENT=local` to `.env.docker` of the agents and the MCP service. A Railway deployment from the published template needs it on `vision-api`, `vision-agents` and `vision-mcp`. Deploy the three together, and roll them back together: while an old and a new one run side by side, search, chat and the tools of workflow runs fail, and a run that fails in that time is started with **Run again**.
+- Migration `0028` removes the old key `ocr_adapter` from the models that have `text_reader_adapter`. The MCP service refuses a segmentation, OCR or embedding model without the name of its adapter. The models of the catalog have it; a model that you added yourself may not. After the migrations and before you start the new MCP service, list those models with this query, which writes nothing, and add the adapter to the config of each one that it returns:
+
+  ```sql
+  SELECT provider, name, version, type, config
+  FROM models
+  WHERE (lower(btrim(type)) = 'segmentation' AND NOT config ? 'segmentation_adapter')
+     OR (lower(btrim(type)) = 'ocr' AND NOT config ? 'text_reader_adapter')
+     OR (lower(btrim(type)) = 'embedding' AND provider <> 'OPENAI' AND NOT config ? 'embedding_adapter');
+  ```
 
 ### Added
 
@@ -107,6 +116,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Taking a picture back closes its public address.** The API checks on every request that a picture is published and then redirects to a signed link of 5 minutes. The local MinIO bucket has no anonymous reads.
 - **The internal MCP service checks its callers.** It answers only the API and the agents, which send `MCP_INTERNAL_TOKEN`. The organization of a tool call comes from a signed value, and each document and description must belong to it. The image tools take the address of a picture from the document; `temp_url` in a stored workflow stays valid and is not sent.
 - **Package updates.** Better Auth 1.7.31, the MCP TypeScript SDK 2.6, Hono 4.13.27, Zod 4.6.7, Vite 8.4 and undici 8.14.
+- **The adapter comes only from the model's record.** The MCP service no longer guesses it from the provider, the name of the model or `ocr_adapter`.
 
 ### Removed
 
