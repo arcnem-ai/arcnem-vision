@@ -132,6 +132,8 @@ func (e *OpenRouterError) hint() string {
 		return "a spending limit on " + key + " is used up"
 	case e.HTTPStatusCode == http.StatusNotFound:
 		return fmt.Sprintf("OpenRouter has no host for this model that can do what the request needs and follows %s=%s", openRouterDataPolicySetting, e.policy)
+	case e.HTTPStatusCode == http.StatusServiceUnavailable:
+		return fmt.Sprintf("the model's hosts are away, or no host follows %s=%s; try again later or choose another model", openRouterDataPolicySetting, e.policy)
 	}
 	return ""
 }
@@ -227,7 +229,7 @@ func (m *OpenRouterClient) GenerateContent(ctx context.Context, messages []llms.
 		response.ID, answer.Model, answer.Host, s.config.ReasoningEffort, response.Status, answer.InputTokens, answer.OutputTokens, cost,
 	)
 	// A reply the graph cannot use was still answered and paid for.
-	s.answers = append(s.answers, answer)
+	recordModelAnswer(ctx, answer)
 
 	if response.Status != string(openai.ResponseStatusCompleted) {
 		reason := ""

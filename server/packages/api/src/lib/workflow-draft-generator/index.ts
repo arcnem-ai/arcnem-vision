@@ -15,6 +15,7 @@ import { ServiceError } from "@/lib/service-error";
 import {
 	ChatModelConfigurationError,
 	type ChatModelProvider,
+	ChatModelUnavailableError,
 	createChatModel,
 	describeChatModelError,
 } from "../chat-model";
@@ -567,7 +568,7 @@ export async function generateWorkflowDraftFromDescription(input: {
 
 	const { provider, model } =
 		input.chatModel ??
-		reportConfigurationError(() =>
+		reportChatModelError(() =>
 			createChatModel(API_ENV_VAR.WORKFLOW_DRAFT_MODEL),
 		);
 
@@ -619,7 +620,7 @@ export async function generateWorkflowDraftFromDescription(input: {
 	const generated = await structuredModel
 		.invoke(messages)
 		.catch((error: unknown) =>
-			reportConfigurationError(() => {
+			reportChatModelError(() => {
 				throw describeChatModelError(error, provider);
 			}),
 		);
@@ -641,13 +642,16 @@ function preferDraftModel(
 	return [...models].sort((a, b) => rank(a) - rank(b));
 }
 
-// A missing setting or a missing or refused key is shown to the operator, who
-// can correct it. Its message names the setting and never holds the key.
-function reportConfigurationError<T>(run: () => T): T {
+// Shows the operator a missing setting or a missing or refused key, which they
+// can correct, and a provider that is away. The messages never hold the key.
+function reportChatModelError<T>(run: () => T): T {
 	try {
 		return run();
 	} catch (error) {
-		if (error instanceof ChatModelConfigurationError)
+		if (
+			error instanceof ChatModelConfigurationError ||
+			error instanceof ChatModelUnavailableError
+		)
 			throw new ServiceError(502, error.message);
 		throw error;
 	}

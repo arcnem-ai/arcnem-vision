@@ -1,5 +1,6 @@
 export * from "./auth/api-keys";
 export * from "./auth/auth-feature-flags";
+export * from "./auth/organization-roles";
 export * from "./contracts/dashboard";
 export * from "./contracts/document-chat";
 export * from "./contracts/json";

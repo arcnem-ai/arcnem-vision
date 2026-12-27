@@ -66,7 +66,8 @@ export function WorkflowCanvasInspector({
 	onChangeDescription: (value: string) => void;
 	onChangeEntryNode: (value: string) => void;
 	onChangeTemplateVisibility: (value: WorkflowTemplateVisibility) => void;
-	onAddModel: (model: WorkflowModelOption) => void;
+	/** Null when the person may not add a model. */
+	onAddModel: ((model: WorkflowModelOption) => void) | null;
 	onChangeSelectedNode: (changes: Partial<EditorNode>) => void;
 	onRemoveEdge: (edgeKey: string) => void;
 	onAddEdgeToEnd: (fromNode: string) => void;

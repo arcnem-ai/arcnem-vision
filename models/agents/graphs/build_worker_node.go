@@ -122,9 +122,6 @@ func BuildWorkerNode(snapshotNode *SnapshotNode, modelClient any, mcpClient *cli
 			if outputKey != nil {
 				delta[*outputKey] = output
 			}
-			if err := recordModelAnswers(ctx, snapshotNode, delta); err != nil {
-				return nil, fmt.Errorf("worker node %q: %w", snapshotNode.Node.NodeKey, err)
-			}
 			return delta, nil
 		},
 	}, nil
@@ -235,11 +232,7 @@ func BuildSupervisorMemberWorkerNode(snapshotNode *SnapshotNode, modelClient any
 				nodeKey, len(outputMessages),
 			)
 
-			delta := map[string]any{"messages": outputMessages}
-			if err := recordModelAnswers(ctx, snapshotNode, delta); err != nil {
-				return nil, fmt.Errorf("member worker %q: %w", nodeKey, err)
-			}
-			return delta, nil
+			return map[string]any{"messages": outputMessages}, nil
 		},
 	}, nil
 }

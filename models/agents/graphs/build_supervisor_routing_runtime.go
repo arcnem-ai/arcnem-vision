@@ -11,7 +11,6 @@ import (
 )
 
 type supervisorRouter struct {
-	snapshotNode *SnapshotNode
 	nodeKey      string
 	inputKey     *string
 	outputKey    *string
@@ -33,7 +32,6 @@ func newSupervisorRouter(snapshotNode *SnapshotNode, cfg supervisorConfig, model
 	options = append(options, "FINISH")
 
 	return supervisorRouter{
-		snapshotNode: snapshotNode,
 		nodeKey:      snapshotNode.Node.NodeKey,
 		inputKey:     snapshotNode.Node.InputKey,
 		outputKey:    snapshotNode.Node.OutputKey,
@@ -83,10 +81,6 @@ func (r supervisorRouter) route(ctx context.Context, state map[string]any) (map[
 
 	delta, err := r.buildDelta(state, iteration, next, initialHumanMessage)
 	if err != nil {
-		return nil, r.wrapRouteError(iteration, err)
-	}
-
-	if err := recordModelAnswers(ctx, r.snapshotNode, delta); err != nil {
 		return nil, r.wrapRouteError(iteration, err)
 	}
 

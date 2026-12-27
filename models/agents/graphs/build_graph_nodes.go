@@ -3,6 +3,7 @@ package graphs
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	"github.com/smallnest/langgraphgo/graph"
@@ -134,34 +135,35 @@ func buildRoutingNodes(
 
 func addBuiltNodesToGraph(
 	g *graph.StateGraph[map[string]any],
+	agentGraphSnapshot *Snapshot,
 	builtNodes map[string]*NodeToAdd,
 	supervisors map[string]*supervisorInfo,
 	supervisorMembers map[string]string,
 ) {
-	for key, built := range builtNodes {
-		if _, isSupervisor := supervisors[key]; isSupervisor {
-			info := supervisors[key]
-			g.AddNodeWithTimeout(
-				built.Name,
-				built.Description,
-				built.Fn,
-				info.result.RoutingTimeout,
-			)
+	for _, node := range agentGraphSnapshot.Nodes {
+		key := node.Node.NodeKey
+		built, ok := builtNodes[key]
+		if !ok {
 			continue
 		}
 
-		if _, isMember := supervisorMembers[key]; isMember {
-			g.AddNodeWithTimeout(
-				built.Name,
-				built.Description,
-				built.Fn,
-				defaultMemberWorkerTimeout,
-			)
-			continue
+		run := built.Fn
+		if info, isSupervisor := supervisors[key]; isSupervisor {
+			run = withNodeTimeout(built, info.result.RoutingTimeout)
+		} else if _, isMember := supervisorMembers[key]; isMember {
+			run = withNodeTimeout(built, defaultMemberWorkerTimeout)
 		}
-
-		g.AddNode(built.Name, built.Description, built.Fn)
+		// Outside the timeout, so a step that ran out of time keeps its record.
+		g.AddNode(built.Name, built.Description, withModelRecord(node, run))
 	}
+}
+
+func withNodeTimeout(built *NodeToAdd, timeout time.Duration) nodeFunc {
+	return graph.NewTimeoutNode(graph.TypedNode[map[string]any]{
+		Name:        built.Name,
+		Description: built.Description,
+		Function:    built.Fn,
+	}, timeout).Execute
 }
 
 func graphNodeModelClient(snapshotNode *SnapshotNode, modelClients map[string]any) any {

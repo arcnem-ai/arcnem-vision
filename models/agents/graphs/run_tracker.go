@@ -3,8 +3,10 @@ package graphs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -197,6 +199,10 @@ func (t *RunTracker) OnEvent(_ context.Context, span *graph.TraceSpan) {
 		errorPayload := map[string]any{}
 		if span.Error != nil {
 			errorPayload["error"] = span.Error.Error()
+			var failure *nodeFailure
+			if errors.As(span.Error, &failure) {
+				maps.Copy(errorPayload, failure.record)
+			}
 		}
 		if span.State != nil {
 			errorPayload["state"] = span.State

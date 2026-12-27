@@ -55,7 +55,8 @@ func ContextWithExecutionID(ctx context.Context, executionID string) context.Con
 	return context.WithValue(ctx, executionIDContextKey{}, executionID)
 }
 
-// WithProviderRetry adds bounded transient retries and content-safe diagnostics to a model.
+// WithProviderRetry adds bounded transient retries and content-safe diagnostics to
+// a model, and keeps storage links out of what the model reads.
 func WithProviderRetry(model llms.Model, node string, provider string, modelName string) llms.Model {
 	return &retryingModel{
 		model:                model,
@@ -68,6 +69,9 @@ func (m *retryingModel) GenerateContent(
 	messages []llms.MessageContent,
 	options ...llms.CallOption,
 ) (*llms.ContentResponse, error) {
+	// Every node's request passes here, so no text or tool result can take a
+	// storage link to a provider.
+	messages = withoutStorageLinks(messages)
 	requestBytes, requestHash := messageFingerprint(messages)
 	return runProviderCall(ctx, m.providerCallMetadata, requestBytes, requestHash, func() (*llms.ContentResponse, error) {
 		return m.model.GenerateContent(ctx, messages, options...)
@@ -79,6 +83,7 @@ func (m *retryingModel) Call(
 	prompt string,
 	options ...llms.CallOption,
 ) (string, error) {
+	prompt = removeStorageLinks(prompt)
 	hash := sha256.Sum256([]byte(prompt))
 	return runProviderCall(ctx, m.providerCallMetadata, len(prompt), fmt.Sprintf("%x", hash), func() (string, error) {
 		return m.model.Call(ctx, prompt, options...)
@@ -178,6 +183,11 @@ func WithDeciderRetry(decider Decider, node string, provider string, modelName s
 }
 
 func (d *retryingDecider) Decide(ctx context.Context, request DecisionRequest) (*DecisionResult, error) {
+	request.Instructions = removeStorageLinks(request.Instructions)
+	request.Text = removeStorageLinks(request.Text)
+	if request.JSON != nil {
+		request.JSON = json.RawMessage(removeStorageLinks(string(request.JSON)))
+	}
 	requestBytes, requestHash := decisionFingerprint(request)
 	var lastErr error
 	result, err := runProviderCall(ctx, d.providerCallMetadata, requestBytes, requestHash, func() (*DecisionResult, error) {

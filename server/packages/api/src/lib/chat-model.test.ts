@@ -64,7 +64,6 @@ function start(
 	provider: ChatModelProvider,
 	setting: ChatModelSetting,
 	replies: Parameters<typeof startFakeProvider>[1],
-	maxRetries = 1,
 ) {
 	const { key, model } = PROVIDERS[provider];
 	// Only this provider's key exists, so nothing can fall back to another.
@@ -73,7 +72,10 @@ function start(
 	stops.push(fake.stop);
 	return {
 		fake,
-		chatModel: createChatModel(setting, { baseURL: fake.baseURL, maxRetries }),
+		chatModel: createChatModel(setting, {
+			baseURL: fake.baseURL,
+			retryDelayMs: 1,
+		}),
 	};
 }
 
@@ -305,6 +307,46 @@ describe.each(["OPENAI", "ANTHROPIC", "OPENROUTER"] as const)(
 			expect(fake.requests).toHaveLength(2);
 		});
 
+		test("chat and drafting stop after a few attempts and say what to do", async () => {
+			const [limited, away] = {
+				OPENAI: [
+					"OpenAI is limiting requests. Try again later.",
+					"OpenAI is not available. Try again later.",
+				],
+				ANTHROPIC: [
+					"Anthropic is limiting requests. Try again later.",
+					"Anthropic is not available. Try again later.",
+				],
+				OPENROUTER: [
+					"OpenRouter or the model's host is limiting requests. Try again later.",
+					"The model's hosts are not available through OpenRouter, or no host follows OPENROUTER_DATA_POLICY=zdr. Try again later or choose another model.",
+				],
+			}[provider];
+			for (const [status, expected] of [
+				[429, limited],
+				[503, away],
+			] as const) {
+				const replies = Array(9).fill({ status, message: "private" });
+				const chat = start(provider, "DOCUMENT_CHAT_MODEL", replies);
+				expect((await ask(chat.chatModel)).error).toBe(expected);
+				expect(chat.fake.requests).toHaveLength(4);
+
+				const drafting = start(provider, "WORKFLOW_DRAFT_MODEL", replies);
+				const error = await draft(drafting.chatModel).catch((error) => error);
+				expect(error).toBeInstanceOf(ServiceError);
+				expect(error.message).toBe(expected);
+				expect(drafting.fake.requests).toHaveLength(4);
+			}
+		});
+
+		test("a provider that cannot be reached is reported as away", async () => {
+			const { fake, chatModel } = start(provider, "DOCUMENT_CHAT_MODEL", []);
+			await fake.stop();
+			expect((await ask(chatModel)).error).toBe(
+				`${label} is not available. Try again later.`,
+			);
+		});
+
 		test("document chat continues after an answer that failed", async () => {
 			const { chatModel } = start(provider, "DOCUMENT_CHAT_MODEL", [
 				{ text: "Hello." },
@@ -355,7 +397,7 @@ describe.each(["OPENAI", "ANTHROPIC", "OPENROUTER"] as const)(
 			expect(sent).toContain(`Choose ${provider} worker models`);
 		});
 
-		test("the draft generator reports a refusal, a cut-off and a rate limit", async () => {
+		test("the draft generator reports a refusal and a cut-off", async () => {
 			const refused = start(provider, "WORKFLOW_DRAFT_MODEL", [
 				{ refusal: true },
 			]);
@@ -367,16 +409,6 @@ describe.each(["OPENAI", "ANTHROPIC", "OPENROUTER"] as const)(
 				{ truncated: '{"name":' },
 			]);
 			expect(draft(cut.chatModel)).rejects.toThrow("did not complete");
-
-			const limited = start(
-				provider,
-				"WORKFLOW_DRAFT_MODEL",
-				[{ status: 429, message: "slow down" }],
-				0,
-			);
-			const error = await draft(limited.chatModel).catch((error) => error);
-			expect(error).not.toBeInstanceOf(ServiceError);
-			expect(error.status).toBe(429);
 		});
 	},
 );
@@ -476,21 +508,10 @@ describe("OpenRouter", () => {
 			{ raw: { status: "failed", error_type: "provider_unavailable" } },
 			{ raw: { error: { code: 502, message: "away" } } },
 		].map((away) => chat(away, { text: "Hello." }));
-		const away = { status: 503, message: "private" };
-		const lost = chat(away, away);
-		// Together, because each waits before it tries again.
-		const [error, ...answers] = await Promise.all([
-			ask(lost.chatModel).then((result) => result.error),
-			...recovered.map(({ chatModel }) =>
-				ask(chatModel).then((result) => result.answer.trim()),
-			),
-		]);
-		expect(error).toBe(
-			"The model's host is not available through OpenRouter. Try again later.",
-		);
-		expect(answers).toEqual(["Hello.", "Hello.", "Hello."]);
-		for (const { fake } of [lost, ...recovered])
+		for (const { fake, chatModel } of recovered) {
+			expect((await ask(chatModel)).answer.trim()).toBe("Hello.");
 			expect(fake.requests).toHaveLength(2);
+		}
 	});
 
 	test("a draft cannot use a model that cannot do what its node needs", async () => {

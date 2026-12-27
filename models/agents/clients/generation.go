@@ -3,6 +3,8 @@ package clients
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/tmc/langchaingo/llms"
@@ -65,8 +67,6 @@ type generationSession struct {
 	responsesInput  []any
 	anthropicSystem []anthropic.TextBlockParam
 	anthropicTurns  []anthropic.MessageParam
-
-	answers []ModelAnswer
 }
 
 // ModelAnswer says who answered one model call, for a provider that passes
@@ -80,13 +80,38 @@ type ModelAnswer struct {
 	CostUSD *float64 `json:"cost_usd,omitempty"`
 }
 
-// ModelAnswers returns what WithGeneration's conversation recorded so far. It is
-// empty for a provider that answers itself.
-func ModelAnswers(ctx context.Context) []ModelAnswer {
-	if s, ok := ctx.Value(generationContextKey{}).(*generationSession); ok {
-		return s.answers
+type modelAnswersContextKey struct{}
+
+// modelAnswerLog has a lock because a node that timed out can still be running
+// when its answers are read.
+type modelAnswerLog struct {
+	mu      sync.Mutex
+	answers []ModelAnswer
+}
+
+// WithModelAnswers starts a record of the model calls made with the context.
+func WithModelAnswers(ctx context.Context) context.Context {
+	return context.WithValue(ctx, modelAnswersContextKey{}, &modelAnswerLog{})
+}
+
+func recordModelAnswer(ctx context.Context, answer ModelAnswer) {
+	if record, ok := ctx.Value(modelAnswersContextKey{}).(*modelAnswerLog); ok {
+		record.mu.Lock()
+		defer record.mu.Unlock()
+		record.answers = append(record.answers, answer)
 	}
-	return nil
+}
+
+// ModelAnswers returns what was recorded since WithModelAnswers. It is empty for
+// a provider that answers itself.
+func ModelAnswers(ctx context.Context) []ModelAnswer {
+	record, ok := ctx.Value(modelAnswersContextKey{}).(*modelAnswerLog)
+	if !ok {
+		return nil
+	}
+	record.mu.Lock()
+	defer record.mu.Unlock()
+	return slices.Clone(record.answers)
 }
 
 // WithGeneration starts one sequential model/tool conversation. Each invocation

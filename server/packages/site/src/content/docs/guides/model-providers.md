@@ -57,7 +57,9 @@ One OpenRouter key runs models of many companies. The catalog starts with none o
 2. Enter the model's ID from [openrouter.ai/models](https://openrouter.ai/models), such as `mistralai/mistral-5-flash`.
 3. Select the model on the node.
 
-A model you add is available to every organization of the installation. Adding it needs no key; running it needs `OPENROUTER_API_KEY` on the agents.
+Only an owner or admin of an organization can add a model. Other members do not see the form, but can use a model that is there. A model you add is available to every organization of the installation. Adding it needs no key; running it needs `OPENROUTER_API_KEY` on the agents.
+
+Every organization's runs are paid from the account of that key, so set a spending limit on the key in OpenRouter. With `AUTH_ENABLE_ORGANIZATION_CREATION=true`, any user can create an organization, become its owner, and add models.
 
 The dashboard asks OpenRouter what each host of the model can do and stores the answer with the model. A node's model list only has models that can do what the node needs:
 
@@ -71,9 +73,9 @@ The dashboard asks OpenRouter what each host of the model can do and stores the 
 
 One host must do all of it, except that image input counts for the whole model. Saving a workflow and starting a run check the same rules. When OpenRouter's hosts change, or you change `OPENROUTER_DATA_POLICY`, add the model again to update what is stored.
 
-A step in the run details shows the model and the host that answered each call, the tokens, and the cost in US dollars when OpenRouter gives it. The record is in the run's state at `__model:<node_key>`.
+A step in the run details shows the model and the host that answered each call, the tokens, and the cost in US dollars when OpenRouter gives it. The record is in the run's state at `__model:<node_key>`. A step that failed or ran out of time has the record too, with the calls that were answered before the failure.
 
-An error says what to correct: no credit left, a spending limit that is used up, a refused key, or no host that fits the request and the data policy. A host that is away is tried again, as with the other providers.
+An error says what to correct: no credit left, a spending limit that is used up, a refused key, or no host that fits the request and the data policy. A host that is away is tried again, as with the other providers. OpenRouter gives the same status (503) when hosts are away and when no host follows the data policy, so that message names both.
 
 ## Where your images go
 
@@ -93,7 +95,7 @@ If no host fits, the request fails. It never goes to a host outside the policy.
 
 OpenRouter itself says that it does not keep prompts unless you opt in to logging, except for what its screening for child sexual abuse material flags. These are statements of OpenRouter and its hosts; Arcnem Vision cannot check them. If only one company may see your images, use its own API.
 
-Images are sent as data, never as links to your storage.
+Images are sent as data, never as links to your storage. When a text or a tool result holds a signed storage link, workflows replace it with `[link removed]` before a model reads it. The link stays in the workflow's state, where later steps use it.
 
 ## Chat and drafting
 
@@ -105,6 +107,8 @@ WORKFLOW_DRAFT_MODEL=OPENAI/gpt-4.1-mini
 ```
 
 With OpenRouter, the model part is the model's ID: `OPENROUTER/mistralai/mistral-5-flash`. Chat needs a model with tool calls and structured output, and drafting needs structured output. These two settings do not need the model in the catalog.
+
+When a provider limits requests or is away, chat and drafting try each model call up to four times, and start no attempt later than 20 seconds after the first. Then they say what happened.
 
 Generated drafts use models from the drafting model's provider unless the description asks for another.
 

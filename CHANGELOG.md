@@ -30,6 +30,10 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Decision answers table.** A predicate no longer shows its probability as a confidence.
 - **Provider errors.** A missing or refused provider key is reported by the name of its setting, by the agents, document chat and drafting.
 - **Model compatibility.** Worker and supervisor nodes accept OpenAI, Anthropic or OpenRouter chat models. Claude models are not available in decision nodes, because the Anthropic API returns no probabilities.
+- **Who adds models.** The model catalog is shared by all organizations of an installation. Adding an OpenRouter model needs the owner or admin role; other members can use the models that are there.
+- **Storage links and models.** A signed storage link in a text or a tool result is replaced with `[link removed]` before a worker, supervisor or decision model reads it. Workflow state keeps the link.
+- **Retries in chat and drafting.** Every provider gets up to four attempts within about 20 seconds, and then a message that says what happened. Before, the retries could take more than 90 seconds.
+- **Model answers of a failed step.** The model, host, tokens and cost of the calls that were answered are kept when a step fails or runs out of time.
 
 ## 0.3.0 (2026-12-19)
 

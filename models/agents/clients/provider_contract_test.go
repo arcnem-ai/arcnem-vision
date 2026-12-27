@@ -23,14 +23,16 @@ const contractKey = "test-secret-key"
 
 // Every worker and supervisor provider must pass the same contract.
 type providerFixture struct {
-	provider   string
-	keySetting string
-	path       string
-	imageJSON  string // how the test image appears in a request
-	toolCall   string // a reply that calls lookup
-	toolResult string // how the tool's answer appears in the next request
-	text       string // a reply that says "The total is 42."
-	refusal    string
+	// unavailableHint is what the provider's 503 can also mean.
+	unavailableHint string
+	provider        string
+	keySetting      string
+	path            string
+	imageJSON       string // how the test image appears in a request
+	toolCall        string // a reply that calls lookup
+	toolResult      string // how the tool's answer appears in the next request
+	text            string // a reply that says "The total is 42."
+	refusal         string
 }
 
 var providerFixtures = []providerFixture{
@@ -55,14 +57,15 @@ var providerFixtures = []providerFixture{
 		refusal:    `{"id":"msg_3","type":"message","role":"assistant","model":"m","content":[],"stop_reason":"refusal","stop_details":{"type":"refusal","category":"bio","explanation":"private reason"},"usage":{"input_tokens":11,"output_tokens":0}}`,
 	},
 	{
-		provider:   enums.ModelProviderOpenRouter,
-		keySetting: "OPENROUTER_API_KEY",
-		path:       "/responses",
-		imageJSON:  `"detail":"auto","image_url":"data:image/png;base64,`,
-		toolCall:   `{"id":"r1","status":"completed","output":[{"type":"function_call","id":"fc1","status":"completed","call_id":"call1","name":"lookup","arguments":"{\"input\":\"total\"}"}],"usage":{"input_tokens":11,"output_tokens":7}}`,
-		toolResult: `"call_id":"call1","output":"42"`,
-		text:       `{"id":"r2","status":"completed","output":[{"type":"message","id":"m1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The total is 42."}]}],"usage":{"input_tokens":11,"output_tokens":7}}`,
-		refusal:    `{"id":"r3","status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[{"type":"message","content":[{"type":"refusal","refusal":"private reason"}]}]}`,
+		provider:        enums.ModelProviderOpenRouter,
+		keySetting:      "OPENROUTER_API_KEY",
+		unavailableHint: ": the model's hosts are away, or no host follows OPENROUTER_DATA_POLICY=zdr; try again later or choose another model",
+		path:            "/responses",
+		imageJSON:       `"detail":"auto","image_url":"data:image/png;base64,`,
+		toolCall:        `{"id":"r1","status":"completed","output":[{"type":"function_call","id":"fc1","status":"completed","call_id":"call1","name":"lookup","arguments":"{\"input\":\"total\"}"}],"usage":{"input_tokens":11,"output_tokens":7}}`,
+		toolResult:      `"call_id":"call1","output":"42"`,
+		text:            `{"id":"r2","status":"completed","output":[{"type":"message","id":"m1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The total is 42."}]}],"usage":{"input_tokens":11,"output_tokens":7}}`,
+		refusal:         `{"id":"r3","status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[{"type":"message","content":[{"type":"refusal","refusal":"private reason"}]}]}`,
 	},
 }
 
@@ -173,7 +176,7 @@ func TestProviderContractFailures(t *testing.T) {
 			{"refusal", 200, fixture.refusal, 1, "provider request failed (status=refused)"},
 			{"rate_limit", 429, errorBody, 1, "provider request failed (status=429)"},
 			{"wrong_key", 401, errorBody, 1, "provider request failed (status=401): the provider refused the key in " + fixture.keySetting},
-			{"unavailable", 503, errorBody, providerCallMaxAttempts, "provider request failed (status=503)"},
+			{"unavailable", 503, errorBody, providerCallMaxAttempts, "provider request failed (status=503)" + fixture.unavailableHint},
 			{"overloaded", 529, errorBody, providerCallMaxAttempts, "provider request failed (status=529)"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
