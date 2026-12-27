@@ -32,8 +32,7 @@ import (
 const (
 	anthropicDefaultMaxTokens = 16000
 	// The API allows 10 MB of base64 text per image, which is 7.5 MB of data.
-	anthropicImageMaxBytes     = 7_500_000
-	anthropicImageMaxDimension = 8000
+	anthropicImageMaxBytes = 7_500_000
 )
 
 // AnthropicClient bridges the graph's model interface to the Messages API.
@@ -521,8 +520,7 @@ func anthropicImage(imageURL string) (anthropic.ContentBlockParamUnion, error) {
 		return none, &ModelResponseError{Status: modelInputUnsupported, Message: "Claude image is not valid base64"}
 	}
 	prepared, err := imageutil.PrepareImageBytes(data, mediaType, imageutil.PrepareOptions{
-		MaxBytes:                anthropicImageMaxBytes,
-		PassthroughMaxDimension: anthropicImageMaxDimension,
+		MaxBytes: anthropicImageMaxBytes,
 	})
 	if err != nil {
 		return none, &ModelResponseError{Status: modelInputUnsupported, Message: "image could not be resized to Claude's limits"}

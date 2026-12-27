@@ -3,6 +3,9 @@ package imageutil
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/gif"
@@ -11,6 +14,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +37,80 @@ func TestPrepareImageBytes_UnderLimitPassThrough(t *testing.T) {
 	if !bytes.Equal(prepared.Data, src) {
 		t.Fatalf("expected output bytes to match input bytes")
 	}
+}
+
+// A photo can have many pixels in a small file. The model's cost follows the pixels.
+func TestPrepareImageBytes_CapsTheSizeOfASmallFile(t *testing.T) {
+	webp, err := base64.StdEncoding.DecodeString("UklGRiIBAABXRUJQVlA4TBYBAAAvt8vzAQdQxmqVu/8BBW3bMOUPvzuO6H+G//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/63DA==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for mimeType, src := range map[string][]byte{
+		"image/jpeg": encodeSolidJPEG(t, 3000, 2000, 85),
+		"image/webp": webp,
+	} {
+		t.Run(mimeType, func(t *testing.T) {
+			prepared, err := PrepareImageBytes(src, mimeType, PrepareOptions{MaxBytes: 8 * 1024 * 1024, MaxDimension: 2048})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if prepared.FinalWidth != 2048 || prepared.FinalHeight != 1365 {
+				t.Fatalf("a %d byte image of 3000x2000 became %dx%d, want 2048x1365", len(src), prepared.FinalWidth, prepared.FinalHeight)
+			}
+			requireDecodedOutput(t, prepared, 2048)
+		})
+	}
+}
+
+func TestPrepareImageBytes_PassesOnALargePhotoThatDoesNotDecode(t *testing.T) {
+	src := encodeSolidJPEG(t, 3000, 2000, 85)
+	src = src[:len(src)/2]
+	prepared, err := PrepareImageBytes(src, "image/jpeg", PrepareOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared.Reencoded || !bytes.Equal(prepared.Data, src) {
+		t.Fatal("the photo was changed")
+	}
+}
+
+// Decoding takes memory for every pixel, so a tiny file can end the process.
+func TestPrepareImageBytes_RefusesTooManyPixelsWithoutDecoding(t *testing.T) {
+	for _, size := range [][2]uint32{{16384, 12289}, {65535, 65535}, {1 << 30, 1}, {1<<31 - 1, 1<<31 - 1}} {
+		src := pngHeader(size[0], size[1])
+		for name, options := range map[string]PrepareOptions{
+			"within the byte limit": {},
+			"over the byte limit":   {MaxBytes: 10},
+			"wide limit":            {MaxDimension: 1 << 40},
+			"new JPEG":              {Reencode: true},
+		} {
+			prepared, err := PrepareImageBytes(src, "image/png", options)
+			if err == nil || !strings.Contains(err.Error(), "too many pixels") {
+				t.Errorf("%s: a %d byte file of %dx%d gave %+v, %v", name, len(src), size[0], size[1], prepared, err)
+			}
+		}
+	}
+}
+
+func TestPrepareImageBytes_AcceptsThePixelsOfAPhonePhoto(t *testing.T) {
+	// The largest size of a 200 megapixel sensor. There is only a header, so the
+	// image is passed on like any other that does not decode.
+	src := pngHeader(16384, 12288)
+	prepared, err := PrepareImageBytes(src, "image/png", PrepareOptions{})
+	if err != nil || !bytes.Equal(prepared.Data, src) {
+		t.Fatalf("got %+v, %v", prepared, err)
+	}
+}
+
+// pngHeader is a PNG that names its size and ends there.
+func pngHeader(width uint32, height uint32) []byte {
+	chunk := []byte("IHDR")
+	chunk = binary.BigEndian.AppendUint32(chunk, width)
+	chunk = binary.BigEndian.AppendUint32(chunk, height)
+	chunk = append(chunk, 8, 2, 0, 0, 0) // 8 bits, RGB
+	data := append([]byte("\x89PNG\r\n\x1a\n"), 0, 0, 0, 13)
+	data = append(data, chunk...)
+	return binary.BigEndian.AppendUint32(data, crc32.ChecksumIEEE(chunk))
 }
 
 func TestPrepareImageBytes_OverLimitOptimizes(t *testing.T) {

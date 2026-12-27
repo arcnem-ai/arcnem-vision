@@ -39,6 +39,8 @@ const (
 // an error only when the attempt itself was cut off, so a repeat can continue
 // the run; every other result is an outcome to save.
 func InvokeRun(ctx context.Context, builtGraph *graph.StateRunnable[map[string]any], tracker *RunTracker, initialState map[string]any) (RunOutcome, error) {
+	ctx, closeSession := clients.ContextWithMCPSession(ctx)
+	defer closeSession()
 	runCtx, cancel := context.WithDeadline(ctx, tracker.deadline)
 	defer cancel()
 	graphCtx := clients.ContextWithExecutionID(context.WithValue(runCtx, runTrackerKey{}, tracker), tracker.RunID())
