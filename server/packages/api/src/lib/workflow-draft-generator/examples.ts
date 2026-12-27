@@ -71,7 +71,7 @@ export function buildWorkflowGenerationExamples(input: {
 	});
 	const segmentationModel = pickExecutionModel(input.executionModelCatalog, {
 		type: "segmentation",
-		preferredName: "tmappdev/lang-segment-anything",
+		preferredName: "vufinder/sam3",
 	});
 
 	return [

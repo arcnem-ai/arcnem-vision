@@ -41,11 +41,17 @@ func newReplicateSegmenter(model *dbmodels.Model) (Segmenter, error) {
 }
 
 func (s *replicateSegmenter) Segment(ctx context.Context, image Image, params map[string]any) (*Segmentation, CallInfo, error) {
-	output, input, info, err := s.model.runOnImage(ctx, image, params)
+	return segmentOnReplicate(ctx, s.model, image, params, s.segmentation)
+}
+
+// segmentOnReplicate runs a model and turns its output into a segmentation. What
+// read cannot use is an invalid answer, unless read names another reason.
+func segmentOnReplicate(ctx context.Context, model *replicateModel, image Image, params map[string]any, read func(context.Context, any) (*Segmentation, error)) (*Segmentation, CallInfo, error) {
+	output, input, info, err := model.runOnImage(ctx, image, params)
 	if err != nil {
 		return nil, info, err
 	}
-	segmentation, err := s.segmentation(ctx, output)
+	segmentation, err := read(ctx, output)
 	if err != nil {
 		if errors.As(err, new(*callError)) {
 			return nil, info, err
@@ -73,12 +79,16 @@ func (s *replicateSegmenter) segmentation(ctx context.Context, output any) (*Seg
 	if overlayURL == "" {
 		return segmentation, nil
 	}
-	data, contentType, err := downloadURL(ctx, overlayURL, imageMaxDownloadBytes)
+	segmentation.Overlay, err = downloadOverlay(ctx, overlayURL)
+	return segmentation, err
+}
+
+func downloadOverlay(ctx context.Context, link string) (*OverlayImage, error) {
+	data, contentType, err := downloadURL(ctx, link, imageMaxDownloadBytes)
 	if err != nil {
 		return nil, fmt.Errorf("failed to download segmented image: %w", err)
 	}
-	segmentation.Overlay = &OverlayImage{Data: data, ContentType: contentType}
-	return segmentation, nil
+	return &OverlayImage{Data: data, ContentType: contentType}, nil
 }
 
 func extractValueByPath(payload any, path string) (any, error) {
@@ -151,41 +161,69 @@ func resolveSegmentationResult(ctx context.Context, rawOutput any, cfg replicate
 }
 
 // downloadURL gets a part of the result that the model's output links to.
-func downloadURL(ctx context.Context, rawURL string, maxBytes int) ([]byte, string, error) {
-	body, contentType, err := download(ctx, rawURL, maxBytes)
+func downloadURL(ctx context.Context, rawURL string, maxBytes int64) ([]byte, string, error) {
+	var data []byte
+	contentType, err := readURL(ctx, rawURL, segmentationDownloadTimeout, maxBytes, func(body io.Reader) (err error) {
+		data, err = io.ReadAll(body)
+		return err
+	})
 	if err != nil {
-		return nil, "", &callError{codeResultUnavailable, err}
+		return nil, "", err
 	}
-	return body, contentType, nil
+	return data, contentType, nil
 }
 
-func download(ctx context.Context, rawURL string, maxBytes int) ([]byte, string, error) {
-	requestCtx, cancel := context.WithTimeout(ctx, segmentationDownloadTimeout)
+// readURL gives read the body of a part of the result, without holding it. An
+// error of read itself comes back as it is; every other one says that the part is
+// not available.
+func readURL(ctx context.Context, rawURL string, timeout time.Duration, maxBytes int64, read func(io.Reader) error) (string, error) {
+	unavailable := func(err error) error { return &callError{codeResultUnavailable, err} }
+	requestCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, strings.TrimSpace(rawURL), nil)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to build download request: %w", s3.DownloadError(rawURL, err))
+		return "", unavailable(fmt.Errorf("failed to build download request: %w", s3.DownloadError(rawURL, err)))
 	}
-
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to download %w", s3.DownloadError(rawURL, err))
+		return "", unavailable(fmt.Errorf("failed to download %w", s3.DownloadError(rawURL, err)))
 	}
 	defer resp.Body.Close()
-
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", fmt.Errorf("failed to download %w", s3.DownloadError(rawURL, fmt.Errorf("status=%d", resp.StatusCode)))
+		return "", unavailable(fmt.Errorf("failed to download %w", s3.DownloadError(rawURL, fmt.Errorf("status=%d", resp.StatusCode))))
 	}
 
-	reader := io.LimitReader(resp.Body, int64(maxBytes)+1)
-	body, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, "", fmt.Errorf("failed to read download body %w", s3.DownloadError(rawURL, err))
+	body := &limitedBody{body: resp.Body, left: maxBytes}
+	err = read(body)
+	switch {
+	case body.tooLarge:
+		return "", unavailable(fmt.Errorf("download exceeded max bytes (%d)", maxBytes))
+	case body.err != nil:
+		return "", unavailable(fmt.Errorf("failed to read download body %w", s3.DownloadError(rawURL, body.err)))
+	case err != nil:
+		return "", err
 	}
-	if len(body) > maxBytes {
-		return nil, "", fmt.Errorf("download exceeded max bytes (%d)", maxBytes)
-	}
+	return resp.Header.Get("Content-Type"), nil
+}
 
-	return body, resp.Header.Get("Content-Type"), nil
+// limitedBody fails after its limit, and remembers why reading stopped, so that a
+// broken download is not taken for a wrong answer.
+type limitedBody struct {
+	body     io.Reader
+	left     int64
+	tooLarge bool
+	err      error
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	n, err := b.body.Read(p)
+	if b.left -= int64(n); b.left < 0 {
+		b.tooLarge = true
+		return 0, errors.New("the body is too large")
+	}
+	if err != nil && err != io.EOF {
+		b.err = err
+	}
+	return n, err
 }

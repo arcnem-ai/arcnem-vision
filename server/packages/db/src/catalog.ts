@@ -11,6 +11,9 @@ export const semanticSegmentAnythingVersion =
 	"b2691db53f2d96add0051a4a98e7a3861bd21bf5972031119d344d956d2f8256";
 export const langSegmentAnythingVersion =
 	"891411c38a6ed2d44c004b7b9e44217df7a5b07848f29ddefd2e28bc7cbf93bc";
+// SAM 3 of Meta, run by VuFinder: https://replicate.com/vufinder/sam3
+export const sam3Version =
+	"1bf97763d5dfd3a1584adca913a8ef4b43c684fca97e04e39e4c50a3a5e09650";
 export const deepseekOCRVersion =
 	"cb3b474fbfc56b1664c8c7841550bccecbe7b74c30e45ce938ffca1180b4dff5";
 export const dotsOCRVersion =
@@ -71,6 +74,63 @@ const langSegmentationModelConfig = {
 	result_source: "raw",
 	output_image_path: "$",
 	segmentation_adapter: "replicate_segmentation",
+} as const;
+
+// What a workflow sends. The adapter turns text_prompt into the model's own
+// "prompts" and sets the options that shape its answer.
+const sam3InputSchema = {
+	type: "object",
+	properties: {
+		image: { type: "string", description: "Input image" },
+		text_prompt: {
+			type: "string",
+			description: "A short name of what to find",
+		},
+		confidence_threshold: { type: "number", default: 0.5 },
+	},
+	required: ["image", "text_prompt"],
+} as const;
+
+// The common mask result, MaskResult in models/mcp/inference/masks.go.
+const maskResultSchema = {
+	type: "object",
+	properties: {
+		masks: {
+			type: "array",
+			items: {
+				type: "object",
+				properties: {
+					label: { type: "string" },
+					score: { type: ["number", "null"] },
+					box: {
+						type: ["array", "null"],
+						items: { type: "number" },
+						description: "x_min, y_min, x_max, y_max as fractions of the image",
+					},
+					rle: {
+						type: "object",
+						description: "The pixels, in COCO's compressed run-length encoding",
+						properties: {
+							size: { type: "array", items: { type: "integer" } },
+							counts: { type: "string" },
+						},
+					},
+				},
+				required: ["label", "score", "box"],
+			},
+		},
+	},
+	required: ["masks"],
+} as const;
+
+const sam3ModelConfig = {
+	input_image_field: "image",
+	input_defaults: { confidence_threshold: 0.5 },
+	segmentation_adapter: "replicate_sam3",
+	// A cold start took more than five minutes in the model's public example.
+	timeout_seconds: 420,
+	// Replicate's price of an L40S on the model's page, read on 2026-12-24.
+	price: { usd: 0.000975, per: "second" },
 } as const;
 
 const deepseekOCRInputSchema = {
@@ -261,6 +321,15 @@ export const CATALOG_MODELS = {
 		inputSchema: langSegmentationInputSchema,
 		outputSchema: langSegmentationOutputSchema,
 		config: langSegmentationModelConfig,
+	},
+	sam3Replicate: {
+		provider: "REPLICATE",
+		name: "vufinder/sam3",
+		version: sam3Version,
+		type: "segmentation",
+		inputSchema: sam3InputSchema,
+		outputSchema: maskResultSchema,
+		config: sam3ModelConfig,
 	},
 	deepseekOCR: {
 		provider: "REPLICATE",

@@ -1,0 +1,31 @@
+{
+  "id": "r1wdvm6p3srga0cyps1vb0345r",
+  "version": "e6b684bc76855b99c4be8c930ce48ab0fa89330140ae82f41f62c883e340ab76",
+  "status": "succeeded",
+  "created_at": "2026-06-11T10:39:19.582000Z",
+  "started_at": "2026-06-11T10:44:46.229272Z",
+  "completed_at": "2026-06-11T10:44:55.198795Z",
+  "input": {
+    "image": "https://replicate.delivery/pbxt/PFySG9bxeUC7KbTVZTQpR1a8pJ3JU8r0wt5oe8G1HpFG5Crz/example.jpg",
+    "prompts": [
+      "{\"text\": \"pillow\"}"
+    ],
+    "visualize": true,
+    "backbone_output": false,
+    "confidence_threshold": 0.5
+  },
+  "output": {
+    "results": [
+      "https://replicate.delivery/czjl/SqJwavbqP1IXORaAIsi29cqkxTQzeC9jl231Rsmf7T8mOEuWA/prompt_0001.json"
+    ],
+    "visualizations": [
+      "https://replicate.delivery/czjl/yWcAVqPeSq10Ha14jR3X4xV9goscd3BWbFdtPNINapMTHCXLA/vis_0001.png"
+    ],
+    "backbone_outputs": null
+  },
+  "metrics": {
+    "predict_time": 8.969522924,
+    "total_time": 335.616795658
+  },
+  "error": null
+}

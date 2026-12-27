@@ -30,8 +30,10 @@ type Embedder interface {
 }
 
 type Segmentation struct {
-	// Input is what the model got, without the image.
-	Input  map[string]any
+	// Input is what the model got, without the image. A text prompt is always
+	// text_prompt here, whatever the model calls it.
+	Input map[string]any
+	// Result is a MaskResult, or the model's own answer from replicate_segmentation.
 	Result any
 	// Overlay is the picture that the model drew, if it returns one.
 	Overlay *OverlayImage
@@ -60,6 +62,8 @@ func NewSegmenter(model *dbmodels.Model) (Segmenter, error) {
 	switch adapter {
 	case AdapterReplicateSegmentation:
 		return newReplicateSegmenter(model)
+	case AdapterReplicateSAM3:
+		return newReplicateSAM3Segmenter(model)
 	default:
 		return nil, segmentationJob.unknownAdapter(model, adapter)
 	}

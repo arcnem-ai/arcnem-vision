@@ -72,6 +72,54 @@ Geminiでは次の点が異なります。
 
 `create_document_description` のように、どのモデルが書いたかを記録するツールノードでは、workerのモデルを変えるときに `model_provider` と `model_name` の定数も合わせて変更してください。
 
+## セグメンテーションモデル
+
+`create_document_segmentation` ツールノードは、定数 `model_provider`、`model_name`、`model_version` でモデルを指定します。カタログには3つあります。
+
+| プロバイダーとモデル | 選ぶ場面 | 入力 | 結果 |
+|---|---|---|---|
+| `REPLICATE` / `vufinder/sam3` | 探すものを言葉で指定できるとき。新しいワークフローではまずこれを選びます。物体ごとのピクセルを返すのはこのモデルだけです。 | `text_prompt`、`confidence_threshold`（0.5） | 物体ごとのスコア、枠、ピクセル |
+| `REPLICATE` / `tmappdev/lang-segment-anything` | 既存のワークフローが使っているとき。 | `text_prompt` | マスクの画像だけ |
+| `REPLICATE` / `cjwbw/semantic-segment-anything` | プロンプトなしで、すべての領域にラベルを付けたいとき。 | なし | モデル独自のJSONと画像。3つの中で最も遅く、費用も最も高くなります。 |
+
+### SAM 3
+
+SAM 3はMetaのモデルで、テキストのプロンプトに合う物体をすべて見つけます。ツールノードに次のフィールドを設定します。
+
+| フィールド | 値 |
+|---|---|
+| `model_provider` | `_const:REPLICATE` |
+| `model_name` | `_const:vufinder/sam3` |
+| `model_version` | `_const:1bf97763d5dfd3a1584adca913a8ef4b43c684fca97e04e39e4c50a3a5e09650` |
+| `input_params.text_prompt` | プロンプトが入った state のキー。固定する場合は `_const:pallet` のように `_const:` を付けます |
+
+プロンプトは短い名詞句1つです。1回の呼び出しで、当てはまる物体をすべて見つけます。種類ごとにツールノードを分けてください。プロンプトがない呼び出しは、何も送らずに失敗します。`lang-segment-anything` を使っていたワークフローは、`result` を読んでいなければ、定数を変えるだけで済みます。
+
+結果には物体ごとに1つの項目が入ります。画像に該当する物体がなければ、空のリストになります。
+
+```json
+{ "masks": [{ "label": "pillow", "score": 0.945, "box": [0.672, 0.603, 0.752, 0.674], "rle": { "size": [1024, 1024], "counts": "..." } }] }
+```
+
+`box` は左、上、右、下の位置で、画像に対する割合です。`rle` はCOCOの圧縮ランレングス形式のマスクで、`pycocotools` で読めます。`size` はモデルに送った縮小画像の高さと幅で、長辺は最大1024ピクセルです。物体に印を付けた画像は、ほかのモデルと同じようにドキュメントとして保存されます。
+
+使う前に知っておくことは次のとおりです。
+
+| | ReplicateのSAM 3 |
+|---|---|
+| MCPサービスのキー | `REPLICATE_API_TOKEN` |
+| 費用 | 1回あたり約0.0022ドル（秒単位の課金） |
+| 時間 | 約3秒。しばらく使われていないと、最初の実行でマシンの起動を5分以上待つことがあります |
+| カタログの制限時間 | 420秒 |
+| 物体の数 | 150個以上。上限は回答のサイズで決まります |
+| `confidence_threshold` | スコアがこれより低い物体を除きます |
+| 見つからない場合 | 空のリスト |
+| 提供元 | Replicate用にまとめたのは [VuFinder](https://replicate.com/vufinder/sam3) で、MetaにもReplicateにも属していません。カタログはバージョンを1つに固定しているため、新しいバージョンが出てもここでは何も変わりません |
+
+料金と時間は、Replicateのページで2026-12-24に確認したものです。実際にかかった時間と費用の見積もりは、呼び出しごとに `model_inference_calls` に記録されます。
+
+このモデルにはMetaの[SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE)が適用されます。商用利用は認められていますが、軍事、武器、核、諜報など、禁止されている用途があります。
+
 ## OpenRouter経由のモデル
 
 OpenRouterのキー1つで、多くの会社のモデルを使えます。カタログには最初は入っていないので、使いたいモデルを追加します。
