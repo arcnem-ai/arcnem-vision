@@ -113,9 +113,6 @@ export default defineRailway(() => {
 			S3_ACCESS_KEY_ID: input("Access key ID for the bucket."),
 			S3_SECRET_ACCESS_KEY: input("Secret access key for the bucket."),
 			S3_USE_PATH_STYLE: input("Use path-style bucket URLs.", "true"),
-			S3_PUBLIC_BASE_URL: input(
-				"Public base URL of the bucket, used for documents you publish.",
-			),
 			INNGEST_APP_ID: "arcnem-vision-api",
 			INNGEST_BASE_URL: inngestBaseURL,
 			INNGEST_EVENT_KEY: inngest.env.INNGEST_EVENT_KEY,

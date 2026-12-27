@@ -80,7 +80,6 @@ DB_ENV_FILE := server/packages/db/.env.docker
 DB_ENV_EXAMPLE_FILE := server/packages/db/.env.docker.example
 DB_MIGRATIONS_DIR := $(CURDIR)/server/packages/db/src/migrations
 DB_DOCKER_ARGS ?=
-API_S3_BUCKET := $(strip $(shell [ -f "$(API_ENV_FILE)" ] && awk -F= '/^S3_BUCKET=/{print $$2; exit}' "$(API_ENV_FILE)"))
 
 LIVE_SERVICE_STACK_NAME := $(PROJECT_NAME)-live-service
 LIVE_SERVICE_POSTGRES_HOST_PORT := 15480
@@ -98,9 +97,6 @@ LIVE_SERVICE_DB_URL_HOST := postgres://postgres:postgres@localhost:$(LIVE_SERVIC
 LIVE_SERVICE_DB_URL_CONTAINER := postgres://postgres:postgres@postgres:5432/postgres
 LIVE_SERVICE_REDIS_URL_CONTAINER := redis://redis:6379
 LIVE_SERVICE_S3_ENDPOINT_CONTAINER := http://minio:9000
-LIVE_SERVICE_S3_BUCKET := $(if $(API_S3_BUCKET),$(API_S3_BUCKET),arcnem-vision)
-LIVE_SERVICE_S3_PUBLIC_BASE_URL_HOST := http://localhost:$(LIVE_SERVICE_MINIO_API_HOST_PORT)/$(LIVE_SERVICE_S3_BUCKET)
-LIVE_SERVICE_S3_PUBLIC_BASE_URL_CONTAINER := http://minio:9000/$(LIVE_SERVICE_S3_BUCKET)
 LIVE_SERVICE_API_KEY := seed_srv_J5m8Q2r6S9t3U7v1W4x8Y2z6A9b3C7d1E4f8G2h6J9k3L7m1P4
 LIVE_SERVICE_WORKFLOW_NAME := Document Processing Pipeline
 LIVE_SERVICE_API_BASE_URL_HOST := http://localhost:$(LIVE_SERVICE_API_PORT)
@@ -451,7 +447,6 @@ live-service-test: live-service-stack-up
 		--env SERVICE_API_URL='$(LIVE_SERVICE_API_BASE_URL_CONTAINER)/api' \
 		--env SERVICE_API_KEY='$(LIVE_SERVICE_API_KEY)' \
 		--env SERVICE_WORKFLOW_ID="$$workflow_id" \
-		--env S3_PUBLIC_BASE_URL='$(LIVE_SERVICE_S3_PUBLIC_BASE_URL_CONTAINER)' \
 		$(LIVE_SERVICE_NETWORK_ARGS) \
 		$(LOCAL_DOCKER_ARGS) \
 		oven/bun:1.5.0 \

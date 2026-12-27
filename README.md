@@ -278,9 +278,9 @@ completion, and verifies the document can be published.
 It reuses the existing `.env.docker` files for secrets and service config, but
 it overrides the infra endpoints at runtime so the probe runs against a
 separate local Postgres, Redis, and MinIO stack instead of your normal dev
-state. The isolated API container also gets an explicit local
-`S3_PUBLIC_BASE_URL`, so the publish step verifies a real public URL instead of
-relying on fallback behavior.
+state. The publish step opens the public address without a key, checks that the
+storage refuses an address without a signature, and checks that taking the
+document back closes the public address.
 
 Use `make live-service-stack-down` afterward if you want to stop the stack that
 the live test started and remove its isolated volumes.

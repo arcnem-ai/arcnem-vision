@@ -154,6 +154,14 @@ Body:
 }
 ```
 
+### 公開したドキュメントを開く
+
+```http
+GET /api/public/documents/:id
+```
+
+キーもセッションも不要です。visibility が `public` のドキュメントの `publicUrl` がこのアドレスです。5分間有効な署名付きリンクへリダイレクト（`302`）するため、リダイレクトをたどり、署名付きリンクではなくこのアドレスを保存してください。それ以外のドキュメントと、公開をやめたドキュメントには `404` を返します。直前の署名付きリンクは期限まで使えます。バケット自体は公開しないでください。[画像を開ける人](/ja/guides/deploy-railway/#画像を開ける人)を参照してください。
+
 ### OpenAPI
 
 ```http
@@ -471,7 +479,7 @@ GET /api/dashboard/documents/:id/publication
 PUT /api/dashboard/documents/:id/publication
 ```
 
-`PUT` は `{ "isPublished": true }` または `{ "isPublished": false }` を受け取ります。どちらも `isPublished` と `publicUrl` を返し、公開していない間の `publicUrl` は `null` です。公開するとサービス API と同じく visibility が `public` になり、取り消すと `org` になります。公開していないドキュメントは変わりません。ファイルの場所は変わらないため、共有済みのアドレスは取り消し後も開ける場合があります。
+`PUT` は `{ "isPublished": true }` または `{ "isPublished": false }` を受け取ります。どちらも `isPublished` と `publicUrl` を返し、公開していない間の `publicUrl` は `null` です。公開するとサービス API と同じく visibility が `public` になり、取り消すと `org` になります。公開していないドキュメントは変わりません。`publicUrl` は[公開アドレス](#公開したドキュメントを開く)で、公開をやめると閉じます。
 
 ## 根拠付きコレクションチャット
 

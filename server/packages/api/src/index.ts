@@ -30,6 +30,7 @@ import { dashboardRouter } from "./routes/dashboard";
 import { dashboardDocumentsRouter } from "./routes/dashboardDocuments";
 import { documentsRouter } from "./routes/documents";
 import { mcpRouter } from "./routes/mcp";
+import { publicDocumentsRouter } from "./routes/publicDocuments";
 import { serviceRouter } from "./routes/service";
 import { serviceWebhooksRouter } from "./routes/serviceWebhooks";
 import { uploadRouter } from "./routes/upload";
@@ -161,6 +162,7 @@ const routes = [
 	uploadRouter,
 	ackUploadRouter,
 	documentsRouter,
+	publicDocumentsRouter,
 	serviceRouter,
 	serviceWebhooksRouter,
 	mcpRouter,

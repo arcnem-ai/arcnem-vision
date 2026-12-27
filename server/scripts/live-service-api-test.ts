@@ -10,7 +10,6 @@ type ServiceConfig = {
 	apiKey: string;
 	workflowId: string;
 	imagePath: string;
-	publicBaseUrl: string;
 };
 
 function trimTrailingSlash(value: string) {
@@ -32,7 +31,6 @@ async function readConfig(): Promise<ServiceConfig> {
 		apiKey: requiredEnv("SERVICE_API_KEY"),
 		workflowId: requiredEnv("SERVICE_WORKFLOW_ID"),
 		imagePath: DEFAULT_IMAGE_PATH,
-		publicBaseUrl: trimTrailingSlash(requiredEnv("S3_PUBLIC_BASE_URL")),
 	};
 }
 
@@ -280,31 +278,58 @@ async function main() {
 			"Document visibility was updated to public but no publicUrl was returned",
 		);
 	}
-	if (!publicDocument.publicUrl.startsWith(`${config.publicBaseUrl}/`)) {
+	const publicPath = `/public/documents/${ack.documentId}`;
+	if (!publicDocument.publicUrl.endsWith(`/api${publicPath}`)) {
 		throw new Error(
-			`Document publicUrl ${publicDocument.publicUrl} did not use the configured public base ${config.publicBaseUrl}`,
+			`Document publicUrl ${publicDocument.publicUrl} is not an address of the API`,
 		);
 	}
-	const publicResponse = await fetch(publicDocument.publicUrl, {
-		method: "GET",
-	});
+	// publicUrl names the host's address of the API, which this container cannot
+	// reach, so the checks use the container's address.
+	const openPublicly = (redirect: RequestRedirect) =>
+		fetch(`${config.apiBaseUrl}${publicPath}`, { redirect });
+	const publicResponse = await openPublicly("follow");
 	if (!publicResponse.ok) {
 		throw new Error(
-			`Document publicUrl ${publicDocument.publicUrl} was not anonymously readable (status ${publicResponse.status})`,
+			`The published document did not open without a key (status ${publicResponse.status})`,
 		);
 	}
 	const publicContentType = publicResponse.headers.get("content-type");
 	if (!publicContentType?.startsWith("image/")) {
 		throw new Error(
-			`Document publicUrl ${publicDocument.publicUrl} returned unexpected content type ${publicContentType ?? "unknown"}`,
+			`The published document has the unexpected content type ${publicContentType ?? "unknown"}`,
+		);
+	}
+
+	const signedUrl = (await openPublicly("manual")).headers.get("location");
+	if (!signedUrl) {
+		throw new Error("The public address did not redirect to a signed link");
+	}
+	const unsignedUrl = new URL(signedUrl);
+	unsignedUrl.search = "";
+	const unsignedResponse = await fetch(unsignedUrl);
+	if (unsignedResponse.status !== 403) {
+		throw new Error(
+			`The storage answered ${unsignedResponse.status} to an address without a signature`,
+		);
+	}
+
+	await requestJSON(config, "/service/documents/visibility", {
+		method: "POST",
+		body: JSON.stringify({
+			documentIds: [ack.documentId],
+			visibility: "private",
+		}),
+	});
+	const closedResponse = await openPublicly("manual");
+	if (closedResponse.status !== 404) {
+		throw new Error(
+			`The document was taken back, but its public address answered ${closedResponse.status}`,
 		);
 	}
 
 	console.log("Live service API test passed");
 	console.log(`Document description: ${document.description}`);
-	if (publicDocument.publicUrl) {
-		console.log(`Public URL: ${publicDocument.publicUrl}`);
-	}
 }
 
 await main();

@@ -156,7 +156,7 @@ Segmentation flows are ordinary workflows. The difference is the tool they call:
 
 - The page of a picture has its own address, `/pictures/<id>`. Beside the picture are the question, the answer with how sure it is, the reason, the text that was read and the things that were found.
 - At rest, only the findings that the answer was decided from have an outline. Point at a row or at an area, use the arrow keys, or tap, to light one finding. Results from before places were stored show the lists without outlines.
-- **Publish result** gives the picture a public address after you confirm it. **Stop publishing** hides the address again, but someone who already has it can still open the picture.
+- **Publish result** gives the picture a public address after you confirm it. **Stop publishing** closes that address. Someone who opened it in the last 5 minutes may still see the picture until their link expires.
 
 - Related OCR results stay attached to the source document and show the model label, extracted text, average confidence when available, and the raw normalized payload.
 - Derived segmented images stay attached to the source document and show the model label plus prompt used to create them.
