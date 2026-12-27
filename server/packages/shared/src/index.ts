@@ -5,6 +5,7 @@ export * from "./contracts/dashboard";
 export * from "./contracts/document-chat";
 export * from "./contracts/ids";
 export * from "./contracts/json";
+export * from "./contracts/results";
 export * from "./contracts/runs";
 export * from "./contracts/service-api";
 export * from "./contracts/webhooks";

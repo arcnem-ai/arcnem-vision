@@ -138,6 +138,18 @@ decision ノードの後ろに `condition` ノードを置きます。`source_ke
 - ダッシュボードの **Runs** タブでは、decision ステップごとに回答と確率の表、プロバイダーとモデルのバージョン、トークン使用量、レイテンシが表示されます
 - サービス API のクライアントは、`GET /api/service/workflow-executions/:id` が返す実行の `finalState` で確認できます
 
+## 実行に確認が必要になる条件
+
+`GET /api/dashboard/results` は実行ごとに1行を返し、人の確認が必要な実行を示します。「確認が必要」という状態は保存されず、実行の記録から決まります。完了した実行は、次のいずれかに当てはまると確認が必要になります。
+
+1. **ゲートで止まった。** condition ノードが実行を `END` に進めたため、その後のステップが動いていません。
+2. **判断が不確かである。** 回答の確からしさが 80% 未満です。この値は Image Quality Gate のしきい値です。確からしさは、`predicate` では `probability` と「1 − `probability`」の大きいほう、`choice` では `confidence`(ない場合は選ばれた値の確率)、`score` では `confidence` です。その回答を condition ノードが読む場合は、ワークフロー自身のしきい値があるため、1 だけが適用されます。
+3. **ワークフローが確認を求めている。** worker の構造化出力の `finding_type` または `result_type` が `manual_review_required` か `needs_better_image` です。
+
+することがもうないなどの理由で意図的に実行を終える condition も、ゲートとして扱われます。これを避けるには、その分岐を `END` ではなく最後のステップにつなぎます。
+
+この条件は現在のワークフローを参照します。condition や出力キーを変更すると、以前の実行にも変更が反映されます。
+
 ## モデルレコードとアダプター
 
 decision ノードには、`config.decision_adapter` にモデルのプロバイダーに対応した既知のアダプター名を持つモデルが必要です。既定値もフォールバックもなく、アダプターがない、または未知の場合は検証で失敗します。一方、worker と supervisor にはチャットモデルが必要なので、decision モデルはそちらのモデル一覧には表示されません。
