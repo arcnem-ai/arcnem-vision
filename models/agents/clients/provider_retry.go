@@ -14,15 +14,14 @@ import (
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"github.com/sashabaranov/go-openai"
 	"github.com/tmc/langchaingo/llms"
 )
 
-const (
-	providerCallMaxAttempts = 3
-	providerRetryDelay      = 100 * time.Millisecond
-)
+// providerRetry is the rule for every model and decision provider.
+var providerRetry = retry.Default
 
 type executionIDContextKey struct{}
 
@@ -84,7 +83,7 @@ func (m *retryingModel) GenerateContent(
 	// storage link to a provider.
 	messages = withoutStorageLinks(messages)
 	requestBytes, requestHash := messageFingerprint(messages)
-	return runProviderCall(ctx, m.providerCallMetadata, requestBytes, requestHash, func() (*llms.ContentResponse, error) {
+	return runProviderCall(ctx, m.providerCallMetadata, requestBytes, requestHash, func(ctx context.Context) (*llms.ContentResponse, error) {
 		return m.model.GenerateContent(ctx, messages, options...)
 	})
 }
@@ -96,7 +95,7 @@ func (m *retryingModel) Call(
 ) (string, error) {
 	prompt = s3.RemoveLinks(prompt)
 	hash := sha256.Sum256([]byte(prompt))
-	return runProviderCall(ctx, m.providerCallMetadata, len(prompt), fmt.Sprintf("%x", hash), func() (string, error) {
+	return runProviderCall(ctx, m.providerCallMetadata, len(prompt), fmt.Sprintf("%x", hash), func(ctx context.Context) (string, error) {
 		return m.model.Call(ctx, prompt, options...)
 	})
 }
@@ -111,14 +110,15 @@ func runProviderCall[T any](
 	model providerCallMetadata,
 	requestBytes int,
 	requestHash string,
-	call func() (T, error),
+	call func(context.Context) (T, error),
 ) (T, error) {
 	var zero T
 	executionID, _ := ctx.Value(executionIDContextKey{}).(string)
 
 	for attempt := 1; ; attempt++ {
 		startedAt := time.Now()
-		result, err := call()
+		callCtx, askedWait := retry.WithAskedWait(ctx)
+		result, err := call(callCtx)
 		status, retryable := classifyProviderError(ctx, err)
 		log.Printf(
 			"provider request execution=%q node=%q provider=%q model=%q attempt=%d max_attempts=%d status=%q%s latency_ms=%d request_bytes=%d request_sha256=%s",
@@ -127,7 +127,7 @@ func runProviderCall[T any](
 			diagnosticValue(model.provider),
 			diagnosticValue(model.modelName),
 			attempt,
-			providerCallMaxAttempts,
+			providerRetry.Attempts,
 			status,
 			errorCodeField(err),
 			time.Since(startedAt).Milliseconds(),
@@ -137,27 +137,50 @@ func runProviderCall[T any](
 		if err == nil {
 			return result, nil
 		}
-		if !retryable || attempt == providerCallMaxAttempts {
-			callErr := &providerCallError{status: status}
-			if status == strconv.Itoa(http.StatusUnauthorized) {
-				callErr.hint = "the provider refused the key in " + apiKeySettings[model.provider]
+		if retryable {
+			if providerRetry.Wait(ctx, attempt, max(askedWait(), waitInAnswer(err))) {
+				continue
 			}
-			var failure providerFailure
-			if errors.As(err, &failure) && callErr.hint == "" {
-				callErr.hint = failure.hint()
+			if ctx.Err() != nil {
+				// The wait was cut off, so the last answer is not why the call ends.
+				status, _ = classifyProviderError(ctx, ctx.Err())
+				return zero, &providerCallError{status: status}
 			}
-			return zero, callErr
 		}
-
-		timer := time.NewTimer(time.Duration(attempt) * providerRetryDelay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			status, _ = classifyProviderError(ctx, ctx.Err())
-			return zero, &providerCallError{status: status}
-		case <-timer.C:
+		callErr := &providerCallError{status: status}
+		if status == strconv.Itoa(http.StatusUnauthorized) {
+			callErr.hint = "the provider refused the key in " + apiKeySettings[model.provider]
 		}
+		var failure providerFailure
+		if errors.As(err, &failure) && callErr.hint == "" {
+			callErr.hint = failure.hint()
+		}
+		return zero, callErr
 	}
+}
+
+// waitInAnswer is the wait that a provider asks for in the body of its error
+// and not in a header.
+func waitInAnswer(err error) time.Duration {
+	var failure *GoogleAPIError
+	if errors.As(err, &failure) {
+		return failure.retryDelay
+	}
+	return 0
+}
+
+// quotaUsedUp says that a 429 is about credit or a daily quota. No wait that a
+// run can afford helps.
+func quotaUsedUp(err error) bool {
+	var code string
+	var apiErr *openai.APIError
+	var failure providerFailure
+	if errors.As(err, &apiErr) {
+		code, _ = apiErr.Code.(string)
+	} else if errors.As(err, &failure) {
+		code = failure.errorCode()
+	}
+	return code == "insufficient_quota" || code == "quota_exceeded"
 }
 
 // errorCodeField is the log field for a provider's error code. The adapter
@@ -194,7 +217,7 @@ func (d *retryingDecider) Decide(ctx context.Context, request DecisionRequest) (
 	}
 	requestBytes, requestHash := decisionFingerprint(request)
 	var lastErr error
-	result, err := runProviderCall(ctx, d.providerCallMetadata, requestBytes, requestHash, func() (*DecisionResult, error) {
+	result, err := runProviderCall(ctx, d.providerCallMetadata, requestBytes, requestHash, func(ctx context.Context) (*DecisionResult, error) {
 		result, err := d.decider.Decide(ctx, request)
 		lastErr = err
 		return result, err
@@ -233,7 +256,7 @@ func classifyProviderError(ctx context.Context, err error) (string, bool) {
 		return "canceled", false
 	}
 	if status := providerHTTPStatus(err); status != 0 {
-		return strconv.Itoa(status), isTransientProviderStatus(status)
+		return strconv.Itoa(status), retry.TransientStatus(status) && !quotaUsedUp(err)
 	}
 
 	var responseErr *ModelResponseError
@@ -271,16 +294,6 @@ func providerHTTPStatus(err error) int {
 		return failure.httpStatus()
 	}
 	return 0
-}
-
-func isTransientProviderStatus(status int) bool {
-	switch status {
-	// 529 is Anthropic's "overloaded", its equivalent of a 503.
-	case 500, 502, 503, 504, 529:
-		return true
-	default:
-		return false
-	}
 }
 
 func messageFingerprint(messages []llms.MessageContent) (int, string) {

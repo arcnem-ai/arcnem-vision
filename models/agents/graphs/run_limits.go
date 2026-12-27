@@ -16,6 +16,14 @@ const (
 	// its graph and across repeats.
 	RunTimeLimit = 30 * time.Minute
 
+	// maxRunSteps is how many nodes one run may work through. The turns of a
+	// supervisor and its members do not count; max_iterations limits those.
+	maxRunSteps = 200
+
+	// nodeTimeLimit is how long one execution of a node may take. Supervisors and
+	// their members have shorter limits.
+	nodeTimeLimit = 15 * time.Minute
+
 	// StaleRunAge is when the sweeper closes a run that has not finished. It is
 	// longer than RunTimeLimit, so a run that still works is never stale.
 	StaleRunAge = 2 * time.Hour

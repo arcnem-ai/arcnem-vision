@@ -107,8 +107,8 @@ func TestProviderRetryReturnsSafeErrorAfterExhaustion(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected exhausted provider call to fail")
 	}
-	if calls != providerCallMaxAttempts {
-		t.Fatalf("expected %d provider calls, got %d", providerCallMaxAttempts, calls)
+	if calls != providerRetry.Attempts {
+		t.Fatalf("expected %d provider calls, got %d", providerRetry.Attempts, calls)
 	}
 	if got := err.Error(); got != "provider request failed (status=503)" {
 		t.Fatalf("expected safe status error, got %q", got)

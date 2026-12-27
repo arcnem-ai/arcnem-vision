@@ -2,14 +2,22 @@ package clients
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 )
 
 const providerCallTimeout = 5 * time.Minute
+
+// providerHTTPClient notes the wait that a provider asks for in a header, which
+// the errors of the clients do not have.
+func providerHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{Transport: retry.Transport{}, Timeout: timeout}
+}
 
 // apiKeySettings names the environment variable that holds each provider's key.
 var apiKeySettings = map[string]string{

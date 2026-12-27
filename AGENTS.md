@@ -13,7 +13,7 @@ The API, configurable agent graphs, and operator dashboard are the core service.
 - `models/agents/`: Gin/Inngest handlers, graph loading, LangGraph execution, and run tracking.
 - `models/mcp/`: internal Go MCP tools for OCR, descriptions, embeddings, segmentation, scoped search/browse, and grounded document reads. Image models run behind the contracts in `inference/`, and the model row's config names the adapter.
 - `models/db/`: GORM introspection in `cmd/introspect/`; generated models in `gen/models/`, only for the tables in its `tables` list. CI fails when they do not match the migrations.
-- `models/shared/`: shared Go environment, storage, and realtime helpers. `models/go.work` lists the Go modules.
+- `models/shared/`: shared Go environment, storage, retry, and realtime helpers. Calls to other services repeat by the rules in `retry/`. A module that imports a package newer than the published `shared` needs the `replace` line that `models/agents/go.mod` has, or `go mod tidy` fails. `models/go.work` lists the Go modules.
 - `server/packages/site/`: documentation site. `docker-compose.yaml`, `Tiltfile`, and `Makefile` define local orchestration.
 
 Workflow-key ingestion follows presign, upload to S3, and acknowledgement. The API verifies the object and emits an Inngest event; Go agents load the graph, invoke workers/tools, and persist results and run history. Dashboard operators can upload documents and select workflows independently. The service API provides scoped uploads, explicit execution, status, search, and publication.

@@ -53,6 +53,9 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Fast document search.** Semantic search and similar documents use the vector indexes, and text search no longer parses every text for each question. A description is embedded when it is saved; a search catches up on at most 64 and still answers when the embedding fails.
 - **Signed links.** Logs, stored runs and error messages hold storage links without their signature. A run that continues signs the links to its own documents again.
 - **Clear answers when you save.** Saving a workflow or a template refuses what the agents would refuse when it runs: an `output_schema` that a worker cannot read, a strict schema that the provider cannot enforce, and a worker in two supervisors.
+- **Rate limits and short outages do not fail a run.** The agents repeat a 429 after the wait that the provider asks for, and wait about 2 and 8 seconds between attempts instead of 0.1 and 0.2. Tool calls survive a restart of the MCP service, and image downloads a short storage outage.
+- **Every node has a time limit.** A node may take 15 minutes and a tool call 10 minutes. Supervisors and their members keep their shorter limits.
+- **A loop ends.** A run may work through 200 nodes and then fails with an error that names the limit.
 
 ### Removed
 

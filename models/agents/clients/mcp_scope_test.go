@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
@@ -50,7 +51,7 @@ func TestMCPExecutionScopeRejectsForeignArgumentsBeforeCallingTools(t *testing.T
 	}
 	httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}))
 	defer httpServer.Close()
-	client := &MCPClient{client: mcp.NewClient(&mcp.Implementation{Name: "scope-client", Version: "1"}, nil), endpoint: httpServer.URL}
+	client := &MCPClient{client: mcp.NewClient(&mcp.Implementation{Name: "scope-client", Version: "1"}, nil), endpoint: httpServer.URL, callTimeLimit: time.Minute}
 	for key, value := range map[string]string{
 		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "scope-bucket",
 		"S3_ENDPOINT": "https://storage.example.com", "S3_REGION": "auto", "S3_USE_PATH_STYLE": "true",

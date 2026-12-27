@@ -25,6 +25,9 @@ type RunTracker struct {
 	run            *dbmodels.AgentGraphRun
 	organizationID string
 	stepOrder      atomic.Int32
+	// steps counts towards maxRunSteps. Steps that a repeat takes from the
+	// record count too, so a run has the same limit however often it repeats.
+	steps atomic.Int32
 	// mu guards recorded, which nodes that run in parallel share.
 	mu sync.Mutex
 	// recorded holds the steps of earlier attempts that this one has not used yet.

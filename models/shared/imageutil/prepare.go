@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -17,6 +18,7 @@ import (
 	_ "image/gif"
 	_ "image/png"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 )
 
@@ -45,6 +47,8 @@ type PrepareOptions struct {
 	ScaleStep        float64
 	JPEGQualities    []int
 	HTTPClient       *http.Client
+	// Retry is how a download is repeated when the storage is away for a moment.
+	Retry retry.Policy
 }
 
 type PreparedImage struct {
@@ -231,10 +235,39 @@ func withDefaults(options PrepareOptions) PrepareOptions {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: 30 * time.Second}
 	}
+	if opts.Retry.Attempts == 0 {
+		opts.Retry = retry.Default
+	}
 	return opts
 }
 
+// storageStatusError is an answer of the storage without the image.
+type storageStatusError struct {
+	status     int
+	retryAfter time.Duration
+}
+
+func (e *storageStatusError) Error() string { return fmt.Sprintf("status=%d", e.status) }
+
 func downloadImage(ctx context.Context, imageURL string, options PrepareOptions) ([]byte, string, error) {
+	for attempt := 1; ; attempt++ {
+		body, contentType, err := downloadImageOnce(ctx, imageURL, options)
+		if err == nil {
+			return body, contentType, nil
+		}
+		var answer *storageStatusError
+		var asked time.Duration
+		passes := retry.ConnectionFailed(err)
+		if errors.As(err, &answer) {
+			passes, asked = retry.TransientStatus(answer.status), answer.retryAfter
+		}
+		if !passes || !options.Retry.Wait(ctx, attempt, asked) {
+			return nil, "", err
+		}
+	}
+}
+
+func downloadImageOnce(ctx context.Context, imageURL string, options PrepareOptions) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to create image download request: %w", s3.DownloadError(imageURL, err))
@@ -248,7 +281,7 @@ func downloadImage(ctx context.Context, imageURL string, options PrepareOptions)
 	defer resp.Body.Close()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, "", fmt.Errorf("failed to download image %w", s3.DownloadError(imageURL, fmt.Errorf("status=%d", resp.StatusCode)))
+		return nil, "", fmt.Errorf("failed to download image %w", s3.DownloadError(imageURL, &storageStatusError{resp.StatusCode, retry.After(resp.Header)}))
 	}
 
 	reader := io.LimitReader(resp.Body, int64(options.MaxDownloadBytes)+1)

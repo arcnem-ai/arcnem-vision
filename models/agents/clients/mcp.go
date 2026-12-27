@@ -5,17 +5,31 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"maps"
+	"net/http"
 	"os"
+	"strings"
+	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type MCPClient struct {
 	client   *mcp.Client
 	endpoint string
+	// callTimeLimit is how long one tool call may take, with its repeats.
+	callTimeLimit time.Duration
+	retry         retry.Policy
 }
+
+// mcpCallTimeLimit leaves room for what a tool does: download the image, run an
+// image model (up to three minutes on Replicate) and store the result. When the
+// MCP service repeats model calls itself, its total must stay under this limit.
+const mcpCallTimeLimit = 10 * time.Minute
 
 // mcpClientVersion is the Arcnem Vision release; it must match "version" in
 // server/package.json, which a server test checks.
@@ -32,8 +46,32 @@ func NewMCPClient() (*MCPClient, error) {
 			Name:    "arcnem-vision-agents",
 			Version: mcpClientVersion,
 		}, nil),
-		endpoint: endpoint,
+		endpoint:      endpoint,
+		callTimeLimit: mcpCallTimeLimit,
+		retry:         retry.Default,
 	}, nil
+}
+
+// mcpUnavailableError is an answer that did not come from a tool: the service is
+// starting, or a proxy speaks for it. The MCP SDK drops the status and headers.
+type mcpUnavailableError struct {
+	status     int
+	retryAfter time.Duration
+}
+
+func (e *mcpUnavailableError) Error() string {
+	return fmt.Sprintf("the MCP service is not available (status=%d)", e.status)
+}
+
+type mcpTransport struct{}
+
+func (mcpTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := http.DefaultTransport.RoundTrip(request)
+	if err != nil || !retry.TransientStatus(response.StatusCode) {
+		return response, err
+	}
+	response.Body.Close()
+	return nil, &mcpUnavailableError{status: response.StatusCode, retryAfter: retry.After(response.Header)}
 }
 
 // idempotencyKeyMeta is the _meta field with the name of a call. The MCP service
@@ -68,26 +106,70 @@ func ToolCallKey(ctx context.Context, toolName string, args map[string]any) stri
 	return hex.EncodeToString(sum[:])
 }
 
+// CallTool calls a tool of the MCP service. While the service cannot be reached,
+// for example because a deploy restarts it, the call is repeated.
 func (m *MCPClient) CallTool(ctx context.Context, toolName string, args map[string]any) (*mcp.CallToolResult, error) {
 	args, err := authorizeMCPToolCall(ctx, toolName, args)
 	if err != nil {
 		return nil, err
 	}
+	params := &mcp.CallToolParams{Name: toolName, Arguments: args}
+	key := ToolCallKey(ctx, toolName, args)
+	if key != "" {
+		params.Meta = mcp.Meta{idempotencyKeyMeta: key}
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, m.callTimeLimit)
+	defer cancel()
+	for attempt := 1; ; attempt++ {
+		result, sent, err := m.callOnce(callCtx, params)
+		if err == nil {
+			return result, nil
+		}
+		if callCtx.Err() != nil {
+			if ctx.Err() == nil {
+				return nil, fmt.Errorf("MCP tool %q did not answer within %s", toolName, m.callTimeLimit)
+			}
+			return nil, err
+		}
+		var unavailable *mcpUnavailableError
+		var asked time.Duration
+		if errors.As(err, &unavailable) {
+			asked = unavailable.retryAfter
+		} else if !mcpConnectionFailed(err) {
+			return nil, err
+		}
+		// Once the call was sent, the service may have done the work. Only a call
+		// with a key is safe to repeat, because the service stores its result once.
+		if (sent && key == "") || !m.retry.Wait(callCtx, attempt, asked) {
+			return nil, err
+		}
+		log.Printf("mcp call repeated tool=%s attempt=%d err=%v", toolName, attempt, err)
+	}
+}
+
+// mcpConnectionFailed says that the service was not reached or that it went away
+// before it answered. For an answer that ends early, the SDK only has a text.
+func mcpConnectionFailed(err error) bool {
+	return retry.ConnectionFailed(err) || errors.Is(err, mcp.ErrConnectionClosed) ||
+		strings.Contains(err.Error(), "request terminated without response")
+}
+
+// callOnce also returns whether the call itself was sent, and not only the
+// greeting before it.
+func (m *MCPClient) callOnce(ctx context.Context, params *mcp.CallToolParams) (result *mcp.CallToolResult, sent bool, err error) {
 	session, err := m.client.Connect(ctx, &mcp.StreamableClientTransport{
-		Endpoint: m.endpoint,
+		Endpoint:   m.endpoint,
+		HTTPClient: &http.Client{Transport: mcpTransport{}},
 	}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to MCP server at %s: %w", m.endpoint, err)
+		return nil, false, fmt.Errorf("failed to connect to MCP server at %s: %w", m.endpoint, err)
 	}
 	defer session.Close()
 
-	params := &mcp.CallToolParams{Name: toolName, Arguments: args}
-	if key := ToolCallKey(ctx, toolName, args); key != "" {
-		params.Meta = mcp.Meta{idempotencyKeyMeta: key}
+	result, err = session.CallTool(ctx, params)
+	if err != nil {
+		return nil, true, fmt.Errorf("MCP call tool %q via %s: %w", params.Name, m.endpoint, err)
 	}
-	result, callErr := session.CallTool(ctx, params)
-	if callErr != nil {
-		return nil, fmt.Errorf("MCP call tool %q via %s: %w", toolName, m.endpoint, callErr)
-	}
-	return result, nil
+	return result, true, nil
 }

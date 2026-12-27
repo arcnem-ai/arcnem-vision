@@ -56,6 +56,7 @@ func newAnthropicClient(modelName string, baseURL string) (*AnthropicClient, err
 		// also read other variables and a developer's sign-in profile.
 		option.WithoutEnvironmentDefaults(),
 		option.WithAPIKey(key),
+		option.WithHTTPClient(providerHTTPClient(providerCallTimeout)),
 		option.WithRequestTimeout(providerCallTimeout),
 		// WithProviderRetry is the one retry policy for every provider.
 		option.WithMaxRetries(0),

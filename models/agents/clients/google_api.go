@@ -12,6 +12,7 @@ import (
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/enums"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/imageutil"
+	"github.com/arcnem-ai/arcnem-vision/models/shared/retry"
 )
 
 // What the Interactions and Decisions APIs of Google share.
@@ -28,6 +29,7 @@ const (
 // whatever host they name. The redirect becomes an error answer.
 func googleHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
+		Transport:     retry.Transport{},
 		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -42,6 +44,8 @@ func googleHeaders(apiKey string) map[string]string {
 type GoogleAPIError struct {
 	HTTPStatusCode int
 	Code           string
+	// retryDelay is the wait that the error asks for, or 0.
+	retryDelay time.Duration
 }
 
 func (e *GoogleAPIError) Error() string {
@@ -71,7 +75,18 @@ type googleError struct {
 	Status  string `json:"status"`
 	Details []struct {
 		Reason string `json:"reason"`
+		// RetryDelay is seconds, such as "34.07s", in a google.rpc.RetryInfo.
+		RetryDelay string `json:"retryDelay"`
 	} `json:"details"`
+}
+
+func (e googleError) retryDelay() time.Duration {
+	for _, detail := range e.Details {
+		if delay, err := time.ParseDuration(detail.RetryDelay); err == nil {
+			return max(0, delay)
+		}
+	}
+	return 0
 }
 
 func (e googleError) name() string {
@@ -154,7 +169,7 @@ func googleErrorFor(status int, failure googleError) error {
 			status = http.StatusBadGateway
 		}
 	}
-	return &GoogleAPIError{HTTPStatusCode: status, Code: name}
+	return &GoogleAPIError{HTTPStatusCode: status, Code: name, retryDelay: failure.retryDelay()}
 }
 
 type googleContent struct {

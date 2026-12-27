@@ -13,8 +13,6 @@ github.com/anthropics/anthropic-sdk-go/v2 v2.27.0 h1:rLufG84cyu/iwXsJgTQpaVil9bq
 github.com/anthropics/anthropic-sdk-go/v2 v2.27.0/go.mod h1:BNnpwTpGVAmxFvpLmI8K61rZqFbzhJIYzg19qiMIN7g=
 github.com/arcnem-ai/arcnem-vision/models/db v0.0.0-20260428042307-628c880a150f h1:aEXALYfOV2faHjVI/RVbn44DZbWA6po21MKsSCUpGMs=
 github.com/arcnem-ai/arcnem-vision/models/db v0.0.0-20260428042307-628c880a150f/go.mod h1:RfBlvFnvt4B3EmPnL1C7oEUW9XOPgZUB9jFFWaxoJ+4=
-github.com/arcnem-ai/arcnem-vision/models/shared v0.0.0-20260428042307-628c880a150f h1:yr97PuALQ2Q+I8kWonSgeLMN5J2mVa2FdXu+0vOohbA=
-github.com/arcnem-ai/arcnem-vision/models/shared v0.0.0-20260428042307-628c880a150f/go.mod h1:wp5M+XYT+SIWI4m2Mru5sVJpgh36h4KFQGDLmd8XMF4=
 github.com/aws/aws-sdk-go-v2 v1.47.1 h1:uOIZnp4PK3ZhKI0dNrJrhTEsLxbpXHTAJlwoS1pvAtw=
 github.com/aws/aws-sdk-go-v2 v1.47.1/go.mod h1:bttEH6JqnUL8LepvDVfdrds/fZ5bCIxzpe3abyUrhDU=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.20 h1:GPRlPwz40I2B2VrBEASOA3Bi77NyeqejNLkifosX0rs=

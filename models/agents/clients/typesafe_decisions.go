@@ -70,7 +70,7 @@ func newTypeSafeDecider(modelName string, baseURL string) (*TypeSafeDecider, err
 		apiKey:     key,
 		model:      modelName,
 		baseURL:    strings.TrimRight(baseURL, "/"),
-		httpClient: &http.Client{Timeout: decisionTimeout},
+		httpClient: providerHTTPClient(decisionTimeout),
 	}, nil
 }
 

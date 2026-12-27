@@ -168,18 +168,18 @@ func TestGeminiFailures(t *testing.T) {
 		"no credit":              {402, named("payment_required"), 1, "provider request failed (status=402): the Google account of GEMINI_API_KEY has no credit left"},
 		"key without permission": {403, named("permission_denied"), 1, "provider request failed (status=403): Google does not allow this request with the key in GEMINI_API_KEY; check the key and its project in Google AI Studio"},
 		"daily quota":            {429, named("quota_exceeded"), 1, "provider request failed (status=429): the daily Google quota of GEMINI_API_KEY is used up"},
-		"minute limit":           {429, named("rate_limit_exceeded"), 1, "provider request failed (status=429)"},
+		"minute limit":           {429, named("rate_limit_exceeded"), providerRetry.Attempts, "provider request failed (status=429)"},
 		"blocked input":          {400, named("prohibited_content"), 1, refused},
 		"blocked answer":         {200, inside("recitation"), 1, refused},
-		"away inside a reply":    {200, inside("service_unavailable"), providerCallMaxAttempts, "provider request failed (status=503)"},
-		"failed without reason":  {200, `{"id":"i","status":"failed"}`, providerCallMaxAttempts, "provider request failed (status=502)"},
+		"away inside a reply":    {200, inside("service_unavailable"), providerRetry.Attempts, "provider request failed (status=503)"},
+		"failed without reason":  {200, `{"id":"i","status":"failed"}`, providerRetry.Attempts, "provider request failed (status=502)"},
 		"malformed call":         {200, inside("malformed_function_call"), 1, invalid},
 		"token limit":            {200, geminiReply("incomplete", geminiText), 1, incomplete},
 		"nothing said":           {200, geminiReply("completed", `{"type":"thought","signature":"s"}`), 1, invalid},
 		"call without its state": {200, geminiReply("completed", `{"type":"function_call","id":"a","name":"lookup","arguments":{}}`), 1, invalid},
 		"unknown step":           {200, geminiReply("completed", `{"type":"code_execution_call"}`), 1, invalid},
 		"not JSON":               {200, "<html>private body", 1, invalid},
-		"an error page":          {502, "<html>private body", providerCallMaxAttempts, "provider request failed (status=502)"},
+		"an error page":          {502, "<html>private body", providerRetry.Attempts, "provider request failed (status=502)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			logs := captureLogs(t)

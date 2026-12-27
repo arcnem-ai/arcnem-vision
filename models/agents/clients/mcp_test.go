@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
@@ -29,7 +30,7 @@ func TestCallToolNamesTheCallByItsStep(t *testing.T) {
 	})
 	httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true}))
 	defer httpServer.Close()
-	client := &MCPClient{client: mcp.NewClient(&mcp.Implementation{Name: "key-client", Version: "1"}, nil), endpoint: httpServer.URL}
+	client := &MCPClient{client: mcp.NewClient(&mcp.Implementation{Name: "key-client", Version: "1"}, nil), endpoint: httpServer.URL, callTimeLimit: time.Minute}
 
 	scope := ContextWithMCPExecutionScope(context.Background(), db, nil, "org", "project", []string{"document"})
 	send := func(ctx context.Context) any {
