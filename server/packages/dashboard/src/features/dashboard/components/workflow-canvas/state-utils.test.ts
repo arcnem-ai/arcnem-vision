@@ -527,8 +527,48 @@ describe("validateCanvasGraph", () => {
 			),
 		).toMatch(/more than once/);
 		expect(validateSingle(decisionNode({}, { toolIds: ["tool-1"] }))).toMatch(
-			/Only tool nodes/,
+			/Only tool and worker nodes/,
 		);
+	});
+
+	test("accepts a worker with catalog tools and a model that can call them", () => {
+		const toollessModelId = "00000000-0000-4000-8000-000000000004";
+		const validate = (toolIds: string[], modelId = workerModelId) =>
+			validateCanvasGraph({
+				entryNode: "read",
+				nodes: [
+					editorNode({ nodeKey: "read", nodeType: "worker", modelId, toolIds }),
+				],
+				edges: [{ fromNode: "read", toNode: "END" }],
+				modelCatalog: [
+					...baseModelCatalog,
+					{
+						id: toollessModelId,
+						provider: "OPENROUTER",
+						name: "vendor/model",
+						type: "chat",
+						label: "OPENROUTER / vendor/model",
+						decisionAdapter: null,
+						openRouter: {
+							input_modalities: ["text"],
+							hosts: [{ name: "Host", supports: [], safety_retention: false }],
+						},
+					},
+				],
+				toolCatalog: ["tool-1", "tool-2"].map((id) => ({
+					id,
+					name: id,
+					description: "",
+					inputSchema: {},
+					outputSchema: {},
+					inputFields: [],
+					outputFields: [],
+				})),
+			});
+		expect(validate(["tool-1", "tool-2"])).toBeNull();
+		expect(validate(["tool-1", "tool-3"])).toMatch(/unknown tool/);
+		expect(validate(["tool-1"], toollessModelId)).toMatch(/cannot call tools/);
+		expect(validate([], toollessModelId)).toBeNull();
 	});
 
 	test("rejects a decision node as a supervisor member", () => {

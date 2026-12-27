@@ -154,6 +154,8 @@ describePostgres("the query for stored workflows that a save refuses", () => {
 					graph([node("first", { modelId: models.gpt6LunaDecisions })]),
 					tool(tools.createDocOCR),
 					tool(randomUUID()),
+					graph([node("first", { toolIds: [tools.createDocOCR] })]),
+					graph([node("first", { toolIds: [randomUUID()] })]),
 					{ ...graph([node("first")]), stateSchema: { a: "append" } },
 					{ ...graph([node("first")]), stateSchema: { a: "sum" } },
 				];

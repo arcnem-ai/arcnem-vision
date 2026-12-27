@@ -23,6 +23,7 @@ async function withOrganization(
 		organizationId: string;
 		modelId: string;
 		decisionModelId: string;
+		toolId: string;
 		post: (path: string, body: object) => Promise<Response>;
 	}) => Promise<void>,
 ) {
@@ -67,6 +68,7 @@ async function withOrganization(
 				organizationId: organization.id,
 				modelId: catalog.models.gpt41Mini,
 				decisionModelId: catalog.models.gpt6LunaDecisions,
+				toolId: catalog.tools.createDocOCR,
 				post: async (path, body) =>
 					app.request(`/api/dashboard${path}`, {
 						method: "POST",
@@ -185,6 +187,52 @@ describePostgres("template routes check what the agents check", () => {
 			});
 			expect(response.status).toBe(400);
 			expect((await response.json()).message).toMatch(/"maxLength"/);
+		});
+	});
+
+	test("a worker keeps its tools through a template, and an unknown tool is refused", async () => {
+		await withOrganization(async (context) => {
+			const { db, organizationId, modelId, toolId, post } = context;
+			const withTool = (id: string) => {
+				const base = graph(modelId);
+				return {
+					...base,
+					nodes: base.nodes.map((node) => ({ ...node, toolIds: [id] })),
+				};
+			};
+			const template = await insertWorkflowTemplate(db as never, {
+				organizationId,
+				visibility: "organization",
+				snapshot: { ...graph(modelId), stateSchema: null },
+			});
+			const update = (id: string) =>
+				post("/workflow-templates/update", {
+					...withTool(id),
+					templateId: template.id,
+					visibility: "organization",
+				});
+			const refused = await update(randomUUID());
+			expect(refused.status).toBe(400);
+			expect((await refused.json()).message).toMatch(/unknown tool/);
+			expect((await update(toolId)).status).toBe(200);
+
+			const started = await post("/workflows/from-template", {
+				templateId: template.id,
+			});
+			expect(started.status).toBe(200);
+			const { id: workflowId } = await started.json();
+			const node = await db.query.agentGraphNodes.findFirst({
+				where: (row, { eq }) => eq(row.agentGraphId, workflowId),
+				with: { agentGraphNodeTools: { columns: { toolId: true } } },
+			});
+			expect(node?.agentGraphNodeTools).toEqual([{ toolId }]);
+			const copied = await post("/workflow-templates/from-workflow", {
+				workflowId,
+				name: "Copy",
+				description: "",
+				visibility: "organization",
+			});
+			expect(copied.status).toBe(200);
 		});
 	});
 });

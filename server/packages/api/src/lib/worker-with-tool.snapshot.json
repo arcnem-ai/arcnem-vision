@@ -1,0 +1,54 @@
+{
+	"agent_graph": {
+		"agent_graph_template_id": null,
+		"agent_graph_template_version_id": null,
+		"description": "",
+		"entry_node": "read",
+		"id": "019f3333-3333-7333-8333-333333333333",
+		"name": "Reader",
+		"organization_id": "019f1111-1111-7111-8111-111111111111",
+		"state_schema": null
+	},
+	"edges": [
+		{
+			"agent_graph_id": "019f3333-3333-7333-8333-333333333333",
+			"from_node": "read",
+			"id": "019f0000-0000-7000-8000-000000000001",
+			"to_node": "END"
+		}
+	],
+	"nodes": [
+		{
+			"model": {
+				"config": "{}",
+				"embedding_dim": null,
+				"id": "019f0000-0000-7000-8000-000000000002",
+				"input_schema": null,
+				"name": "worker-tools-test",
+				"output_schema": null,
+				"provider": "OPENAI",
+				"type": "chat",
+				"version": ""
+			},
+			"node": {
+				"agent_graph_id": "019f3333-3333-7333-8333-333333333333",
+				"config": "{\"uiPosition\":{\"x\":0,\"y\":0},\"max_iterations\":4,\"system_message\":\"Read the document.\"}",
+				"id": "019f0000-0000-7000-8000-000000000003",
+				"input_key": "document_id",
+				"model_id": "019f0000-0000-7000-8000-000000000002",
+				"node_key": "read",
+				"node_type": "worker",
+				"output_key": "answer"
+			},
+			"tools": [
+				{
+					"description": "Read the text of a document.",
+					"id": "019f0000-0000-7000-8000-000000000004",
+					"input_schema": "{\"type\":\"object\",\"required\":[\"document_id\",\"temp_url\"],\"properties\":{\"temp_url\":{\"type\":\"string\"},\"document_id\":{\"type\":\"string\"}}}",
+					"name": "create_document_ocr",
+					"output_schema": "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}"
+				}
+			]
+		}
+	]
+}

@@ -35,9 +35,11 @@ func logPanic(ctx context.Context, where string, cause any) {
 // agent's own nodes and returns its value as text without a stack.
 type workerAgent struct {
 	*graph.StateRunnable[map[string]any]
+	maxToolCalls int64
 }
 
 func (a workerAgent) Invoke(ctx context.Context, state map[string]any) (map[string]any, error) {
+	ctx = context.WithValue(ctx, toolCallLimitKey{}, &toolCallLimit{max: a.maxToolCalls})
 	result, err := a.StateRunnable.Invoke(ctx, state)
 	// An ordinary error of a node starts with "error in node".
 	if err != nil && strings.HasPrefix(err.Error(), "panic in node ") {
@@ -47,7 +49,7 @@ func (a workerAgent) Invoke(ctx context.Context, state map[string]any) (map[stri
 	return result, err
 }
 
-// panicLoggedModel and panicLoggedTool log the stack of a panic before
+// panicLoggedModel and workerTool log the stack of a panic before
 // langgraphgo recovers it. They panic again because the agent would give the
 // error of a tool to its model and go on.
 type panicLoggedModel struct{ llms.Model }
@@ -57,13 +59,16 @@ func (m panicLoggedModel) GenerateContent(ctx context.Context, messages []llms.M
 	return m.Model.GenerateContent(ctx, messages, options...)
 }
 
-type panicLoggedTool struct {
+type workerTool struct {
 	tools.Tool
 	prebuilt.ToolWithSchema
 }
 
-func (t panicLoggedTool) Call(ctx context.Context, input string) (string, error) {
+func (t workerTool) Call(ctx context.Context, input string) (string, error) {
 	defer logAndPanicAgain(ctx, "tool "+t.Name())
+	if limit, ok := ctx.Value(toolCallLimitKey{}).(*toolCallLimit); ok && limit.calls.Add(1) > limit.max {
+		return "", fmt.Errorf("not called: the worker has used its %d tool calls (max_iterations)", limit.max)
+	}
 	return t.Tool.Call(ctx, input)
 }
 

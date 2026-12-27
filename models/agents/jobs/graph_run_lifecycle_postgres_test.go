@@ -21,6 +21,7 @@ import (
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -107,6 +108,10 @@ type lifecycle struct {
 	killNode string
 	killed   chan struct{}
 	events   []map[string]any
+	// answer replaces the answer of the model API when it is set.
+	answer func(body string) string
+	// toolCalls lists the arguments of each OCR call that reached the MCP service.
+	toolCalls []map[string]any
 }
 
 type redirectTransport struct {
@@ -156,6 +161,16 @@ func newLifecycle(t *testing.T) *lifecycle {
 	http.DefaultTransport = redirectTransport{next: previousTransport, target: target}
 	t.Cleanup(func() { http.DefaultTransport = previousTransport })
 
+	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "lifecycle", Version: "1"}, nil)
+	mcp.AddTool(mcpServer, &mcp.Tool{Name: "create_document_ocr"}, func(_ context.Context, _ *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, map[string]any, error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.toolCalls = append(l.toolCalls, args)
+		return nil, map[string]any{"text": "INVOICE #1048"}, nil
+	})
+	mcpAPI := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return mcpServer }, &mcp.StreamableHTTPOptions{Stateless: true}))
+	t.Cleanup(mcpAPI.Close)
+
 	eventAPI := httptest.NewServer(http.HandlerFunc(l.acceptEvents))
 	t.Cleanup(eventAPI.Close)
 	for key, value := range map[string]string{
@@ -163,7 +178,7 @@ func newLifecycle(t *testing.T) *lifecycle {
 		"INNGEST_EVENT_KEY": "test", "INNGEST_SIGNING_KEY": "", "REDIS_URL": "",
 		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "bucket",
 		"S3_ENDPOINT": "http://localhost:9000", "S3_REGION": "auto",
-		"OPENAI_API_KEY": "test-key", "MCP_SERVER_URL": "http://localhost:0",
+		"OPENAI_API_KEY": "test-key", "MCP_SERVER_URL": mcpAPI.URL,
 	} {
 		t.Setenv(key, value)
 	}
@@ -207,6 +222,10 @@ func (l *lifecycle) answerModelCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	if l.answer != nil {
+		_, _ = io.WriteString(w, l.answer(string(raw)))
+		return
+	}
 	fmt.Fprintf(w, `{"id":"r","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer of %s"}]}]}`, node)
 }
 
@@ -376,9 +395,14 @@ func (l *lifecycle) acceptRun(t *testing.T, status string, age string) string {
 			{"node":{"node_key":"summarize","node_type":"worker","input_key":"description","output_key":"summary","config":"{\"system_message\":\"node:summarize\",\"input_mode\":\"text\"}"},"model":{"provider":"OPENAI","name":"test-model","config":"{}"}}
 		],
 		"edges":[{"from_node":"describe","to_node":"summarize"},{"from_node":"summarize","to_node":"END"}]}`
+	l.storeRun(t, runID, status, snapshot, age)
+	return runID
+}
+
+func (l *lifecycle) storeRun(t *testing.T, runID string, status string, snapshot string, age string) {
+	t.Helper()
 	mustExec(t, l.db, `INSERT INTO agent_graph_runs (id, agent_graph_id, project_id, api_key_id, status, graph_snapshot, graph_snapshot_hash, started_at)
 		VALUES (?, ?, ?, ?, ?, ?, 'hash', now() - ?::interval)`, runID, lifecycleGraph, lifecycleProject, lifecycleKey, status, snapshot, age)
-	return runID
 }
 
 func uploadEvent() map[string]any {

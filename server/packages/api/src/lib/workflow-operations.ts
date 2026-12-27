@@ -458,7 +458,14 @@ const generationConfig = {
 		.enum(["", "none", "minimal", "low", "medium", "high", "xhigh", "max"])
 		.optional(),
 	max_output_tokens: z.number().int().nonnegative().optional(),
-	max_iterations: z.number().int().nonnegative().optional(),
+	max_iterations: z
+		.number()
+		.int()
+		.nonnegative()
+		.optional()
+		.describe(
+			"Limits the model turns of the node, and also the tool calls of a worker. 0 or omitted uses the default, which is 10 for a worker.",
+		),
 	input_mode: z.enum(["", "image_url"]).optional(),
 	input_prompt: z.string().optional(),
 };
@@ -561,7 +568,9 @@ export async function getWorkflowCatalog(db: PGDB) {
 					nodeType === "supervisor" ||
 					nodeType === "decision",
 				requiresTools: nodeType === "tool",
-				toolCount: nodeType === "tool" ? 1 : 0,
+				acceptsTools: nodeType === "tool" || nodeType === "worker",
+				// Null means any number.
+				toolCount: nodeType === "tool" ? 1 : nodeType === "worker" ? null : 0,
 				configSchema: z.toJSONSchema(configSchema),
 			}),
 		),
