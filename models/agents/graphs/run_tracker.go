@@ -13,13 +13,9 @@ import (
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
-	"github.com/smallnest/langgraphgo/graph"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-// Verify RunTracker implements TraceHook.
-var _ graph.TraceHook = (*RunTracker)(nil)
 
 var publishDashboardEvent = realtime.PublishDashboardEvent
 
@@ -29,10 +25,8 @@ type RunTracker struct {
 	run            *dbmodels.AgentGraphRun
 	organizationID string
 	stepOrder      atomic.Int32
-	mu             sync.Mutex
-	// steps tracks in-flight steps by span so we can update them on end. The span
-	// is the same pointer at start and end, while parallel spans can share an ID.
-	steps map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep
+	// mu guards recorded, which nodes that run in parallel share.
+	mu sync.Mutex
 	// recorded holds the steps of earlier attempts that this one has not used yet.
 	recorded recordedSteps
 	// deadline is when the run has used up RunTimeLimit.
@@ -91,7 +85,6 @@ func NewRunTrackerWithOptions(
 		db:             db,
 		run:            run,
 		organizationID: organizationID,
-		steps:          make(map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep),
 		recorded:       recorded,
 		deadline:       time.Now().Add(RunTimeLimit - worked),
 	}
@@ -132,141 +125,104 @@ func toNullableString(value string) *string {
 	return &value
 }
 
-// OnEvent implements graph.TraceHook.
-func (t *RunTracker) OnEvent(_ context.Context, span *graph.TraceSpan) {
-	switch span.Event {
-	case graph.TraceEventNodeStart:
-		if t.hasFinishedStep(span.NodeName) {
-			// The step is recorded; withRecordedSteps returns its result.
-			return
-		}
-		step, err := t.startStep(span)
-		order := step.StepOrder
-		if err != nil {
-			log.Printf(
-				"graph run node_start db_write_failed run_id=%s step_order=%d node=%s err=%v",
-				t.run.ID,
-				order,
-				span.NodeName,
-				err,
-			)
-			return
-		}
-		t.mu.Lock()
-		t.steps[span] = step
-		t.mu.Unlock()
-		log.Printf(
-			"graph run node_start run_id=%s step_order=%d node=%s",
-			t.run.ID,
-			order,
-			span.NodeName,
-		)
-		t.publish(realtime.DashboardReasonRunStepChanged)
-
-	case graph.TraceEventNodeEnd:
-		t.mu.Lock()
-		step, ok := t.steps[span]
-		if ok {
-			delete(t.steps, span)
-		}
-		t.mu.Unlock()
-		if !ok {
-			return
-		}
-		updates := map[string]any{"finished_at": span.EndTime}
-		if span.State != nil {
-			if deltaJSON, err := json.Marshal(span.State); err == nil {
-				updates["state_delta"] = string(deltaJSON)
-			}
-		}
-		if err := t.db.Model(step).Updates(updates).Error; err != nil {
-			log.Printf(
-				"graph run node_end db_write_failed run_id=%s step_order=%d node=%s err=%v",
-				t.run.ID,
-				step.StepOrder,
-				step.NodeKey,
-				err,
-			)
-		}
-		log.Printf(
-			"graph run node_end run_id=%s step_order=%d node=%s duration_ms=%d",
-			t.run.ID,
-			step.StepOrder,
-			step.NodeKey,
-			span.Duration.Milliseconds(),
-		)
-		t.publish(realtime.DashboardReasonRunStepChanged)
-
-	case graph.TraceEventNodeError:
-		t.mu.Lock()
-		step, ok := t.steps[span]
-		if ok {
-			delete(t.steps, span)
-		}
-		t.mu.Unlock()
-		updates := map[string]any{"finished_at": span.EndTime}
-		errorPayload := map[string]any{}
-		if span.Error != nil {
-			errorPayload["error"] = span.Error.Error()
-			var failure *nodeFailure
-			if errors.As(span.Error, &failure) {
-				maps.Copy(errorPayload, failure.record)
-			}
-		}
-		if span.State != nil {
-			errorPayload["state"] = span.State
-		}
-		if len(errorPayload) > 0 {
-			if payloadJSON, err := json.Marshal(errorPayload); err == nil {
-				updates["state_delta"] = string(payloadJSON)
-			}
-		}
-		if ok {
-			if err := t.db.Model(step).Updates(updates).Error; err != nil {
-				log.Printf(
-					"graph run node_error db_write_failed run_id=%s step_order=%d node=%s err=%v",
-					t.run.ID,
-					step.StepOrder,
-					step.NodeKey,
-					err,
-				)
-			}
-		}
-		stepOrder := int32(0)
-		if ok {
-			stepOrder = step.StepOrder
-		}
-		log.Printf(
-			"graph run node_error run_id=%s step_order=%d node=%s duration_ms=%d",
-			t.run.ID,
-			stepOrder,
-			span.NodeName,
-			span.Duration.Milliseconds(),
-		)
-		// The failing node's error returns through Invoke; the job's finalize step
-		// records the terminal status.
-		if ok {
-			t.publish(realtime.DashboardReasonRunStepChanged)
-		}
-
-	}
+// runningStep is one execution of a node, from its start to its end.
+type runningStep struct {
+	nodeKey   string
+	startedAt time.Time
+	// row is nil when the start could not be written.
+	row *dbmodels.AgentGraphRunStep
 }
 
-// startStep records that a node started. A round that an earlier attempt already
+// startStep records and publishes that a node started. The caller ends the step
+// with finishStep or failStep.
+func (t *RunTracker) startStep(nodeKey string) runningStep {
+	step := runningStep{nodeKey: nodeKey, startedAt: time.Now()}
+	row, err := t.writeStepStart(step)
+	if err != nil {
+		log.Printf(
+			"graph run node_start db_write_failed run_id=%s step_order=%d node=%s err=%v",
+			t.run.ID,
+			row.StepOrder,
+			nodeKey,
+			err,
+		)
+		return step
+	}
+	step.row = row
+	log.Printf(
+		"graph run node_start run_id=%s step_order=%d node=%s",
+		t.run.ID,
+		row.StepOrder,
+		nodeKey,
+	)
+	t.publish(realtime.DashboardReasonRunStepChanged)
+	return step
+}
+
+// writeStepStart stores the start of a step. A round that an earlier attempt already
 // recorded keeps its row, so a node's rows stay in the order of its rounds.
-func (t *RunTracker) startStep(span *graph.TraceSpan) (*dbmodels.AgentGraphRunStep, error) {
-	if step := t.takeRepeatedStep(span.NodeName); step != nil {
-		return step, t.db.Model(step).Updates(map[string]any{
-			"started_at": span.StartTime, "finished_at": nil, "state_delta": nil,
+func (t *RunTracker) writeStepStart(step runningStep) (*dbmodels.AgentGraphRunStep, error) {
+	if row := t.takeRepeatedStep(step.nodeKey); row != nil {
+		return row, t.db.Model(row).Updates(map[string]any{
+			"started_at": step.startedAt, "finished_at": nil, "state_delta": nil,
 		}).Error
 	}
-	step := &dbmodels.AgentGraphRunStep{
+	row := &dbmodels.AgentGraphRunStep{
 		RunID:     t.run.ID,
-		NodeKey:   span.NodeName,
+		NodeKey:   step.nodeKey,
 		StepOrder: t.stepOrder.Add(1),
-		StartedAt: span.StartTime,
+		StartedAt: step.startedAt,
 	}
-	return step, t.db.Create(step).Error
+	return row, t.db.Create(row).Error
+}
+
+// finishStep records and publishes the result of a node.
+func (t *RunTracker) finishStep(step runningStep, delta map[string]any) {
+	t.endStep("node_end", step, delta)
+}
+
+// failStep records and publishes the error of a node, with the model record that
+// the error carries. The error itself returns through Invoke; the job's finalize
+// step records the terminal status.
+func (t *RunTracker) failStep(step runningStep, err error) {
+	// A failed node has no state. The key stays because stored steps have it.
+	payload := map[string]any{"error": err.Error(), "state": nil}
+	var failure *nodeFailure
+	if errors.As(err, &failure) {
+		maps.Copy(payload, failure.record)
+	}
+	t.endStep("node_error", step, payload)
+}
+
+func (t *RunTracker) endStep(event string, step runningStep, stateDelta map[string]any) {
+	finishedAt := time.Now()
+	if step.row == nil {
+		log.Printf("graph run %s not_recorded run_id=%s node=%s", event, t.run.ID, step.nodeKey)
+		return
+	}
+	updates := map[string]any{"finished_at": finishedAt}
+	if deltaJSON, err := json.Marshal(stateDelta); err == nil {
+		updates["state_delta"] = string(deltaJSON)
+	}
+	if err := t.db.Model(step.row).Updates(updates).Error; err != nil {
+		log.Printf(
+			"graph run %s db_write_failed run_id=%s step_order=%d node=%s err=%v",
+			event,
+			t.run.ID,
+			step.row.StepOrder,
+			step.nodeKey,
+			err,
+		)
+	}
+	log.Printf(
+		"graph run %s run_id=%s step_order=%d node=%s duration_ms=%d",
+		event,
+		t.run.ID,
+		step.row.StepOrder,
+		step.nodeKey,
+		finishedAt.Sub(step.startedAt).Milliseconds(),
+	)
+	t.publish(realtime.DashboardReasonRunStepChanged)
 }
 
 func terminalRunUpdates(outcome RunOutcome) (map[string]any, error) {

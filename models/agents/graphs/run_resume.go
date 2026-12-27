@@ -68,30 +68,42 @@ func finishedStepDelta(row *dbmodels.AgentGraphRunStep) (map[string]any, bool) {
 
 type runTrackerKey struct{}
 
-// withRecordedSteps makes a repeated run take a node's result from the step
-// that an earlier attempt finished, so the node's model and tools are not
-// called and paid for again. A run that has no time left stops at the first node
-// without such a step.
+// withRecordedSteps records the start and the end of a node. A repeated run takes
+// the node's result from the step that an earlier attempt finished, so the
+// node's model and tools are not called and paid for again. A run that has no time
+// left stops at the first node without such a step.
+//
+// This replaces langgraphgo's Tracer, which writes a map without a lock and so
+// ends the process when nodes run in parallel.
+//
 // sharesMessages says that the node writes typed conversation messages.
 func withRecordedSteps(nodeKey string, sharesMessages bool, run nodeFunc) nodeFunc {
 	return func(ctx context.Context, state map[string]any) (map[string]any, error) {
-		var delta map[string]any
-		tracker, recorded := ctx.Value(runTrackerKey{}).(*RunTracker)
-		if recorded {
-			delta, recorded = tracker.takeFinishedStep(nodeKey)
-		}
-		if !recorded {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
+		tracker, tracked := ctx.Value(runTrackerKey{}).(*RunTracker)
+		if !tracked {
 			return run(ctx, state)
 		}
-		if sharesMessages {
-			if err := restoreMessages(delta); err != nil {
-				return nil, fmt.Errorf("node %q: restore recorded messages: %w", nodeKey, err)
+		if delta, ok := tracker.takeFinishedStep(nodeKey); ok {
+			if sharesMessages {
+				if err := restoreMessages(delta); err != nil {
+					return nil, fmt.Errorf("node %q: restore recorded messages: %w", nodeKey, err)
+				}
 			}
+			log.Printf("graph run node_replayed run_id=%s node=%s", tracker.RunID(), nodeKey)
+			return delta, nil
 		}
-		log.Printf("graph run node_replayed run_id=%s node=%s", tracker.RunID(), nodeKey)
+
+		step := tracker.startStep(nodeKey)
+		var delta map[string]any
+		err := ctx.Err()
+		if err == nil {
+			delta, err = run(ctx, state)
+		}
+		if err != nil {
+			tracker.failStep(step, err)
+			return nil, err
+		}
+		tracker.finishStep(step, delta)
 		return delta, nil
 	}
 }
@@ -111,13 +123,6 @@ func restoreMessages(delta map[string]any) error {
 	}
 	delta["messages"] = messages
 	return nil
-}
-
-// hasFinishedStep reports whether the node's next execution is a replay.
-func (t *RunTracker) hasFinishedStep(nodeKey string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return len(t.recorded.finished[nodeKey]) > 0
 }
 
 func (t *RunTracker) takeFinishedStep(nodeKey string) (map[string]any, bool) {

@@ -54,6 +54,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Supervisor workflows with a large photo.** A photo over about 2 MB failed the run after its model calls. The run state now holds a reference to the image instead of the image.
 - **A supervisor that finishes at once.** A run whose supervisor answers `FINISH` on its first turn completes instead of failing.
 - **One model per similarity ranking.** Similar descriptions, and a workflow key's similar documents, no longer mix the distances of two embedding models.
+- **Workflows with parallel nodes.** Nodes that start at the same moment can no longer end the agents process.
 
 ## 0.3.0 (2026-12-19)
 

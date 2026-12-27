@@ -10,7 +10,6 @@ import (
 	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/realtime"
-	"github.com/smallnest/langgraphgo/graph"
 	"gorm.io/gorm"
 	gormtests "gorm.io/gorm/utils/tests"
 )
@@ -38,22 +37,15 @@ func TestNodeErrorRecordsStepWithoutFinalizingRun(t *testing.T) {
 	}
 	t.Cleanup(func() { publishDashboardEvent = previousPublisher })
 
-	span := &graph.TraceSpan{
-		ID:       "span-1",
-		Event:    graph.TraceEventNodeError,
-		NodeName: "inspect",
-		EndTime:  time.Now(),
-		Error:    errors.New("provider unavailable"),
-	}
 	tracker := &RunTracker{
 		db:             db,
 		run:            &dbmodels.AgentGraphRun{ID: "run-1"},
 		organizationID: "org-1",
-		steps: map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep{
-			span: {RunID: "run-1", NodeKey: "inspect", StepOrder: 1},
-		},
 	}
-	tracker.OnEvent(context.Background(), span)
+	tracker.failStep(runningStep{
+		nodeKey: "inspect", startedAt: time.Now(),
+		row: &dbmodels.AgentGraphRunStep{RunID: "run-1", NodeKey: "inspect", StepOrder: 1},
+	}, errors.New("provider unavailable"))
 
 	if len(reasons) != 1 || reasons[0] != realtime.DashboardReasonRunStepChanged {
 		t.Fatalf("expected only a step notification, got %#v", reasons)
@@ -150,22 +142,15 @@ func TestNodeEndRecordsDecisionAnswersAndProvenance(t *testing.T) {
 		t.Fatalf("decision node returned error: %v", err)
 	}
 
-	span := &graph.TraceSpan{
-		ID:       "span-1",
-		Event:    graph.TraceEventNodeEnd,
-		NodeName: "quality_gate",
-		EndTime:  time.Now(),
-		State:    delta,
-	}
 	tracker := &RunTracker{
 		db:             db,
 		run:            &dbmodels.AgentGraphRun{ID: "run-1"},
 		organizationID: "org-1",
-		steps: map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep{
-			span: {RunID: "run-1", NodeKey: "quality_gate", StepOrder: 1},
-		},
 	}
-	tracker.OnEvent(context.Background(), span)
+	tracker.finishStep(runningStep{
+		nodeKey: "quality_gate", startedAt: time.Now(),
+		row: &dbmodels.AgentGraphRunStep{RunID: "run-1", NodeKey: "quality_gate", StepOrder: 1},
+	}, delta)
 
 	if len(updates) != 1 {
 		t.Fatalf("expected one step update, got %#v", updates)
@@ -181,31 +166,5 @@ func TestNodeEndRecordsDecisionAnswersAndProvenance(t *testing.T) {
 	provenance := decoded["__decision:quality_gate"]
 	if provenance["model"] != "gpt-6-luna" || provenance["usage"] == nil || provenance["latency_ms"] == nil {
 		t.Fatalf("state_delta has no provenance: %s", stateDelta)
-	}
-}
-
-// langgraphgo makes a span's ID from the time, so nodes that start together can
-// have the same one.
-func TestParallelNodesWithTheSameSpanIDKeepTheirOwnResults(t *testing.T) {
-	tracker := newTestTracker(t, recordedSteps{}, time.Minute)
-	stored := map[string]any{}
-	if err := tracker.db.Callback().Update().Replace("gorm:update", func(tx *gorm.DB) {
-		values := tx.Statement.Dest.(map[string]any)
-		stored[tx.Statement.Model.(*dbmodels.AgentGraphRunStep).NodeKey] = values["state_delta"]
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	a := &graph.TraceSpan{ID: "same", Event: graph.TraceEventNodeStart, NodeName: "a"}
-	b := &graph.TraceSpan{ID: "same", Event: graph.TraceEventNodeStart, NodeName: "b"}
-	tracker.OnEvent(context.Background(), a)
-	tracker.OnEvent(context.Background(), b)
-	for _, span := range []*graph.TraceSpan{a, b} {
-		span.Event, span.State = graph.TraceEventNodeEnd, map[string]any{"from": span.NodeName}
-		tracker.OnEvent(context.Background(), span)
-	}
-
-	if stored["a"] != `{"from":"a"}` || stored["b"] != `{"from":"b"}` {
-		t.Fatalf("stored results = %v", stored)
 	}
 }

@@ -27,7 +27,7 @@ func newTestTracker(t *testing.T, recorded recordedSteps, timeLeft time.Duration
 	t.Cleanup(func() { publishDashboardEvent = previousPublisher })
 	return &RunTracker{
 		db: db, run: &dbmodels.AgentGraphRun{ID: "run-1"}, organizationID: "org-1",
-		steps: make(map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep), recorded: recorded, deadline: time.Now().Add(timeLeft),
+		recorded: recorded, deadline: time.Now().Add(timeLeft),
 	}
 }
 
