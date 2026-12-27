@@ -11,22 +11,28 @@ export class ModelRefusalError extends Error {
 type Metadata = Record<string, unknown> | undefined;
 type Outcome = "complete" | "refused" | "incomplete";
 
+function readResponsesOutcome(metadata: Metadata): Outcome {
+	if (metadata?.error || metadata?.status !== "completed") return "incomplete";
+	const output = metadata.output;
+	const refused =
+		Array.isArray(output) &&
+		output.some(
+			(item) =>
+				Array.isArray(item?.content) &&
+				item.content.some((part: { type?: string }) => part.type === "refusal"),
+		);
+	return refused ? "refused" : "complete";
+}
+
 // LangChain exposes each provider's own completion fields in response_metadata.
 const OUTCOMES: Record<ChatModelProvider, (metadata: Metadata) => Outcome> = {
-	OPENAI: (metadata) => {
-		if (metadata?.error || metadata?.status !== "completed")
-			return "incomplete";
-		const output = metadata.output;
-		const refused =
-			Array.isArray(output) &&
-			output.some(
-				(item) =>
-					Array.isArray(item?.content) &&
-					item.content.some(
-						(part: { type?: string }) => part.type === "refusal",
-					),
-			);
-		return refused ? "refused" : "complete";
+	OPENAI: readResponsesOutcome,
+	// OpenRouter reports a host's refusal as a content filter's stop.
+	OPENROUTER: (metadata) => {
+		const details = metadata?.incomplete_details as { reason?: string } | null;
+		return details?.reason === "content_filter"
+			? "refused"
+			: readResponsesOutcome(metadata);
 	},
 	ANTHROPIC: (metadata) => {
 		switch (metadata?.stop_reason) {

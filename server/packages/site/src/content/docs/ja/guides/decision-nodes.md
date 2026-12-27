@@ -155,6 +155,8 @@ decision ノードには、`config.decision_adapter` にモデルのプロバイ
 
 Claude モデルは decision ノードでは使えません。decision の回答にはプロバイダーが測定した確率が付きますが、Anthropic API はそれを返しません。Messages API には対数確率がなく、decision 用のエンドポイントもありません。Claude が自分の確信度として書く数値は生成されたテキストなので、Arcnem Vision はそれを確率として扱いません。確率なしの選択でよい場合は、`output_schema` を設定した Claude の worker と condition ノードを使ってください。
 
+OpenRouterから追加したモデルも decision ノードでは使えません。OpenRouterには独自の decision 用エンドポイントがありますが、Arcnem Vision にはまだそのアダプターがありません。
+
 グラフのコードが使うのは、`models/agents/clients/decider.go` の `Decider` インターフェースだけです。
 
 ```go

@@ -150,11 +150,12 @@ Add your provider keys:
 - **[OpenAI API key](https://platform.openai.com/api-keys)** → `OPENAI_API_KEY` in `models/agents/.env`
 - **Same OpenAI key (recommended)** → `OPENAI_API_KEY` in `server/packages/api/.env` for dashboard collection chat and AI workflow draft generation
 - **[Anthropic API key](https://platform.claude.com/docs/en/manage-claude/api-keys) (optional)** → `ANTHROPIC_API_KEY` in `models/agents/.env` for Claude models in workflows, and in `server/packages/api/.env` for chat or drafting on Claude
+- **[OpenRouter API key](https://openrouter.ai/settings/keys) (optional)** → `OPENROUTER_API_KEY` in the same two files, for models of many companies with one key. OpenRouter and the host it picks see your images; read [Where your images go](server/packages/site/src/content/docs/guides/model-providers.md#where-your-images-go) first
 - **[TypeSafe API key](https://console.typesafe.ai) (optional)** → `TYPESAFE_API_KEY` in `models/agents/.env` for Jev in decision nodes
 - **Same OpenAI key** → `OPENAI_API_KEY` in `models/mcp/.env` for semantic document search (MCP, the service API and collection chat)
 - **[Replicate API token](https://replicate.com/account/api-tokens)** → `REPLICATE_API_TOKEN` in `models/mcp/.env`
 
-`DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` in `server/packages/api/.env` choose the chat and drafting models, for example `ANTHROPIC/claude-opus-5-6`. See [Model Providers](server/packages/site/src/content/docs/guides/model-providers.md) for what each provider can run and how to run with Anthropic only.
+`DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL` in `server/packages/api/.env` choose the chat and drafting models, for example `ANTHROPIC/claude-opus-5-6` or `OPENROUTER/mistralai/mistral-5-flash`. See [Model Providers](server/packages/site/src/content/docs/guides/model-providers.md) for what each provider can run and how to run with Anthropic only.
 
 `models/agents/.env` also sets `AGENTS_ORG_CONCURRENCY_LIMIT` (default `4` in the example), the number of graph runs one organization can execute at the same time. Runs over the limit wait in the queue and start when a slot frees; nothing is dropped. The agents refuse to start without it.
 
@@ -218,7 +219,7 @@ For workflow-key uploads, step 3 verifies the object, creates the document, and 
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/arcnem-vision)
 
-The Railway template runs the whole service in one project: the API, dashboard, agents and tools, Postgres with pgvector, Redis, and a self-hosted Inngest server. Bring an S3-compatible bucket, such as Cloudflare R2, and your provider keys: OpenAI and Replicate for the starter workflow, and Anthropic if you want Claude models. The first deploy creates your owner account, organization and a starter workflow from `BOOTSTRAP_OWNER_EMAIL` and `BOOTSTRAP_ORGANIZATION_NAME`; later deploys skip that step and do not need them. See the [Deploy on Railway guide](server/packages/site/src/content/docs/guides/deploy-railway.md) for the bucket setup and first sign-in.
+The Railway template runs the whole service in one project: the API, dashboard, agents and tools, Postgres with pgvector, Redis, and a self-hosted Inngest server. Bring an S3-compatible bucket, such as Cloudflare R2, and your provider keys: OpenAI and Replicate for the starter workflow, Anthropic if you want Claude models, and OpenRouter if you want models through it. The first deploy creates your owner account, organization and a starter workflow from `BOOTSTRAP_OWNER_EMAIL` and `BOOTSTRAP_ORGANIZATION_NAME`; later deploys skip that step and do not need them. See the [Deploy on Railway guide](server/packages/site/src/content/docs/guides/deploy-railway.md) for the bucket setup and first sign-in.
 
 ## Requirements
 

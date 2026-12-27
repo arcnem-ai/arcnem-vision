@@ -38,13 +38,14 @@ type retryingModel struct {
 
 type providerCallError struct {
 	status string
-	// keySetting names the setting that holds a refused key, never the key.
-	keySetting string
+	// hint is a fixed sentence that says what a person can correct. It names
+	// settings and never holds a key or the provider's own text.
+	hint string
 }
 
 func (e *providerCallError) Error() string {
-	if e.keySetting != "" {
-		return fmt.Sprintf("provider request failed (status=%s): the provider refused the key in %s", e.status, e.keySetting)
+	if e.hint != "" {
+		return fmt.Sprintf("provider request failed (status=%s): %s", e.status, e.hint)
 	}
 	return fmt.Sprintf("provider request failed (status=%s)", e.status)
 }
@@ -112,7 +113,7 @@ func runProviderCall[T any](
 			attempt,
 			providerCallMaxAttempts,
 			status,
-			decisionCodeField(err),
+			errorCodeField(err),
 			time.Since(startedAt).Milliseconds(),
 			requestBytes,
 			requestHash,
@@ -123,7 +124,11 @@ func runProviderCall[T any](
 		if !retryable || attempt == providerCallMaxAttempts {
 			callErr := &providerCallError{status: status}
 			if status == strconv.Itoa(http.StatusUnauthorized) {
-				callErr.keySetting = apiKeySettings[model.provider]
+				callErr.hint = "the provider refused the key in " + apiKeySettings[model.provider]
+			}
+			var openRouterErr *OpenRouterError
+			if errors.As(err, &openRouterErr) && callErr.hint == "" {
+				callErr.hint = openRouterErr.hint()
 			}
 			return zero, callErr
 		}
@@ -139,14 +144,21 @@ func runProviderCall[T any](
 	}
 }
 
-// decisionCodeField is the log field for the error code of a decision provider.
-// The adapter sanitized the code, so it never holds a message or input content.
-func decisionCodeField(err error) string {
-	var apiErr *DecisionAPIError
-	if !errors.As(err, &apiErr) || apiErr.Code == "" {
+// errorCodeField is the log field for a provider's error code. The adapter
+// sanitized the code, so it never holds a message or input content.
+func errorCodeField(err error) string {
+	code := ""
+	var decisionErr *DecisionAPIError
+	var openRouterErr *OpenRouterError
+	if errors.As(err, &decisionErr) {
+		code = decisionErr.Code
+	} else if errors.As(err, &openRouterErr) {
+		code = openRouterErr.Type
+	}
+	if code == "" {
 		return ""
 	}
-	return fmt.Sprintf(" code=%q", apiErr.Code)
+	return fmt.Sprintf(" code=%q", code)
 }
 
 type retryingDecider struct {
@@ -243,6 +255,10 @@ func providerHTTPStatus(err error) int {
 	var decisionErr *DecisionAPIError
 	if errors.As(err, &decisionErr) {
 		return decisionErr.HTTPStatusCode
+	}
+	var openRouterErr *OpenRouterError
+	if errors.As(err, &openRouterErr) {
+		return openRouterErr.HTTPStatusCode
 	}
 	return 0
 }

@@ -1,5 +1,6 @@
 export { getDashboardData } from "@/features/dashboard/server/dashboard-data";
 export {
+	addOpenRouterModel,
 	createOrganization,
 	createProject,
 	createServiceAPIKey,

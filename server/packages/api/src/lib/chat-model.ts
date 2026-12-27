@@ -1,8 +1,14 @@
 import { ChatAnthropic } from "@langchain/anthropic";
 import { ChatOpenAI } from "@langchain/openai";
 import { API_ENV_VAR } from "@/env/apiEnvVar";
+import {
+	createOpenRouterFetch,
+	getOpenRouterDataPolicy,
+	getOpenRouterRouting,
+	OPENROUTER_BASE_URL,
+} from "./openrouter";
 
-export type ChatModelProvider = "OPENAI" | "ANTHROPIC";
+export type ChatModelProvider = "OPENAI" | "ANTHROPIC" | "OPENROUTER";
 
 /** The settings that choose a model, one for each feature. */
 export type ChatModelSetting =
@@ -55,6 +61,26 @@ const PROVIDERS: Record<ChatModelProvider, ProviderDefinition> = {
 				anthropicApiUrl: baseURL ?? "https://api.anthropic.com",
 			}),
 	},
+	OPENROUTER: {
+		label: "OpenRouter",
+		keySetting: API_ENV_VAR.OPENROUTER_API_KEY,
+		create: ({ apiKey, model, baseURL, maxRetries }) => {
+			const policy = getOpenRouterDataPolicy();
+			return new ChatOpenAI({
+				useResponsesApi: true,
+				// OpenRouter stores no responses, so the history goes with each call.
+				zdrEnabled: true,
+				modelKwargs: { provider: getOpenRouterRouting(policy) },
+				apiKey,
+				model,
+				maxRetries,
+				configuration: {
+					baseURL: baseURL ?? OPENROUTER_BASE_URL,
+					fetch: createOpenRouterFetch(policy),
+				},
+			});
+		},
+	},
 };
 
 /** A chat model that cannot run until someone corrects the API's settings. */
@@ -76,7 +102,7 @@ function parseChatModelSetting(setting: ChatModelSetting) {
 	const model = value.slice(separator + 1);
 	if (!Object.hasOwn(PROVIDERS, provider) || !model) {
 		throw new ChatModelConfigurationError(
-			`${setting} must be PROVIDER/model, such as OPENAI/gpt-4.1-mini or ANTHROPIC/claude-opus-5-6. Providers: ${Object.keys(PROVIDERS).join(", ")}.`,
+			`${setting} must be PROVIDER/model, such as OPENAI/gpt-4.1-mini, ANTHROPIC/claude-opus-5-6 or OPENROUTER/mistralai/mistral-5-flash. Providers: ${Object.keys(PROVIDERS).join(", ")}.`,
 		);
 	}
 	return { provider: provider as ChatModelProvider, model };
@@ -102,35 +128,54 @@ export function createChatModel(
 }
 
 /**
- * Replaces a refused key's error, whose provider text can repeat part of the
- * key, with one that names the setting. Other errors pass through.
+ * Replaces an error that an operator can correct with one that says how. The
+ * provider's text for a refused key can repeat part of it, so it is never used.
+ * Other errors pass through.
  */
 export function describeChatModelError(
 	error: unknown,
 	provider: ChatModelProvider,
 ): unknown {
-	if (!isAuthenticationError(error)) return error;
 	const { label, keySetting } = PROVIDERS[provider];
-	return new ChatModelConfigurationError(
-		`${label} refused the key in ${keySetting}.`,
-	);
+	// LangChain marks a provider's 401 with this code.
+	if (
+		findCause(
+			error,
+			(cause) =>
+				"lc_error_code" in cause &&
+				cause.lc_error_code === "MODEL_AUTHENTICATION",
+		)
+	) {
+		return new ChatModelConfigurationError(
+			`${label} refused the key in ${keySetting}.`,
+		);
+	}
+	// createOpenRouterFetch writes the messages of OpenRouter's errors.
+	if (provider === "OPENROUTER") {
+		const cause = findCause(
+			error,
+			(cause) => "status" in cause && "error" in cause && !!cause.error,
+		) as { status: number; error: { message: string } } | undefined;
+		if (cause) {
+			const { status, error } = cause;
+			return [402, 403, 404].includes(status)
+				? new ChatModelConfigurationError(error.message)
+				: Object.assign(new Error(error.message), { status });
+		}
+	}
+	return error;
 }
 
-// LangChain marks a provider's 401 with this code, and its agents wrap the
-// marked error in others that repeat its message.
-function isAuthenticationError(error: unknown) {
+// LangChain's agents wrap a provider's error in others that repeat its message.
+function findCause(error: unknown, matches: (cause: Error) => boolean) {
 	const seen = new Set<unknown>();
 	for (
 		let current = error;
 		current instanceof Error && !seen.has(current);
 		current = current.cause
 	) {
-		if (
-			"lc_error_code" in current &&
-			current.lc_error_code === "MODEL_AUTHENTICATION"
-		)
-			return true;
+		if (matches(current)) return current;
 		seen.add(current);
 	}
-	return false;
+	return undefined;
 }

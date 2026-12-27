@@ -22,6 +22,9 @@ const exampleDescription = `{"summary":"A red door","people":0}`
 // supervisor hand that JSON to a writer. It needs no tools or embeddings.
 func exampleWorkflowSnapshot(provider string, modelName string) *Snapshot {
 	model := fakeModel(provider, modelName)
+	if provider == "OPENROUTER" {
+		model.Config = openRouterCapableConfig
+	}
 	return &Snapshot{
 		AgentGraph: &dbmodels.AgentGraph{EntryNode: "describe"},
 		Nodes: []*SnapshotNode{
@@ -68,7 +71,7 @@ func checkExampleWorkflow(t *testing.T, provider string, modelName string, baseU
 }
 
 // Each fake server knows the wire format of one provider and rejects what the
-// real API rejects, so the same workflow proves both adapters.
+// real API rejects, so the same workflow proves every adapter.
 func TestExampleWorkflowRunsOnEachProvider(t *testing.T) {
 	imageServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
@@ -82,11 +85,13 @@ func TestExampleWorkflowRunsOnEachProvider(t *testing.T) {
 	}{
 		{"OPENAI", "OPENAI_API_KEY", openAIExampleReply},
 		{"ANTHROPIC", "ANTHROPIC_API_KEY", claudeExampleReply},
+		{"OPENROUTER", "OPENROUTER_API_KEY", openRouterExampleReply},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			// Only this provider has a key.
 			t.Setenv("OPENAI_API_KEY", "")
 			t.Setenv("ANTHROPIC_API_KEY", "")
+			t.Setenv("OPENROUTER_API_KEY", "")
 			t.Setenv(tc.keySetting, "test-key")
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +112,20 @@ func TestExampleWorkflowRunsOnEachProvider(t *testing.T) {
 			}
 			if calls != 4 {
 				t.Fatalf("expected describe, route, write and finish, got %d calls", calls)
+			}
+			for _, nodeKey := range []string{"describe", "review", "writer"} {
+				record := result[modelRecordStateKey(nodeKey)]
+				if tc.provider != "OPENROUTER" {
+					if record != nil {
+						t.Errorf("%s: a direct provider must add no record: %v", nodeKey, record)
+					}
+					continue
+				}
+				encoded, _ := json.Marshal(record)
+				want := `{"calls":[{"cost_usd":0.25,"host":"Host A","input_tokens":10,"model":"test-model-2026","output_tokens":5}],"cost_usd":0.25,"model":"test-model","provider":"OPENROUTER"}`
+				if string(encoded) != want {
+					t.Errorf("%s: unexpected record %s", nodeKey, encoded)
+				}
 			}
 		})
 	}
@@ -132,6 +151,26 @@ func openAIExampleReply(_ *testing.T, body map[string]any, raw string) string {
 	default:
 		return text("A red door, closed.")
 	}
+}
+
+const openRouterCapableConfig = `{"openrouter":{"input_modalities":["text","image"],"hosts":[{"name":"Host A","supports":["tools","forced_tool","structured_output","reasoning"]}]}}`
+
+func openRouterExampleReply(t *testing.T, body map[string]any, raw string) string {
+	provider, _ := body["provider"].(map[string]any)
+	if provider["zdr"] != true || provider["data_collection"] != "deny" || provider["require_parameters"] != true {
+		t.Errorf("the request must ask for the strict hosts: %v", provider)
+	}
+	if body["store"] != false {
+		t.Error("OpenRouter rejects stored responses")
+	}
+	for _, item := range body["input"].([]any) {
+		message := item.(map[string]any)
+		if message["role"] == "assistant" && (message["id"] == nil || message["status"] == nil) {
+			t.Errorf("OpenRouter needs an id and status on assistant messages: %v", message)
+		}
+	}
+	reply := openAIExampleReply(t, body, raw)
+	return strings.Replace(reply, `"id":"r",`, `"id":"gen-1","model":"test-model-2026","usage":{"input_tokens":10,"output_tokens":5,"cost":0.25},"openrouter_metadata":{"endpoints":{"available":[{"provider":"Host B","selected":false},{"provider":"Host A","selected":true}]}},`, 1)
 }
 
 func claudeExampleReply(t *testing.T, body map[string]any, raw string) string {

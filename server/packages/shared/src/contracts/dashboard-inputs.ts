@@ -109,6 +109,17 @@ export const updateWorkflowInputSchema = workflowDraftSchema.extend({
 	expectedRevision: z.string().min(1).max(100).optional(),
 });
 
+export const addOpenRouterModelInputSchema = z.object({
+	modelId: z
+		.string()
+		.trim()
+		.max(200)
+		.regex(
+			/^[a-z0-9][\w.-]*\/[a-z0-9][\w.:-]*$/i,
+			"Enter the model's ID on OpenRouter, such as mistralai/mistral-5-flash.",
+		),
+});
+
 export const generateWorkflowDraftInputSchema = z.object({
 	workflowDescription: z.string().min(10).max(4000),
 });

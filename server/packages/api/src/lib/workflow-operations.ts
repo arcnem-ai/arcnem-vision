@@ -5,6 +5,7 @@ import {
 	createWorkflowInputSchema,
 	DECISION_INPUT_MODES,
 	DECISION_QUESTION_TYPES,
+	findUnfitModelNode,
 	getCompatibleDecisionModels,
 	getCompatibleWorkerModels,
 	normalizeGraphData,
@@ -110,6 +111,8 @@ async function validateWorkflowCatalog(
 				);
 		}
 	}
+	const unfit = findUnfitModelNode(nodes, catalog.modelCatalog);
+	if (unfit) throw new ServiceError(400, unfit);
 }
 
 export async function listWorkflows(

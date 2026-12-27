@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WorkflowCanvasStage } from "@/features/dashboard/components/workflow-canvas/canvas-stage";
@@ -18,7 +19,7 @@ export function WorkflowCanvasEditor({
 	draftSeed,
 	workflow,
 	template,
-	modelCatalog,
+	modelCatalog: savedModelCatalog,
 	toolCatalog,
 	saveMessage,
 	creatingWorkflow,
@@ -49,6 +50,22 @@ export function WorkflowCanvasEditor({
 	) => Promise<void>;
 }) {
 	const activeGraph = workflow ?? template;
+	// Models added here are shown at once. Loading the dashboard's data again
+	// would replace the graph and lose unsaved edits.
+	const [addedModels, setAddedModels] = useState<DashboardData["modelCatalog"]>(
+		[],
+	);
+	const modelCatalog = useMemo(
+		() => [
+			...new Map(
+				[...savedModelCatalog, ...addedModels].map((model) => [
+					model.id,
+					model,
+				]),
+			).values(),
+		],
+		[addedModels, savedModelCatalog],
+	);
 	const {
 		canvasRef,
 		viewport,
@@ -191,6 +208,9 @@ export function WorkflowCanvasEditor({
 						selectedNode={selectedNode}
 						modelCatalog={modelCatalog}
 						toolCatalog={toolCatalog}
+						onAddModel={(model) =>
+							setAddedModels((previous) => [...previous, model])
+						}
 						onChangeName={setName}
 						onChangeDescription={setDescription}
 						onChangeEntryNode={setEntryNode}

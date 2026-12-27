@@ -1,6 +1,7 @@
 import {
 	getCompatibleDecisionModels,
 	getCompatibleWorkerModels,
+	getFittingWorkerModels,
 } from "@arcnem-vision/shared";
 import type {
 	PointerEvent as ReactPointerEvent,
@@ -189,7 +190,10 @@ export function useWorkflowCanvasEditorState({
 			if (normalizedType === "worker" || normalizedType === "supervisor") {
 				// Switching from a decision node leaves a model this node cannot run.
 				if (!modelId || isDecisionModel(modelId)) {
-					modelId = workerModels[0]?.id ?? null;
+					const candidate = { ...node, config, modelId: null, toolIds };
+					modelId =
+						getFittingWorkerModels(modelCatalog, candidate, [candidate])[0]
+							?.id ?? null;
 				}
 				// Workers only read image_url; text and json are decision input modes.
 				if (config.input_mode === "text" || config.input_mode === "json") {
@@ -278,13 +282,26 @@ export function useWorkflowCanvasEditorState({
 				config,
 			};
 		},
-		[decisionModels, modelById, toolById, toolCatalog, workerModels],
+		[
+			decisionModels,
+			modelById,
+			modelCatalog,
+			toolById,
+			toolCatalog,
+			workerModels,
+		],
 	);
+	// A model added in the editor changes the catalog. That must not load the
+	// saved graph again over the operator's edits.
+	const hydrateNodeRef = useRef(hydrateNode);
+	hydrateNodeRef.current = hydrateNode;
 
 	useEffect(() => {
 		if (!isOpen) return;
 		const initial = initialDraftFromGraph(graph, draftSeed);
-		const hydratedNodes = initial.nodes.map((node) => hydrateNode(node));
+		const hydratedNodes = initial.nodes.map((node) =>
+			hydrateNodeRef.current(node),
+		);
 		setName(initial.name);
 		setDescription(initial.description);
 		setEntryNode(initial.entryNode);
@@ -300,7 +317,7 @@ export function useWorkflowCanvasEditorState({
 		setViewport({ scale: 1, offsetX: 40, offsetY: 40 });
 		setEdgeDraft(null);
 		setEdgeHoverNodeKey(null);
-	}, [draftSeed, graph, hydrateNode, isOpen, mode]);
+	}, [draftSeed, graph, isOpen, mode]);
 
 	const toWorldCoords = useCallback(
 		(clientX: number, clientY: number) => {

@@ -8,7 +8,14 @@ type Reply =
 	| { tool: string; input: Record<string, unknown> }
 	| { refusal: true }
 	| { truncated: string }
-	| { status: number; message: string };
+	| { status: number; message: string; metadata?: Record<string, unknown> }
+	/** Sent as it is, with status 200. */
+	| { raw: Record<string, unknown> };
+
+type AnswerReply = Exclude<
+	Reply,
+	{ status: number } | { raw: Record<string, unknown> }
+>;
 
 type RecordedRequest = {
 	path: string;
@@ -19,7 +26,7 @@ type RecordedRequest = {
 
 export const FAKE_KEY = "fake-key-5f2c";
 
-function openAIReply(reply: Exclude<Reply, { status: number }>, id: number) {
+function openAIReply(reply: AnswerReply, id: number) {
 	const message = (content: unknown) => ({
 		type: "message",
 		id: `msg_${id}`,
@@ -58,7 +65,7 @@ function openAIReply(reply: Exclude<Reply, { status: number }>, id: number) {
 	};
 }
 
-function claudeReply(reply: Exclude<Reply, { status: number }>, id: number) {
+function claudeReply(reply: AnswerReply, id: number) {
 	const thinking = { type: "thinking", thinking: "", signature: `sig_${id}` };
 	const [content, stop_reason] =
 		"text" in reply
@@ -131,16 +138,34 @@ function claudeRejection(body: any) {
 	return key ? `output_config.format.schema: ${key} is not supported` : null;
 }
 
+// The request rules of OpenRouter that differ from OpenAI's.
+// biome-ignore lint/suspicious/noExplicitAny: provider request bodies are asserted field by field
+function openRouterRejection(body: any) {
+	if (body.store !== false) return "store must be false";
+	if (["required", "any"].includes(body.tool_choice?.type ?? body.tool_choice))
+		return "tool_choice forces tool use";
+	for (const item of body.input) {
+		if (item.role === "assistant" && !(item.id && item.status))
+			return "assistant messages need an id and a status";
+		if (item.role === "assistant" && !Array.isArray(item.content))
+			return "assistant content must be a list";
+	}
+	const key = findRejectedSchemaKey(body.text?.format?.schema);
+	return key ? `text.format.schema: ${key} is not supported` : null;
+}
+
 export function startFakeProvider(
 	provider: ChatModelProvider,
 	replies: Reply[],
 ) {
 	const requests: RecordedRequest[] = [];
-	const failure = (status: number, message: string) =>
+	const failure = (status: number, message: string, extra = {}) =>
 		Response.json(
 			provider === "OPENAI"
 				? { error: { message, type: "fake_error", code: null } }
-				: { type: "error", error: { type: "fake_error", message } },
+				: provider === "OPENROUTER"
+					? { error: { code: status, message, metadata: extra } }
+					: { type: "error", error: { type: "fake_error", message } },
 			{ status, headers: { "retry-after": "0" } },
 		);
 	const server = Bun.serve({
@@ -157,8 +182,15 @@ export function startFakeProvider(
 			});
 			const reply = replies[id - 1];
 			if (!reply) return failure(400, "unexpected extra request");
-			if ("status" in reply) return failure(reply.status, reply.message);
-			if (provider === "OPENAI") return Response.json(openAIReply(reply, id));
+			if ("status" in reply)
+				return failure(reply.status, reply.message, reply.metadata);
+			if ("raw" in reply) return Response.json(reply.raw);
+			if (provider === "OPENROUTER") {
+				const rejection = openRouterRejection(body);
+				if (rejection) return failure(400, rejection);
+			}
+			if (provider !== "ANTHROPIC")
+				return Response.json(openAIReply(reply, id));
 			const rejection = claudeRejection(body);
 			if (rejection) return failure(400, rejection);
 			return Response.json(claudeReply(reply, id));
@@ -166,7 +198,7 @@ export function startFakeProvider(
 	});
 	return {
 		requests,
-		baseURL: `http://127.0.0.1:${server.port}${provider === "OPENAI" ? "/v1" : ""}`,
+		baseURL: `http://127.0.0.1:${server.port}${provider === "ANTHROPIC" ? "" : "/v1"}`,
 		stop: () => server.stop(true),
 	};
 }

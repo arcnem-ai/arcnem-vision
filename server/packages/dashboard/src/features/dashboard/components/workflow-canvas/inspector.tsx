@@ -39,6 +39,7 @@ export function WorkflowCanvasInspector({
 	onChangeDescription,
 	onChangeEntryNode,
 	onChangeTemplateVisibility,
+	onAddModel,
 	onChangeSelectedNode,
 	onRemoveEdge,
 	onAddEdgeToEnd,
@@ -65,6 +66,7 @@ export function WorkflowCanvasInspector({
 	onChangeDescription: (value: string) => void;
 	onChangeEntryNode: (value: string) => void;
 	onChangeTemplateVisibility: (value: WorkflowTemplateVisibility) => void;
+	onAddModel: (model: WorkflowModelOption) => void;
 	onChangeSelectedNode: (changes: Partial<EditorNode>) => void;
 	onRemoveEdge: (edgeKey: string) => void;
 	onAddEdgeToEnd: (fromNode: string) => void;
@@ -182,6 +184,7 @@ export function WorkflowCanvasInspector({
 						nodes={nodes}
 						modelCatalog={modelCatalog}
 						toolCatalog={toolCatalog}
+						onAddModel={onAddModel}
 						onChangeSelectedNode={onChangeSelectedNode}
 						onAddEdgeToEnd={onAddEdgeToEnd}
 					/>

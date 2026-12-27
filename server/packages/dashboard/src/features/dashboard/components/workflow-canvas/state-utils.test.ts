@@ -588,3 +588,34 @@ describe("validateCanvasGraph", () => {
 		expect(graph({ operator: "between" })).toMatch(/operator must be/);
 	});
 });
+
+test("a graph with a model that cannot do what its node needs is not saved", () => {
+	const model = {
+		id: "00000000-0000-4000-8000-000000000009",
+		provider: "OPENROUTER",
+		name: "vendor/text-only",
+		type: "chat",
+		label: "OPENROUTER / vendor/text-only",
+		decisionAdapter: null,
+		openRouter: { input_modalities: ["text"], hosts: [] },
+	};
+	const validate = (config: EditorNode["config"]) =>
+		validateCanvasGraph({
+			nodes: [
+				editorNode({
+					nodeKey: "describe",
+					nodeType: "worker",
+					modelId: model.id,
+					config,
+				}),
+			],
+			entryNode: "describe",
+			edges: [{ fromNode: "describe", toNode: "END" }],
+			modelCatalog: [model],
+			toolCatalog: [],
+		});
+	expect(validate({})).toBeNull();
+	expect(validate({ input_mode: "image_url" })).toBe(
+		'Node "describe": OPENROUTER / vendor/text-only cannot read images, which this node needs.',
+	);
+});

@@ -159,10 +159,12 @@ const collectionSearcherSubagent = {
 // Claude's current models reject the forced tool call LangChain uses for a
 // schema by default, and Claude's structured output rejects some JSON Schema
 // limits. So Claude gets native structured output with those limits described.
+// OpenRouter can serve Claude and other models with either limit, so it gets the
+// same.
 function searcherResponseFormat(
 	provider: ChatModelProvider,
 ): SubAgent["responseFormat"] {
-	if (provider !== "ANTHROPIC") return collectionSearcherResponseSchema;
+	if (provider === "OPENAI") return collectionSearcherResponseSchema;
 	return providerStrategy(
 		transformJSONSchema(toJsonSchema(collectionSearcherResponseSchema)) as {
 			type: "object";

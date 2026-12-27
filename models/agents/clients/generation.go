@@ -62,9 +62,31 @@ type generationSession struct {
 	config   GenerationConfig
 	messages []llms.MessageContent
 
-	openAIInput     []any
+	responsesInput  []any
 	anthropicSystem []anthropic.TextBlockParam
 	anthropicTurns  []anthropic.MessageParam
+
+	answers []ModelAnswer
+}
+
+// ModelAnswer says who answered one model call, for a provider that passes
+// requests on to other hosts.
+type ModelAnswer struct {
+	Model        string `json:"model"`
+	Host         string `json:"host,omitempty"`
+	InputTokens  int    `json:"input_tokens"`
+	OutputTokens int    `json:"output_tokens"`
+	// CostUSD is nil when the provider did not give a cost.
+	CostUSD *float64 `json:"cost_usd,omitempty"`
+}
+
+// ModelAnswers returns what WithGeneration's conversation recorded so far. It is
+// empty for a provider that answers itself.
+func ModelAnswers(ctx context.Context) []ModelAnswer {
+	if s, ok := ctx.Value(generationContextKey{}).(*generationSession); ok {
+		return s.answers
+	}
+	return nil
 }
 
 // WithGeneration starts one sequential model/tool conversation. Each invocation

@@ -1,12 +1,24 @@
-import type {
-	WorkflowModelOption,
-	WorkflowToolOption,
+import {
+	describeUnfitModel,
+	type WorkflowModelOption,
+	type WorkflowToolOption,
 } from "@arcnem-vision/shared";
 import type { WorkflowExecutionModel } from "./catalog";
 import { buildWorkflowGenerationExamples } from "./examples";
 
 function formatModelCatalog(modelCatalog: WorkflowModelOption[]) {
-	return modelCatalog.map((model) => `- ${model.label}`).join("\n");
+	return modelCatalog
+		.map((model) => {
+			const limits = [
+				describeUnfitModel(model, ["images"]) ? "cannot read images" : "",
+				describeUnfitModel(model, ["tools"]) ? "cannot call tools" : "",
+				describeUnfitModel(model, ["forced_tool"])
+					? "cannot run a supervisor"
+					: "",
+			].filter(Boolean);
+			return `- ${model.label}${limits.length > 0 ? ` | ${limits.join(", ")}` : ""}`;
+		})
+		.join("\n");
 }
 
 function formatToolCatalog(toolCatalog: WorkflowToolOption[]) {
@@ -62,6 +74,7 @@ export function buildWorkflowGenerationPrompt(input: {
 		"Use only these node types: worker, supervisor, condition, tool.",
 		"Workers and supervisors must choose a model from the worker model catalog exactly.",
 		`Choose ${input.preferredProvider} worker models when the catalog has one, unless the user request names another provider or model.`,
+		"The text after | in the worker model catalog says what a model cannot do. Never choose that model for a node that needs it.",
 		"Tool nodes must reference exactly one tool name from the tool catalog exactly.",
 		"Worker nodes may list zero or more tool names when the agent should reason with tools directly.",
 		"Condition nodes must use operator contains or equals only.",

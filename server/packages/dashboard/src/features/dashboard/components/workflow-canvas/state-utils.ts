@@ -1,6 +1,7 @@
 import {
 	CONDITION_OPERATORS,
 	DECISION_INPUT_MODES,
+	findUnfitModelNode,
 	getCompatibleDecisionModels,
 	getCompatibleWorkerModels,
 	isNumericConditionOperator,
@@ -284,6 +285,9 @@ export function validateCanvasGraph({
 			}
 		}
 	}
+
+	const unfit = findUnfitModelNode(nodes, modelCatalog);
+	if (unfit) return unfit;
 
 	if (!seenNodeKeys.has(entryNode.trim())) {
 		return "Entry node must match one node key in the canvas.";

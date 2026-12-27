@@ -83,6 +83,10 @@ func buildGraphWithModelFactory(
 	}
 	g.SetSchema(schema)
 
+	if err := validateModelCapabilities(agentGraphSnapshot, supervisorMembers); err != nil {
+		return nil, err
+	}
+
 	// Deduplicate model clients by provider:model:version.
 	modelClients, err := buildModelClients(agentGraphSnapshot, newModelClient)
 	if err != nil {
