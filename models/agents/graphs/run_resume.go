@@ -80,11 +80,20 @@ type runTrackerKey struct{}
 // inSupervisorLoop says that the node is a supervisor or its member. These write
 // typed conversation messages and have their own limit of turns.
 func withRecordedSteps(nodeKey string, inSupervisorLoop bool, run nodeFunc) nodeFunc {
-	return func(ctx context.Context, state map[string]any) (map[string]any, error) {
+	return func(ctx context.Context, state map[string]any) (delta map[string]any, err error) {
 		tracker, tracked := ctx.Value(runTrackerKey{}).(*RunTracker)
 		if !tracked {
 			return run(ctx, state)
 		}
+		// withNodeTimeout recovers a panic in the node; this one is for the code
+		// around it. langgraphgo would recover it too, but leave the step open.
+		var step runningStep
+		defer func() {
+			if cause := recover(); cause != nil {
+				delta, err = nil, panicError(ctx, "node "+nodeKey, cause)
+				tracker.failStep(step, err)
+			}
+		}()
 		if !inSupervisorLoop && tracker.steps.Add(1) > maxRunSteps {
 			return nil, fmt.Errorf("the run reached its limit of %d steps; the workflow may have a loop without a way out", maxRunSteps)
 		}
@@ -101,14 +110,13 @@ func withRecordedSteps(nodeKey string, inSupervisorLoop bool, run nodeFunc) node
 			return delta, nil
 		}
 
-		step := tracker.startStep(nodeKey)
+		step = tracker.startStep(nodeKey)
 		if step.row != nil {
 			ctx = clients.ContextWithRunStep(ctx, clients.RunStep{
 				ID: step.row.ID, RunID: tracker.RunID(), NodeKey: nodeKey, Order: step.row.StepOrder,
 			})
 		}
-		var delta map[string]any
-		err := ctx.Err()
+		err = ctx.Err()
 		if err == nil {
 			delta, err = run(ctx, state)
 		}

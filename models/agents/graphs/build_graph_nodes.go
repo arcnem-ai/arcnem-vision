@@ -181,7 +181,7 @@ func withNodeTimeout(built *NodeToAdd, timeout time.Duration) nodeFunc {
 		go func() {
 			defer func() {
 				if cause := recover(); cause != nil {
-					done <- result{err: fmt.Errorf("panic in node %s: %v", built.Name, cause)}
+					done <- result{err: panicError(ctx, "node "+built.Name, cause)}
 				}
 			}()
 			delta, err := built.Fn(nodeCtx, state)

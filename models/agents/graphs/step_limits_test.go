@@ -62,7 +62,7 @@ func TestANodePastItsTimeLimitOrInAPanicFails(t *testing.T) {
 			time.Sleep(time.Second)
 			return nil, nil
 		}, "node slow timed out after 10ms"},
-		"panics": {func(context.Context, map[string]any) (map[string]any, error) { panic("broken") }, "panic in node slow: broken"},
+		"panics": {func(context.Context, map[string]any) (map[string]any, error) { panic("broken") }, "node slow panicked"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := withNodeTimeout(&NodeToAdd{Name: "slow", Fn: tc.run}, 10*time.Millisecond)(context.Background(), nil)

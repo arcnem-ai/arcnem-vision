@@ -51,7 +51,14 @@ func InvokeRun(ctx context.Context, builtGraph *graph.StateRunnable[map[string]a
 	}
 	// In its own goroutine, so a node that ignores its context cannot hold the run open.
 	done := make(chan result, 1)
+	// The graph calls its routing functions and merges state in it too, outside
+	// every node, so a panic there would end the process with every run in it.
 	go func() {
+		defer func() {
+			if cause := recover(); cause != nil {
+				done <- result{err: panicError(graphCtx, "the graph", cause)}
+			}
+		}()
 		state, err := builtGraph.Invoke(graphCtx, initialState)
 		done <- result{state, err}
 	}()
