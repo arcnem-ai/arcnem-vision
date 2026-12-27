@@ -1,6 +1,7 @@
 import {
 	DASHBOARD_REALTIME_REASON,
 	DASHBOARD_REALTIME_SCOPE,
+	type DashboardRealtimeReason,
 } from "@arcnem-vision/shared";
 import { Link, useHydrated } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -59,6 +60,7 @@ import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
+import { useGathered } from "@/features/realtime/use-gathered";
 import { RunState } from "@/features/runs/components/run-result";
 import { RunReview } from "@/features/runs/components/run-review";
 import { dayAndTime, duration, fullTime } from "@/lib/time";
@@ -70,6 +72,27 @@ import { arrivalOf, PictureStage } from "./picture-stage";
 
 const pageGridClassName =
 	"grid items-start gap-x-6 lg:grid-cols-[minmax(0,906fr)_minmax(0,430fr)]";
+
+type PartOfPage =
+	| "document"
+	| "results"
+	| "findings"
+	| "ocr"
+	| "segments"
+	| "publication";
+
+/** What an event about the picture, or about a run on it, can have changed. */
+const CHANGED_BY: Partial<Record<DashboardRealtimeReason, PartOfPage[]>> = {
+	[DASHBOARD_REALTIME_REASON.documentCreated]: ["document"],
+	[DASHBOARD_REALTIME_REASON.descriptionUpserted]: ["document"],
+	[DASHBOARD_REALTIME_REASON.ocrCreated]: ["ocr", "findings"],
+	[DASHBOARD_REALTIME_REASON.segmentationCreated]: ["segments", "findings"],
+	[DASHBOARD_REALTIME_REASON.runCreated]: ["results"],
+	[DASHBOARD_REALTIME_REASON.runStepChanged]: ["results"],
+	[DASHBOARD_REALTIME_REASON.runFinished]: ["results", "findings"],
+	[DASHBOARD_REALTIME_REASON.runReviewed]: ["results"],
+	[DASHBOARD_REALTIME_REASON.runReviewUndone]: ["results"],
+};
 
 /** The page of one picture: what was asked, what the answer is, and where. */
 export function PicturePage({
@@ -122,11 +145,11 @@ export function PicturePage({
 			"Unable to load who can see the picture.",
 		),
 	};
-	const reloadResults = () => {
-		loaded.results.reload();
-		loaded.findings.reload();
-		loaded.ocr.reload();
-		loaded.segments.reload();
+	const reloadSoon = useGathered<PartOfPage>((parts) => {
+		for (const part of parts) loaded[part].reload();
+	});
+	const reloadChanged = (reason: DashboardRealtimeReason) => {
+		for (const part of CHANGED_BY[reason] ?? []) reloadSoon(part);
 	};
 	const reloadAll = () => {
 		for (const { reload } of Object.values(loaded)) reload();
@@ -169,17 +192,23 @@ export function PicturePage({
 	const drawnCount = outlined.filter((row) => row.box).length;
 
 	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.documents, (event) => {
-		if (event.documentId === pictureId) reloadAll();
-		else if (event.sourceDocumentId === pictureId) reloadResults();
-	});
-	// An event of a run does not name its picture, so a new run is looked up.
-	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, (event) => {
-		if (event.reason === DASHBOARD_REALTIME_REASON.runCreated) {
-			loaded.results.reload();
-		} else if (results.some((item) => item.runId === event.runId)) {
-			if (event.reason === DASHBOARD_REALTIME_REASON.runFinished) reloadAll();
-			else loaded.results.reload();
+		if (event.documentId === pictureId) reloadChanged(event.reason);
+		else if (event.sourceDocumentId === pictureId) {
+			// The card of a segment shows the description of the segment.
+			if (event.reason === DASHBOARD_REALTIME_REASON.descriptionUpserted) {
+				reloadSoon("segments");
+			} else reloadChanged(event.reason);
 		}
+	});
+	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, (event) => {
+		// An event without a document is of a run on several, or comes from a
+		// service that does not name it yet. Then only a step of a run that is
+		// not known here is left out.
+		const isHere = event.documentId
+			? event.documentId === pictureId
+			: event.reason !== DASHBOARD_REALTIME_REASON.runStepChanged ||
+				results.some((item) => item.runId === event.runId);
+		if (isHere) reloadChanged(event.reason);
 	});
 	useDashboardRealtimeReconnect(reloadAll);
 
@@ -576,8 +605,11 @@ function Neighbors({
 					}),
 		"Unable to load the next pictures.",
 	);
+	const reloadSoon = useGathered(reload);
 	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.documents, (event) => {
-		if (event.reason === DASHBOARD_REALTIME_REASON.documentCreated) reload();
+		if (event.reason === DASHBOARD_REALTIME_REASON.documentCreated) {
+			reloadSoon("list");
+		}
 	});
 
 	const index = searchResult?.indexOf(pictureId) ?? -1;

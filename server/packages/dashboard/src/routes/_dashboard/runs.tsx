@@ -14,16 +14,18 @@ export const Route = createFileRoute("/_dashboard/runs")({
 
 function RunsSection() {
 	const { failing, workflow, failure } = Route.useSearch();
-	const { dashboard, runs } = useDashboard();
+	const { dashboard, lastLists } = useDashboard();
 	const failures =
 		workflow && failure ? { workflowId: workflow, reason: failure } : undefined;
+	const isPart = Boolean(failures || failing);
+	const organizationId = dashboard.organization?.id;
 	const workflowName = dashboard.workflows.find(
 		({ id }) => id === (failing ?? workflow),
 	)?.name;
 	return (
 		<>
 			<PageHead title="Runs">
-				{failures || failing ? (
+				{isPart ? (
 					<Link
 						to="/runs"
 						search={(previous) => ({ showArchived: previous.showArchived })}
@@ -45,11 +47,17 @@ function RunsSection() {
 					{workflowName ? ` · ${workflowName}` : null}
 				</p>
 			) : null}
-			{dashboard.organization ? (
+			{organizationId ? (
 				<RunsPanel
-					key={failing ?? (failures ? JSON.stringify(failures) : "all")}
-					initialData={failures || failing ? null : runs}
-					organizationId={dashboard.organization.id}
+					// Another organization, or another part, starts with its own list.
+					key={`${organizationId} ${failing ?? (failures ? JSON.stringify(failures) : "all")}`}
+					initialData={
+						isPart ? null : (lastLists.runs.get(organizationId) ?? null)
+					}
+					onLoaded={(newest) => {
+						if (!isPart) lastLists.runs.set(organizationId, newest);
+					}}
+					organizationId={organizationId}
 					failures={failures}
 					failingWorkflowId={failing}
 				/>

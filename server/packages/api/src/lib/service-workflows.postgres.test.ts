@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
@@ -6,6 +6,7 @@ import { eq, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Inngest } from "inngest";
 import { MAX_WORKFLOW_EVENT_BYTES } from "@/constants/requests";
+import * as dashboardRealtime from "@/lib/dashboard-realtime";
 import { executeServiceWorkflow } from "./service-workflows";
 
 // TEST_DATABASE_URL enables this check against a migrated PostgreSQL database.
@@ -151,12 +152,25 @@ describePostgres("executeServiceWorkflow", () => {
 				idempotencyKey: randomUUID(),
 			};
 
+			const publish = spyOn(
+				dashboardRealtime,
+				"publishDashboardRealtimeEvent",
+			).mockResolvedValue(undefined);
 			const accepted = await executeServiceWorkflow(
 				db,
 				inngest,
 				scope,
 				request,
 			);
+			const events = publish.mock.calls.map(([event]) => event);
+			publish.mockRestore();
+			expect(events).toMatchObject([
+				{
+					reason: "run-created",
+					workflowId: seeded.workflow.id,
+					documentId: seeded.document.id,
+				},
+			]);
 			expect(accepted.status).toBe(202);
 			expect(accepted.body).toMatchObject({ status: "running" });
 			const executionId = (accepted.body as { executionId: string })

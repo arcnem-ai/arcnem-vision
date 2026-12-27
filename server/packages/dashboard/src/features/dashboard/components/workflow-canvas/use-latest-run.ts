@@ -5,14 +5,13 @@ import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
+import { useGathered } from "@/features/realtime/use-gathered";
 import {
 	getAgentGraphRunSteps,
 	getAgentGraphRuns,
 } from "@/features/runs/server/runs-data";
 import type { RunItem } from "@/features/runs/types";
 import { type NodeRunState, readNodeRunStates } from "./run-on-canvas";
-
-const REFRESH_EVERY_MS = 1000;
 
 export type LatestRun = {
 	run: RunItem;
@@ -30,7 +29,6 @@ export function useLatestRun(
 		(LatestRun & { workflowId: string }) | null
 	>(null);
 	const requestIdRef = useRef(0);
-	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
 	const refresh = useEffectEvent(async () => {
 		if (!organizationId || !workflowId) return;
@@ -48,26 +46,24 @@ export function useLatestRun(
 		}
 	});
 
-	// One run sends many events, and the last one must not be missed.
-	const refreshSoon = useEffectEvent(() => {
-		if (!workflowId || timerRef.current) return;
-		timerRef.current = setTimeout(() => {
-			timerRef.current = null;
-			void refresh();
-		}, REFRESH_EVERY_MS);
-	});
-
 	useEffect(() => {
 		if (workflowId) void refresh();
 		return () => {
 			requestIdRef.current += 1;
-			if (timerRef.current) clearTimeout(timerRef.current);
-			timerRef.current = null;
 		};
 	}, [workflowId]);
 
-	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, () => refreshSoon());
-	useDashboardRealtimeReconnect(() => refreshSoon());
+	// One run sends many events, and the last one must not be missed.
+	const refreshSoon = useGathered(() => void refresh());
+	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, (event) => {
+		if (!workflowId) return;
+		// A service from before the field does not name the workflow: look then.
+		if (event.workflowId && event.workflowId !== workflowId) return;
+		refreshSoon(workflowId);
+	});
+	useDashboardRealtimeReconnect(() => {
+		if (workflowId) refreshSoon(workflowId);
+	});
 
 	return latest?.workflowId === workflowId ? latest : null;
 }

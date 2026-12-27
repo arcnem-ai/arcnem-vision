@@ -255,6 +255,19 @@ POST   /api/service/webhook-deliveries/:id/resend
 - **ダッシュボード経路** は better-auth のセッション Cookie を使います。
 - ローカル開発では、`API_DEBUG=true` のときシード済みセッションを起動できます。
 
+## ダッシュボードの概要API
+
+```http
+GET /api/dashboard/overview?startOfToday=<time>&needsLimit=<n>
+```
+
+概要画面に表示する内容を1回の応答で返します。`startOfToday` は利用者の1日が始まる時刻（UTC）です。`needsLimit` は 1 から 100 で、既定値は 20 です。
+
+- `failing`: 毎回失敗しているワークフローと、復旧したものの再実行できる失敗が残っているワークフローです。
+- `needsPerson` と `read`: [ダッシュボードの結果API](#ダッシュボードの結果api)の2つの一覧です。それぞれ `results`、`count`、`nextCursor` を持ちます。`read` は最大8行です。
+- `isReadToday`: `startOfToday` 以降に読み取りがなければ false です。その場合、`read` には最後に読み取ったものが入ります。
+- `hasPictures`: 組織に画像が1枚でもあるかどうかです。
+
 ## ダッシュボードの結果API
 
 ```http

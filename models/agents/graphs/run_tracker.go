@@ -24,6 +24,7 @@ type RunTracker struct {
 	db             *gorm.DB
 	run            *dbmodels.AgentGraphRun
 	organizationID string
+	documentID     string
 	stepOrder      atomic.Int32
 	// steps counts towards maxRunSteps. Steps that a repeat takes from the
 	// record count too, so a run has the same limit however often it repeats.
@@ -40,6 +41,8 @@ type RunTrackerOptions struct {
 	// RunID names the run. A repeat with the same ID continues that run.
 	RunID     string
 	ProjectID string
+	// DocumentID names the only document of the run. It stays empty for several.
+	DocumentID string
 	// CreateRun makes the run's row if it does not exist yet. Without it the run
 	// must have been accepted before.
 	CreateRun bool
@@ -87,6 +90,7 @@ func NewRunTrackerWithOptions(
 		db:             db,
 		run:            run,
 		organizationID: organizationID,
+		documentID:     options.DocumentID,
 		recorded:       recorded,
 		deadline:       time.Now().Add(RunTimeLimit - worked),
 	}
@@ -258,8 +262,32 @@ func terminalRunUpdates(outcome RunOutcome) (map[string]any, error) {
 	return updates, nil
 }
 
-func updateActiveRun(db *gorm.DB, runID string, updates map[string]any) *gorm.DB {
-	return db.Model(&dbmodels.AgentGraphRun{}).
+// finishedRun is what the terminal event says about a run besides its ID.
+type finishedRun struct {
+	AgentGraphID string
+	// DocumentID is the only document of the run, or nil.
+	DocumentID *string
+}
+
+func (finishedRun) TableName() string { return dbmodels.TableNameAgentGraphRun }
+
+// returnFinishedRun reads the run with the update itself. The API names the
+// documents of a run by the same rule, in review-rule.ts.
+var returnFinishedRun = clause.Returning{Columns: []clause.Column{
+	{Name: "agent_graph_id"},
+	{Raw: true, Name: `(
+		SELECT CASE WHEN run.ids ->> 1 IS NULL THEN run.ids ->> 0 END
+		FROM (SELECT coalesce(
+			initial_state #> '{scope,documentIds}',
+			initial_state -> 'document_ids',
+			jsonb_build_array(initial_state ->> 'document_id')
+		) AS ids) run
+	) AS document_id`},
+}}
+
+func updateActiveRun(db *gorm.DB, finished *finishedRun, runID string, updates map[string]any) *gorm.DB {
+	return db.Model(finished).
+		Clauses(returnFinishedRun).
 		Where("id = ? AND status IN ?", runID, activeRunStatuses).
 		Updates(updates)
 }
@@ -288,8 +316,9 @@ func finalizeRunIf(db *gorm.DB, runID string, organizationID string, outcome Run
 	finishedAt := updates["finished_at"].(time.Time)
 
 	var result FinalizeResult
+	var finished finishedRun
 	if err := db.Transaction(func(tx *gorm.DB) error {
-		update := updateActiveRun(condition(tx), runID, updates)
+		update := updateActiveRun(condition(tx), &finished, runID, updates)
 		if update.Error != nil {
 			return update.Error
 		}
@@ -312,6 +341,10 @@ func finalizeRunIf(db *gorm.DB, runID string, organizationID string, outcome Run
 
 	event := realtime.NewDashboardEvent(realtime.DashboardReasonRunFinished, organizationID)
 	event.RunID = runID
+	event.WorkflowID = finished.AgentGraphID
+	if finished.DocumentID != nil {
+		event.DocumentID = *finished.DocumentID
+	}
 	if err := publishDashboardEvent(context.Background(), event); err != nil {
 		log.Printf(
 			"graph run realtime_publish_failed run_id=%s reason=%s err=%v",
@@ -332,6 +365,8 @@ func (t *RunTracker) RunID() string {
 func (t *RunTracker) publish(reason string) {
 	event := realtime.NewDashboardEvent(reason, t.organizationID)
 	event.RunID = t.run.ID
+	event.WorkflowID = t.run.AgentGraphID
+	event.DocumentID = t.documentID
 
 	if err := publishDashboardEvent(context.Background(), event); err != nil {
 		log.Printf(

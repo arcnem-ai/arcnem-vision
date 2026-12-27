@@ -48,15 +48,17 @@ import type {
 } from "@/features/documents/types";
 import { DocumentCollectionChat } from "@/features/documents-chat/components/document-collection-chat";
 import {
-	useDashboardRealtime,
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
+import { refreshChanged, useGathered } from "@/features/realtime/use-gathered";
 import { getAgentGraphRun } from "@/features/runs/server/runs-data";
 
 const ALL_PROJECTS_FILTER = "all-projects";
 const ALL_SOURCES_FILTER = "all-sources";
 const LOAD_FAILED = "The pictures could not be loaded.";
+/** Asks for the newest pictures, where another item asks for one picture. */
+const NEWEST = "newest";
 
 function mergeDocuments(
 	primary: PictureItem[],
@@ -94,6 +96,7 @@ type Filters = Pick<PicturesSearch, "project" | "source">;
 
 export function DocumentGalleryPanel({
 	initialData,
+	onLoaded,
 	organization,
 	dashboard,
 	showArchived,
@@ -103,8 +106,9 @@ export function DocumentGalleryPanel({
 	onSearchChange,
 	openPicture,
 }: {
-	/** Null when the pictures could not be loaded. */
+	/** The newest pictures of the last visit, shown until they are loaded again. */
 	initialData: DocumentsResponse | null;
+	onLoaded: (newest: DocumentsResponse) => void;
 	organization: { id: string; name: string };
 	dashboard: Pick<
 		DashboardData,
@@ -126,13 +130,11 @@ export function DocumentGalleryPanel({
 	openPicture: ReactNode;
 }) {
 	const { projects, workflowApiKeys, serviceApiKeys } = dashboard;
-	const { lastEvent, reconnectCount } = useDashboardRealtime();
 	const fetchDocuments = useServerFn(getDocuments);
 	const fetchDocument = useServerFn(getDocument);
 	const fetchRun = useServerFn(getAgentGraphRun);
 	const documentsRequestIdRef = useRef(0);
-	const hasAppliedInitialScopeRef = useRef(false);
-	const appliedInitialDataRef = useRef(initialData);
+	const hasLoadedRef = useRef(false);
 
 	const [documents, setDocuments] = useState<PictureItem[]>(
 		initialData?.documents ?? [],
@@ -143,11 +145,9 @@ export function DocumentGalleryPanel({
 	const [loadingMore, setLoadingMore] = useState(false);
 	// The search that the shown documents answer.
 	const [activeQuery, setActiveQuery] = useState("");
-	const [searchError, setSearchError] = useState<string | null>(
-		initialData ? null : LOAD_FAILED,
-	);
+	const [searchError, setSearchError] = useState<string | null>(null);
 	const [searching, setSearching] = useState(
-		Boolean(searchQuery || filters.project || filters.source),
+		Boolean(!initialData || searchQuery || filters.project || filters.source),
 	);
 	const isSearching = searchQuery.length > 0;
 	const isFiltered = Boolean(filters.project || filters.source);
@@ -180,20 +180,6 @@ export function DocumentGalleryPanel({
 			setNextCursor((prev) => newest.nextCursor ?? prev);
 		}
 	});
-
-	// The loader reads recent documents without a search or a filter.
-	const applyLoaderData = useEffectEvent((newest: DocumentsResponse) => {
-		if (!isSearching && !isFiltered) {
-			applyNewestDocuments(newest);
-			setSearchError(null);
-		}
-	});
-
-	useEffect(() => {
-		if (appliedInitialDataRef.current === initialData) return;
-		appliedInitialDataRef.current = initialData;
-		if (initialData) applyLoaderData(initialData);
-	}, [initialData]);
 
 	// A key belongs to one project, so another project ends the filter on the key.
 	const changeProject = (project: string | undefined) =>
@@ -266,6 +252,7 @@ export function DocumentGalleryPanel({
 			setDocuments(result.documents);
 			setNextCursor(result.nextCursor);
 			setActiveQuery(nextQuery);
+			if (!isSearching && !isFiltered) onLoaded(result);
 		} catch {
 			if (documentsRequestIdRef.current !== requestId) return;
 			setSearchError(nextQuery ? "Search failed." : LOAD_FAILED);
@@ -298,16 +285,22 @@ export function DocumentGalleryPanel({
 	};
 
 	const refreshRecentDocuments = useEffectEvent(async () => {
+		const requestId = documentsRequestIdRef.current;
 		try {
 			const result = await fetchDocuments({
 				data: buildDocumentsRequestData({}),
 			});
+			// The person changed the search or the filters in the meantime.
+			if (documentsRequestIdRef.current !== requestId) return null;
 			applyNewestDocuments(result);
+			setSearchError(null);
+			if (!isFiltered) onLoaded(result);
+			return result.documents.map((document) => document.id);
 		} catch {
 			// The next event or the next visit asks again.
+			return null;
 		}
 	});
-
 	const addPictures = useAddPictures({
 		projects,
 		workflows: dashboard.workflows,
@@ -322,49 +315,45 @@ export function DocumentGalleryPanel({
 		},
 	});
 
-	// Changing the tab does not run the loader, so the data can be older than the
-	// events that came while another tab was open.
-	const catchUpAfterOpening = useEffectEvent(() => {
-		if (!isSearching && (lastEvent || reconnectCount > 0)) {
-			void refreshRecentDocuments();
+	// The gallery waits while a picture is open over it.
+	const isShown = openPicture === null;
+	const refreshSoon = useGathered<string>((items) => {
+		void refreshChanged(
+			documents.map(({ id }) => id).filter((id) => items.has(id)),
+			{
+				isPageAsked: items.has(NEWEST),
+				loadPage: isSearching ? null : refreshRecentDocuments,
+				loadOne: refreshDocumentById,
+				askAgain: refreshSoon,
+			},
+		);
+	}, isShown);
+
+	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.documents, (event) => {
+		if (event.documentId) refreshSoon(event.documentId);
+		if (event.reason === DASHBOARD_REALTIME_REASON.documentCreated) {
+			refreshSoon(NEWEST);
 		}
 	});
 
-	useEffect(() => {
-		catchUpAfterOpening();
-	}, []);
+	// An event without a document is of a run on several, or comes from a service
+	// that does not name it yet. The answer is under the first picture of the run.
+	const findPictureSoon = useGathered<string>((runIds) => {
+		for (const runId of runIds) {
+			void fetchRun({ data: { runId } })
+				.then((run) => run?.document && refreshSoon(run.document.id))
+				.catch(() => {});
+		}
+	}, isShown);
 
-	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.documents, (event) => {
-		void (async () => {
-			if (event.documentId) {
-				await refreshDocumentById(event.documentId);
-			}
-
-			if (
-				!isSearching &&
-				event.reason === DASHBOARD_REALTIME_REASON.documentCreated
-			) {
-				await refreshRecentDocuments();
-			}
-		})();
-	});
-
-	// A run changes the answer under its picture. Its event names only the run.
+	// A run changes the answer under its picture.
 	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, (event) => {
-		const { runId, reason } = event;
-		if (!runId || reason === DASHBOARD_REALTIME_REASON.runStepChanged) return;
-		void (async () => {
-			const run = await fetchRun({ data: { runId } }).catch(() => null);
-			const documentId = run?.document?.id;
-			if (documents.some((document) => document.id === documentId)) {
-				await refreshDocumentById(documentId as string);
-			}
-		})();
+		if (event.reason === DASHBOARD_REALTIME_REASON.runStepChanged) return;
+		if (event.documentId) refreshSoon(event.documentId);
+		else if (event.runId) findPictureSoon(event.runId);
 	});
 
-	useDashboardRealtimeReconnect(() => {
-		if (!isSearching) void refreshRecentDocuments();
-	});
+	useDashboardRealtimeReconnect(() => refreshSoon(NEWEST));
 
 	const loadMore = async () => {
 		if (!nextCursor || loadingMore || isSearching) return;
@@ -382,14 +371,16 @@ export function DocumentGalleryPanel({
 		}
 	};
 
-	// The first page comes with the loader, unless the address has a search
-	// or a filter.
+	// The pictures of the last visit stay in sight while the newest ones load.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a changed filter and a repeated search load again
 	useEffect(() => {
-		const isFirst = !hasAppliedInitialScopeRef.current;
-		hasAppliedInitialScopeRef.current = true;
-		if (isFirst && !searchQuery && !isFiltered) return;
-		void loadFirstPage();
+		const isFirst = !hasLoadedRef.current;
+		hasLoadedRef.current = true;
+		if (isFirst && initialData && !searchQuery && !isFiltered) {
+			void refreshRecentDocuments();
+		} else {
+			void loadFirstPage();
+		}
 	}, [
 		searchQuery,
 		searchRun,

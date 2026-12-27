@@ -13,6 +13,8 @@ import type { PGDB } from "@arcnem-vision/db/server";
 import {
 	type FailingWorkflow,
 	failingWorkflowsResponseSchema,
+	type Overview,
+	overviewSchema,
 	type ResultLine,
 	type ResultsResponse,
 	type RunsResponse,
@@ -55,6 +57,10 @@ beforeAll(async () => {
 		(await import("./dashboardResults")).dashboardResultsRouter,
 	);
 	router.route("/", (await import("./dashboardRuns")).dashboardRunsRouter);
+	router.route(
+		"/",
+		(await import("./dashboardOverview")).dashboardOverviewRouter,
+	);
 	router.route(
 		"/",
 		(await import("./dashboardFailingWorkflows"))
@@ -166,6 +172,15 @@ async function seedOrganization(db: PGDB, role = "member") {
 			expect(response.status).toBe(200);
 			return failingWorkflowsResponseSchema.parse(await response.json())
 				.workflows;
+		},
+		requestOverview: (query: string, signedIn = true) =>
+			app(signedIn).request(`/api/dashboard/overview?${query}`),
+		async overview(startOfToday: string): Promise<Overview> {
+			const response = await app(true).request(
+				`/api/dashboard/overview?startOfToday=${startOfToday}&needsLimit=5`,
+			);
+			expect(response.status).toBe(200);
+			return overviewSchema.parse(await response.json());
 		},
 		runFailedAgain: (workflowId: string, count: unknown) =>
 			app(true).request(
@@ -1251,6 +1266,8 @@ describePostgres("a finished review in PostgreSQL", () => {
 					channel: `dashboard:org:${org.organization.id}:events`,
 					reason: "run-reviewed",
 					runId,
+					workflowId: workflow,
+					documentId: id,
 				},
 			]);
 
@@ -1340,5 +1357,60 @@ describePostgres("a finished review in PostgreSQL", () => {
 			expect((await org.review("no-id")).status).toBe(400);
 			expect((await org.review(failed, "PUT", false)).status).toBe(401);
 			expect(await db.select().from(schema.agentGraphRunReviews)).toEqual([]);
+		}));
+});
+
+describePostgres("the overview in one answer", () => {
+	const longAgo = "2020-01-01T00:00:00.000Z";
+	const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString();
+
+	test("has what the lists of its parts have", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow();
+			const { id } = await org.addDocument();
+			const other = await org.addDocument();
+			await org.addRun(workflow, { documentIds: [id] });
+			await org.addRun(workflow, {
+				documentIds: [other.id],
+				status: "failed",
+				error: "no answer",
+			});
+			const overview = await org.overview(longAgo);
+			expect(overview).toEqual({
+				failing: await org.failing(),
+				needsPerson: await org.needsPerson(),
+				read: await org.read(),
+				isReadToday: true,
+				hasPictures: true,
+			});
+			expect(overview.needsPerson.count).toBe(1);
+			expect(overview.read.count).toBe(1);
+
+			// A quiet day shows what was read last.
+			expect(await org.overview(tomorrow())).toEqual({
+				...overview,
+				isReadToday: false,
+			});
+		}));
+
+	test("tells an organization without pictures from one with unread ones", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const second = await seedOrganization(db);
+			await second.addDocument();
+			expect((await org.overview(longAgo)).hasPictures).toBe(false);
+			expect((await second.overview(longAgo)).hasPictures).toBe(true);
+		}));
+
+	test("needs a session and a valid start of the day", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const day = `startOfToday=${longAgo}`;
+			expect((await org.requestOverview(day, false)).status).toBe(401);
+			expect((await org.requestOverview("")).status).toBe(400);
+			expect((await org.requestOverview(`${day}&needsLimit=0`)).status).toBe(
+				400,
+			);
 		}));
 });

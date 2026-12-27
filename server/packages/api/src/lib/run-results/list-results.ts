@@ -294,7 +294,7 @@ function findDocuments(db: PGDB, organizationId: string, ids: string[]) {
 const isId = (value: unknown): value is string =>
 	idInput("documentId").safeParse(value).success;
 
-function documentIdsOf(run: CurrentRun) {
+export function documentIdsOf(run: CurrentRun) {
 	return Array.isArray(run.document_ids) ? run.document_ids.filter(isId) : [];
 }
 

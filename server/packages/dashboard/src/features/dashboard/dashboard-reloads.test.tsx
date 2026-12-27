@@ -113,6 +113,9 @@ const { KeysPanel } = await import("./components/keys-panel");
 const { WorkflowCanvasEditor } = await import(
 	"./components/workflow-canvas-editor"
 );
+const { useLatestRun } = await import(
+	"./components/workflow-canvas/use-latest-run"
+);
 const { DocumentGalleryPanel } = await import(
 	"@/features/documents/components/document-gallery-panel"
 );
@@ -173,20 +176,34 @@ async function mount(panel: () => ReactNode, pageRouter: AnyRouter = router) {
 	return { container, render };
 }
 
+/** Sends events that all arrive before the page renders again. */
 async function send(
-	input: Omit<DashboardRealtimeEventInput, "organizationId">,
+	...events: Omit<DashboardRealtimeEventInput, "organizationId">[]
 ) {
 	await act(async () => {
-		FakeEventSource.current?.dispatchEvent(
-			new MessageEvent("dashboard-event", {
-				data: JSON.stringify(
-					createDashboardRealtimeEvent({
-						...input,
-						organizationId: ORGANIZATION_ID,
-					}),
-				),
-			}),
-		);
+		for (const input of events) {
+			FakeEventSource.current?.dispatchEvent(
+				new MessageEvent("dashboard-event", {
+					data: JSON.stringify(
+						createDashboardRealtimeEvent({
+							...input,
+							organizationId: ORGANIZATION_ID,
+						}),
+					),
+				}),
+			);
+		}
+	});
+}
+
+/** What the browser does when the person changes to another tab, or comes back. */
+async function hidePage(hidden: boolean) {
+	await act(async () => {
+		Object.defineProperty(page.document, "hidden", {
+			value: hidden,
+			configurable: true,
+		});
+		page.document.dispatchEvent(new page.Event("visibilitychange"));
 	});
 }
 
@@ -242,6 +259,24 @@ async function pressEnter(input: HTMLInputElement) {
 	});
 }
 
+// The panels gather the events of a second. That second is short here.
+const SHORT_SECOND_MS = 60;
+const realSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = ((
+	work: () => void,
+	delay?: number,
+	...rest: unknown[]
+) =>
+	realSetTimeout(
+		work,
+		delay !== undefined && delay > 700 && delay <= 1_000
+			? SHORT_SECOND_MS
+			: delay,
+		...(rest as []),
+	)) as typeof setTimeout;
+// Longer than one of them, and shorter than two.
+const settle = () => act(() => Bun.sleep(SHORT_SECOND_MS * 1.5));
+
 function countCalls(fn: unknown) {
 	return calls.filter((call) => call.fn === fn).length;
 }
@@ -256,6 +291,7 @@ beforeEach(async () => {
 
 afterAll(async () => {
 	await unmount?.();
+	globalThis.setTimeout = realSetTimeout;
 	// A closing dialog gives the focus back in a timer, which needs the page.
 	await new Promise((done) => setTimeout(done, 0));
 	// A dialog gives the focus back a moment after it is gone.
@@ -332,6 +368,7 @@ function gallery(
 			initialData={
 				documents && { documents: documents.map(documentItem), nextCursor }
 			}
+			onLoaded={() => {}}
 			organization={{ id: ORGANIZATION_ID, name: "Org" }}
 			dashboard={{ ...dashboardData(), serviceApiKeys: [] }}
 			showArchived={false}
@@ -651,19 +688,19 @@ test("the same search again asks for the pictures again", async () => {
 	expect(countCalls(documentsData.getDocuments)).toBe(2);
 });
 
-test("search results survive a loader run", async () => {
+test("search results survive new pictures", async () => {
 	answers.set(documentsData.getDocuments, () => ({
 		documents: [documentItem("match")],
 		nextCursor: null,
 	}));
-	let recent = ["recent-1"];
-	const { container, render } = await mount(() =>
-		gallery(recent, null, "red bike"),
+	const { container } = await mount(() =>
+		gallery(["recent-1"], null, "red bike"),
 	);
 	expect(shownDocuments(container)).toEqual(["about match"]);
 
-	recent = ["recent-2", "recent-1"];
-	await render();
+	await send({ reason: "document-created", documentId: "recent-2" });
+	await settle();
+	expect(countCalls(documentsData.getDocuments)).toBe(1);
 
 	expect(container.textContent).toContain('"red bike"');
 	expect(shownDocuments(container)).toEqual(["about match"]);
@@ -695,19 +732,25 @@ test("the search of the address loads, tries again and ends", async () => {
 	expect(shownDocuments(container)).toEqual(["about recent"]);
 });
 
-test("loaded pages survive a loader run, which still adds new documents", async () => {
-	answers.set(documentsData.getDocuments, ({ data }) => ({
-		documents: [documentItem(data.cursor === "after-b" ? "c" : "d")],
-		nextCursor: data.cursor === "after-b" ? "after-c" : null,
-	}));
-	let recent = ["a", "b"];
-	let cursor = "after-b";
-	const { container, render } = await mount(() => gallery(recent, cursor));
+test("loaded pages stay when new pictures arrive", async () => {
+	let recent = { ids: ["a", "b"], nextCursor: "after-b" };
+	answers.set(documentsData.getDocuments, ({ data }) =>
+		data.cursor
+			? {
+					documents: [documentItem(data.cursor === "after-b" ? "c" : "d")],
+					nextCursor: data.cursor === "after-b" ? "after-c" : null,
+				}
+			: {
+					documents: recent.ids.map(documentItem),
+					nextCursor: recent.nextCursor,
+				},
+	);
+	const { container } = await mount(() => gallery(null));
 	await click(buttonWith(container, "Load more"));
 
-	recent = ["new", "a"];
-	cursor = "after-a";
-	await render();
+	recent = { ids: ["new", "a"], nextCursor: "after-a" };
+	await send({ reason: "document-created", documentId: "new" });
+	await settle();
 	expect(shownDocuments(container)).toEqual([
 		"about new",
 		"about a",
@@ -719,6 +762,78 @@ test("loaded pages survive a loader run, which still adds new documents", async 
 	expect(calls.at(-1)?.data).toEqual({ cursor: "after-c" });
 });
 
+test("many uploads in a second ask for the newest pictures once", async () => {
+	answerDocumentDetails();
+	const ids = Array.from({ length: 20 }, (_, index) => `new-${index}`);
+	let recent = ["a"];
+	answers.set(documentsData.getDocuments, () => ({
+		documents: recent.map(documentItem),
+		nextCursor: null,
+	}));
+	const { container } = await mount(() => gallery(null));
+	recent = [...ids, "a"];
+	calls.length = 0;
+	const uploads = ids.map((documentId) => ({
+		reason: "document-created" as const,
+		documentId,
+	}));
+	await send(...uploads.slice(0, 10));
+	await act(() => Bun.sleep(5));
+	await send(...uploads.slice(10));
+	await settle();
+
+	expect(calls.map(({ fn }) => fn)).toEqual([documentsData.getDocuments]);
+	expect(shownDocuments(container)).toHaveLength(21);
+});
+
+test("changed pictures below the newest page load one each second", async () => {
+	answerDocumentDetails();
+	let recent = ["old-1", "old-2"];
+	answers.set(documentsData.getDocuments, () => ({
+		documents: recent.map(documentItem),
+		nextCursor: null,
+	}));
+	await mount(() => gallery(null));
+	recent = ["new"];
+	calls.length = 0;
+	await send(
+		{ reason: "description-upserted", documentId: "old-1" },
+		{ reason: "description-upserted", documentId: "old-2" },
+	);
+	await settle();
+	expect(calls).toHaveLength(2);
+	await settle();
+
+	expect(calls).toHaveLength(3);
+	expect(
+		calls
+			.filter(({ fn }) => fn === documentsData.getDocument)
+			.map(({ data }) => data.documentId),
+	).toEqual(["old-1", "old-2"]);
+});
+
+test("a gallery that nobody sees waits, and loads once when it is seen", async () => {
+	answerDocumentDetails();
+	let recent = ["a"];
+	answers.set(documentsData.getDocuments, () => ({
+		documents: recent.map(documentItem),
+		nextCursor: null,
+	}));
+	const { container } = await mount(() => gallery(null));
+	calls.length = 0;
+	try {
+		await hidePage(true);
+		recent = ["b", "a"];
+		await send({ reason: "document-created", documentId: "b" });
+		await settle();
+		expect(calls).toHaveLength(0);
+	} finally {
+		await hidePage(false);
+	}
+	expect(calls).toHaveLength(1);
+	expect(shownDocuments(container)).toEqual(["about b", "about a"]);
+});
+
 test("opening and closing a picture does not handle the last event again", async () => {
 	answerDocumentDetails();
 	let isOpen = false;
@@ -726,6 +841,7 @@ test("opening and closing a picture does not handle the last event again", async
 		gallery(["a", "b"], null, "", 0, isOpen ? picturePage("b") : null),
 	);
 	await send({ reason: "description-upserted", documentId: "a" });
+	await settle();
 	expect(countCalls(documentsData.getDocument)).toBe(1);
 
 	isOpen = true;
@@ -735,13 +851,15 @@ test("opening and closing a picture does not handle the last event again", async
 	await render();
 
 	// The page read its own picture, once.
-	expect(calls.map((call) => call.data.documentId).slice(1)).not.toContain("a");
+	expect(
+		calls.filter(({ data }) => data.documentId === "a").map(({ fn }) => fn),
+	).toEqual([documentsData.getDocument]);
 	expect(countCalls(documentsData.getDocument)).toBe(2);
 	expect(countCalls(documentsData.getDocumentOCRResults)).toBe(1);
 	expect(shownDocuments(container)).toEqual(["about a", "about b"]);
 });
 
-test("opening a picture does not catch up again after a reconnect", async () => {
+test("the gallery catches up once after reconnects, and not when a picture opens", async () => {
 	answerDocumentDetails();
 	answers.set(documentsData.getDocuments, () => ({
 		documents: [documentItem("a")],
@@ -753,12 +871,14 @@ test("opening a picture does not catch up again after a reconnect", async () => 
 	);
 	await reconnect();
 	await reconnect();
-	expect(countCalls(documentsData.getDocuments)).toBe(1);
+	await reconnect();
+	await settle();
+	expect(countCalls(documentsData.getDocuments)).toBe(2);
 
 	isOpen = true;
 	await render();
 
-	expect(countCalls(documentsData.getDocuments)).toBe(1);
+	expect(countCalls(documentsData.getDocuments)).toBe(2);
 	expect(countCalls(documentsData.getDocumentResults)).toBe(1);
 });
 
@@ -934,18 +1054,18 @@ test("a failed run offers to run again and not to publish", async () => {
 });
 
 test("the gallery catches up on what happened while another tab was open", async () => {
+	let recent = ["a"];
 	answers.set(documentsData.getDocuments, () => ({
-		documents: [documentItem("c"), documentItem("b"), documentItem("a")],
+		documents: recent.map(documentItem),
 		nextCursor: null,
 	}));
 	let isOpen = true;
 	const { container, render } = await mount(() =>
 		isOpen ? gallery(["a"]) : null,
 	);
-	// The data of a page that was just loaded is new enough.
-	expect(countCalls(documentsData.getDocuments)).toBe(0);
-
+	calls.length = 0;
 	isOpen = false;
+	recent = ["c", "b", "a"];
 	await render();
 	await send({ reason: "document-created", documentId: "b" });
 	await send({ reason: "document-created", documentId: "c" });
@@ -981,12 +1101,25 @@ test("opening a run does not handle the last event again", async () => {
 			organizationId={ORGANIZATION_ID}
 		/>
 	));
+	// A step changes nothing in a row that is closed.
 	await send({ reason: "run-step-changed", runId: "run-1" });
+	await settle();
+	expect(countCalls(runsData.getAgentGraphRun)).toBe(0);
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
 	expect(countCalls(runsData.getAgentGraphRun)).toBe(1);
 
 	await click(buttonWith(container, "Describe"));
-
 	expect(countCalls(runsData.getAgentGraphRun)).toBe(1);
+	expect(countCalls(runsData.getAgentGraphRunSteps)).toBe(1);
+
+	// The steps of an open one load together.
+	await send(
+		{ reason: "run-step-changed", runId: "run-1" },
+		{ reason: "run-step-changed", runId: "run-1" },
+	);
+	await settle();
+	expect(countCalls(runsData.getAgentGraphRunSteps)).toBe(2);
 });
 
 test("a finished run changes the answer under its picture", async () => {
@@ -998,28 +1131,161 @@ test("a finished run changes the answer under its picture", async () => {
 	const { container } = await mount(() => gallery(["b", "a"]));
 	expect(container.textContent).not.toContain("Yes");
 
-	await send({ reason: "run-step-changed", runId: "run-1" });
-	expect(countCalls(runsData.getAgentGraphRun)).toBe(0);
-	await send({ reason: "run-finished", runId: "run-1" });
+	await send({
+		reason: "run-step-changed",
+		runId: "run-1",
+		documentId: "a",
+	});
+	await settle();
+	expect(countCalls(documentsData.getDocument)).toBe(0);
+	await send({ reason: "run-finished", runId: "run-1", documentId: "a" });
+	await settle();
 
+	expect(countCalls(runsData.getAgentGraphRun)).toBe(0);
+	expect(countCalls(documentsData.getDocument)).toBe(1);
 	expect(container.textContent).toContain("YesSharp");
 	expect(shownDocuments(container)).toEqual(["about b", "about a"]);
 });
 
-test("pictures and runs that did not load say so and load again", async () => {
-	answers.set(documentsData.getDocuments, () => ({
-		documents: [documentItem("a")],
+test("an event that does not name the picture of its run still changes the answer", async () => {
+	answers.set(runsData.getAgentGraphRun, () => ({ document: { id: "a" } }));
+	answers.set(documentsData.getDocument, () => ({
+		...documentItem("a"),
+		latestResult: { state: "done", answer: "Yes", question: "Sharp" },
+	}));
+	const { container } = await mount(() => gallery(["b", "a"]));
+	await send({ reason: "run-finished", runId: "run-1" });
+	await settle();
+	await settle();
+	expect(container.textContent).toContain("YesSharp");
+});
+
+test("events that arrive before one render all count", async () => {
+	answerDocumentDetails();
+	await mount(() => picturePage("a"));
+	calls.length = 0;
+	await send(
+		{ reason: "ocr-created", documentId: "a" },
+		{ reason: "description-upserted", documentId: "a" },
+		{ reason: "api-key-used", apiKeyId: "key-1", requestCount: 5 },
+	);
+	await settle();
+	expect(new Set(calls.map(({ fn }) => fn))).toEqual(
+		new Set([
+			documentsData.getDocument,
+			documentsData.getDocumentOCRResults,
+			documentsData.getDocumentFindings,
+		]),
+	);
+	expect(calls).toHaveLength(3);
+});
+
+test("a description of a segment loads the segments of its picture again", async () => {
+	answerDocumentDetails();
+	await mount(() => picturePage("a"));
+	calls.length = 0;
+	await send({
+		reason: "description-upserted",
+		documentId: "segment-1",
+		sourceDocumentId: "a",
+	});
+	await settle();
+	expect(calls.map(({ fn }) => fn)).toEqual([
+		documentsData.getDocumentSegmentations,
+	]);
+});
+
+test("the page of a picture loads nothing for a run on another picture", async () => {
+	answerDocumentDetails({ results: [priceResult] });
+	await mount(() => picturePage("a"));
+	calls.length = 0;
+	const run = { runId: "run-other", workflowId: "workflow-1" };
+	await send(
+		{ reason: "run-created", documentId: "b", ...run },
+		{ reason: "run-finished", documentId: "b", ...run },
+	);
+	await settle();
+	expect(calls).toHaveLength(0);
+
+	await send(
+		{ reason: "run-created", documentId: "a", ...run },
+		{ reason: "run-step-changed", documentId: "a", ...run },
+	);
+	await settle();
+	expect(calls.map(({ fn }) => fn)).toEqual([documentsData.getDocumentResults]);
+
+	// An older service does not say which picture it is.
+	calls.length = 0;
+	await send({ reason: "run-created", runId: "run-old-service" });
+	await settle();
+	expect(calls.map(({ fn }) => fn)).toEqual([documentsData.getDocumentResults]);
+});
+
+function LatestRunProbe() {
+	return useLatestRun(ORGANIZATION_ID, "workflow-1") ? "a run" : "no run";
+}
+
+test("an open editor asks for nothing when another workflow runs", async () => {
+	answers.set(runsData.getAgentGraphRuns, () => ({
+		runs: [],
 		nextCursor: null,
 	}));
+	await mount(() => <LatestRunProbe />);
+	expect(countCalls(runsData.getAgentGraphRuns)).toBe(1);
+	await send({ reason: "run-finished", runId: "r", workflowId: "workflow-2" });
+	await settle();
+	expect(countCalls(runsData.getAgentGraphRuns)).toBe(1);
+
+	await send({ reason: "run-finished", runId: "r", workflowId: "workflow-1" });
+	await settle();
+	expect(countCalls(runsData.getAgentGraphRuns)).toBe(2);
+	// An older service does not say which workflow it is.
+	await send({ reason: "run-finished", runId: "r" });
+	await settle();
+	expect(countCalls(runsData.getAgentGraphRuns)).toBe(3);
+});
+
+test("many runs in a second ask for the newest runs once", async () => {
+	answers.set(runsData.getAgentGraphRuns, () => ({
+		runs: ["run-1", "run-2", "run-3"].map((id) => ({
+			id,
+			workflowName: "Describe",
+			status: "running",
+			startedAt: CREATED_AT,
+			state: "running",
+			document: null,
+		})),
+		nextCursor: null,
+	}));
+	await mount(() => (
+		<RunsPanel initialData={null} organizationId={ORGANIZATION_ID} />
+	));
+	calls.length = 0;
+	await send(
+		{ reason: "run-created", runId: "run-1" },
+		{ reason: "run-created", runId: "run-2" },
+		{ reason: "run-created", runId: "run-3" },
+	);
+	await settle();
+	expect(calls.map(({ fn }) => fn)).toEqual([runsData.getAgentGraphRuns]);
+});
+
+test("pictures and runs that did not load say so and load again", async () => {
+	let isUp = false;
+	answers.set(documentsData.getDocuments, () => {
+		if (!isUp) throw new Error("no connection");
+		return { documents: [documentItem("a")], nextCursor: null };
+	});
 	const pictures = await mount(() => gallery(null));
 	expect(pictures.container.textContent).toContain(
 		"The pictures could not be loaded.",
 	);
+	isUp = true;
 	await click(buttonWith(pictures.container, "Try again"));
 	expect(shownDocuments(pictures.container)).toEqual(["about a"]);
 	await unmount?.();
 
-	let isUp = false;
+	isUp = false;
 	answers.set(runsData.getAgentGraphRuns, () => {
 		if (!isUp) throw new Error("no connection");
 		return { runs: [], nextCursor: null };
@@ -1231,9 +1497,6 @@ const shownLines = (container: Element) =>
 				line.textContent ?? "",
 			)?.[0],
 	);
-
-// The overview waits up to a second between two requests.
-const settle = () => act(() => Bun.sleep(1_050));
 
 test("a new result waits for the person, and a shown one changes in its place", async () => {
 	let answer = overviewOf(

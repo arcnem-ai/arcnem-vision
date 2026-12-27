@@ -184,6 +184,19 @@ GET /api/openapi.json
 
 This spec is generated from the shared service contracts so the public surface and the implementation stay aligned.
 
+## Dashboard Overview
+
+```http
+GET /api/dashboard/overview?startOfToday=<time>&needsLimit=<n>
+```
+
+Everything that the overview shows, in one answer. `startOfToday` is the UTC time at which the day of the person started. `needsLimit` is 1 to 100, 20 by default.
+
+- `failing`: the workflows that fail every time, and those that work again and still have failed runs to run again.
+- `needsPerson` and `read`: the two lists of [Dashboard Results](#dashboard-results), each with `results`, `count` and `nextCursor`. `read` has at most 8 lines.
+- `isReadToday`: false when nothing was read since `startOfToday`. `read` then has what was read last.
+- `hasPictures`: whether the organization has any picture.
+
 ## Dashboard Results
 
 ```http

@@ -109,14 +109,19 @@ func invokeWorkflowGraph(
 		}
 	}
 
+	onlyDocumentID := ""
+	if len(documentIDs) == 1 {
+		onlyDocumentID = documentIDs[0]
+	}
 	tracker, err := graphs.NewRunTrackerWithOptions(
 		db,
 		payload.GraphSnapshot.AgentGraph.ID,
 		payload.GraphSnapshot.AgentGraph.OrganizationID,
 		initialState,
 		graphs.RunTrackerOptions{
-			RunID:     input.ExecutionID.String(),
-			ProjectID: projectID,
+			RunID:      input.ExecutionID.String(),
+			ProjectID:  projectID,
+			DocumentID: onlyDocumentID,
 		},
 	)
 	if err != nil {

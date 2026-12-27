@@ -50,6 +50,8 @@ export type DashboardRealtimeEvent = {
 	reason: DashboardRealtimeReason;
 	organizationId: string;
 	occurredAt: string;
+	// On an event of a run, the only document of the run. A run of several
+	// documents, and a service from before this field, sends none.
 	documentId?: string;
 	apiKeyId?: string;
 	// The count of the key after the request that this event reports.
@@ -57,6 +59,8 @@ export type DashboardRealtimeEvent = {
 	sourceDocumentId?: string;
 	segmentedDocumentId?: string;
 	runId?: string;
+	// The workflow of the run. A service from before this field sends none.
+	workflowId?: string;
 };
 
 export type DashboardRealtimeEventInput = Omit<
@@ -100,6 +104,7 @@ export function createDashboardRealtimeEvent(
 		sourceDocumentId: input.sourceDocumentId,
 		segmentedDocumentId: input.segmentedDocumentId,
 		runId: input.runId,
+		workflowId: input.workflowId,
 	};
 }
 
@@ -160,6 +165,7 @@ export function parseDashboardRealtimeEvent(
 		sourceDocumentId: readOptionalString(candidate.sourceDocumentId),
 		segmentedDocumentId: readOptionalString(candidate.segmentedDocumentId),
 		runId: readOptionalString(candidate.runId),
+		workflowId: readOptionalString(candidate.workflowId),
 	};
 }
 

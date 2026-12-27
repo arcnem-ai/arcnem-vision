@@ -21,8 +21,10 @@ func TestFinalizeRunQueuesWebhookDeliveriesPostgres(t *testing.T) {
 	}
 	previousPublisher := publishDashboardEvent
 	var published []string
-	publishDashboardEvent = func(_ context.Context, event realtime.DashboardEvent) error {
-		published = append(published, event.RunID)
+	var event realtime.DashboardEvent
+	publishDashboardEvent = func(_ context.Context, sent realtime.DashboardEvent) error {
+		event = sent
+		published = append(published, sent.RunID)
 		return nil
 	}
 	t.Cleanup(func() { publishDashboardEvent = previousPublisher })
@@ -55,7 +57,7 @@ func TestFinalizeRunQueuesWebhookDeliveriesPostgres(t *testing.T) {
 		"SET LOCAL statement_timeout = '5s'",
 		`CREATE TEMP TABLE agent_graph_runs (
 			id uuid PRIMARY KEY, agent_graph_id uuid NOT NULL, project_id uuid, api_key_id uuid,
-			status text NOT NULL, final_state jsonb, error text, finished_at timestamp
+			status text NOT NULL, initial_state jsonb, final_state jsonb, error text, finished_at timestamp
 		) ON COMMIT DROP`,
 		"CREATE TEMP TABLE apikeys (id uuid PRIMARY KEY, project_id uuid NOT NULL, enabled boolean NOT NULL, expires_at timestamp) ON COMMIT DROP",
 		"CREATE TEMP TABLE webhook_endpoints (id uuid PRIMARY KEY, api_key_id uuid NOT NULL, project_id uuid NOT NULL, status text NOT NULL) ON COMMIT DROP",
@@ -164,6 +166,25 @@ func TestFinalizeRunQueuesWebhookDeliveriesPostgres(t *testing.T) {
 			}
 			// A later subtest rejects failed deliveries with a table constraint.
 			mustExec("DELETE FROM webhook_deliveries WHERE run_id = ?", run)
+		}
+	})
+
+	t.Run("the event names the workflow, and the document when there is only one", func(t *testing.T) {
+		for state, documentID := range map[string]string{
+			`{"document_id": "a"}`: "a",
+			`{"document_id": "written-by-a-caller", "scope": {"documentIds": ["a"]}}`: "a",
+			`{"document_ids": ["a"]}`:              "a",
+			`{"document_ids": ["a", "b"]}`:         "",
+			`{"summary": "a run without a scope"}`: "",
+		} {
+			run := newRun(newTestRunID(t, tx), nil)
+			mustExec("UPDATE agent_graph_runs SET initial_state = ?::jsonb WHERE id = ?", state, run)
+			if _, err := FinalizeRun(tx, run, "org", CompletedRun(nil)); err != nil {
+				t.Fatalf("FinalizeRun: %v", err)
+			}
+			if event.RunID != run || event.WorkflowID != graphID || event.DocumentID != documentID {
+				t.Fatalf("state %s: event %#v", state, event)
+			}
 		}
 	})
 

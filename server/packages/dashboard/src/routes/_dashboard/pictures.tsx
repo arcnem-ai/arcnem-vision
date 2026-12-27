@@ -15,7 +15,7 @@ function PicturesSection() {
 	const { q = "", project, source } = Route.useSearch();
 	const { pictureId } = useParams({ strict: false });
 	const navigate = Route.useNavigate();
-	const { dashboard, documents, showArchived, searchRun } = useDashboard();
+	const { dashboard, lastLists, showArchived, searchRun } = useDashboard();
 	if (!dashboard.organization) {
 		return (
 			<>
@@ -24,11 +24,13 @@ function PicturesSection() {
 			</>
 		);
 	}
+	const organizationId = dashboard.organization.id;
 	return (
 		<DocumentGalleryPanel
 			// Another organization starts with its own gallery.
-			key={dashboard.organization.id}
-			initialData={documents}
+			key={organizationId}
+			initialData={lastLists.documents.get(organizationId) ?? null}
+			onLoaded={(newest) => lastLists.documents.set(organizationId, newest)}
 			organization={dashboard.organization}
 			dashboard={dashboard}
 			showArchived={showArchived}

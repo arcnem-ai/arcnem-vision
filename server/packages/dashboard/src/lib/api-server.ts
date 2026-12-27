@@ -5,6 +5,16 @@ import { getDashboardSessionCookieHeader } from "@/features/dashboard/server/bet
 
 const API_URL = getDashboardEnvVar(DASHBOARD_ENV_VAR.API_URL);
 
+/** An answer of the API that is not a success. */
+export class DashboardAPIError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+	) {
+		super(message);
+	}
+}
+
 type DashboardAPIRequestInit = Omit<RequestInit, "body" | "headers"> & {
 	allowUnauthenticated?: boolean;
 	body?: unknown;
@@ -101,12 +111,13 @@ export async function fetchDashboardAPI<T = Record<string, unknown>>(
 	});
 
 	if (!response.ok) {
-		throw new Error(
+		throw new DashboardAPIError(
 			await readAPIErrorMessage(
 				response,
 				init.fallbackErrorMessage ??
 					`${response.status} ${response.statusText}`.trim(),
 			),
+			response.status,
 		);
 	}
 

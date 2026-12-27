@@ -4,12 +4,19 @@ import type { DashboardData } from "@/features/dashboard/types";
 import type { DocumentsResponse } from "@/features/documents/types";
 import type { RunsResponse } from "@/features/runs/types";
 
-/** What the frame of the dashboard loaded once, for every section in it. */
+/**
+ * The last answer of the lists for each organization. A section loads its own
+ * list, and shows this one until it is there.
+ */
+export type LastLists = {
+	documents: Map<string, DocumentsResponse>;
+	runs: Map<string, RunsResponse>;
+};
+
+/** What the frame of the dashboard has for every section in it. */
 export type DashboardContextValue = {
 	dashboard: DashboardData;
-	/** Null when they could not be loaded. */
-	documents: DocumentsResponse | null;
-	runs: RunsResponse | null;
+	lastLists: LastLists;
 	showArchived: boolean;
 	/** Goes up when the person runs the same picture search again. */
 	searchRun: number;

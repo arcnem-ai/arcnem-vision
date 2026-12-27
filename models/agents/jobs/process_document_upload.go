@@ -115,9 +115,10 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 			organizationID,
 			initialState,
 			graphs.RunTrackerOptions{
-				RunID:     runID,
-				ProjectID: result.Document.ProjectID,
-				CreateRun: true,
+				RunID:      runID,
+				ProjectID:  result.Document.ProjectID,
+				DocumentID: result.Document.ID,
+				CreateRun:  true,
 			},
 		)
 		if err != nil {

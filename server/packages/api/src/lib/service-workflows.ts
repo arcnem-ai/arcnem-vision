@@ -18,7 +18,10 @@ import {
 } from "drizzle-orm";
 import type { Inngest } from "inngest";
 import { MAX_WORKFLOW_EVENT_BYTES } from "@/constants/requests";
-import { publishDashboardRealtimeEvent } from "@/lib/dashboard-realtime";
+import {
+	onlyDocumentId,
+	publishDashboardRealtimeEvent,
+} from "@/lib/dashboard-realtime";
 import { isActiveRunStatus } from "@/lib/run-status";
 import { withoutSignatures } from "@/lib/storage-links";
 import {
@@ -437,6 +440,8 @@ export async function executeServiceWorkflow(
 			reason: DASHBOARD_REALTIME_REASON.runCreated,
 			organizationId: scope.organizationId,
 			runId: executionId,
+			workflowId: workflow.id,
+			documentId: onlyDocumentId(scopedDocumentResolution.documentIds),
 		}),
 	);
 

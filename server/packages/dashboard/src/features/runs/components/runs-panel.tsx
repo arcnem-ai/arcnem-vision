@@ -1,4 +1,5 @@
 import {
+	DASHBOARD_REALTIME_REASON,
 	DASHBOARD_REALTIME_SCOPE,
 	type EqualFailures,
 } from "@arcnem-vision/shared";
@@ -17,6 +18,7 @@ import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
+import { refreshChanged, useGathered } from "@/features/realtime/use-gathered";
 import { RunAnswer, RunState } from "@/features/runs/components/run-result";
 import { RunReview } from "@/features/runs/components/run-review";
 import { RunStepsDetail } from "@/features/runs/components/run-steps-detail";
@@ -207,12 +209,14 @@ export function RunsLoading() {
  */
 export function RunsPanel({
 	initialData,
+	onLoaded,
 	organizationId,
 	failures,
 	failingWorkflowId,
 }: {
-	/** Null while nothing is loaded for a part of the runs. */
+	/** The newest runs of the last visit, shown until they are loaded again. */
 	initialData: RunsResponse | null;
+	onLoaded?: (newest: RunsResponse) => void;
 	organizationId: string;
 	failures?: EqualFailures;
 	failingWorkflowId?: string;
@@ -230,12 +234,6 @@ export function RunsPanel({
 	const [loadingMore, setLoadingMore] = useState(false);
 	const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
 	const [expandedRunRefreshToken, setExpandedRunRefreshToken] = useState(0);
-
-	useEffect(() => {
-		if (!initialData) return;
-		setRuns(initialData.runs);
-		setNextCursor(initialData.nextCursor);
-	}, [initialData]);
 
 	const refreshRunById = useEffectEvent(async (runId: string) => {
 		try {
@@ -257,8 +255,12 @@ export function RunsPanel({
 			});
 			setLoadState("loaded");
 			setRuns((prev) => mergeRuns(result.runs, prev));
-			setNextCursor(result.nextCursor);
-			return result;
+			// The older pages that are loaded stay below, and loading goes on there.
+			if (!result.runs.some((run) => runs.some(({ id }) => id === run.id))) {
+				setNextCursor((prev) => result.nextCursor ?? prev);
+			}
+			onLoaded?.(result);
+			return result.runs.map((run) => run.id);
 		} catch {
 			setLoadState((state) => (state === "loaded" ? state : "failed"));
 			return null;
@@ -269,28 +271,43 @@ export function RunsPanel({
 		void refreshRecentRuns();
 	}, []);
 
-	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, ({ runId }) => {
-		const isPart = failures || failingWorkflowId;
-		if (!runId || (isPart && !runs.some((run) => run.id === runId))) {
-			return;
+	const refreshSoon = useGathered<string>((runIds) => {
+		void refreshChanged([...runIds], {
+			isPageAsked: false,
+			loadPage: refreshRecentRuns,
+			loadOne: refreshRunById,
+			askAgain: refreshSoon,
+		});
+	});
+	const refreshStepsSoon = useGathered<string>((runIds) => {
+		if (expandedRunId && runIds.has(expandedRunId)) {
+			setExpandedRunRefreshToken((token) => token + 1);
 		}
-
-		void (async () => {
-			await refreshRunById(runId);
-			if (expandedRunId === runId) {
-				setExpandedRunRefreshToken((token) => token + 1);
-			}
-		})();
 	});
 
-	useDashboardRealtimeReconnect(() => {
-		void (async () => {
-			await refreshRecentRuns();
-			if (expandedRunId) {
-				await refreshRunById(expandedRunId);
-				setExpandedRunRefreshToken((token) => token + 1);
+	useDashboardRealtimeEvent(
+		DASHBOARD_REALTIME_SCOPE.runs,
+		({ runId, reason }) => {
+			if (!runId) return;
+			const shown = runs.find((run) => run.id === runId);
+			if (!shown && (failures || failingWorkflowId)) return;
+			if (runId === expandedRunId) refreshStepsSoon(runId);
+			// A step changes nothing in the row of a run that is known to work.
+			if (
+				reason !== DASHBOARD_REALTIME_REASON.runStepChanged ||
+				shown?.status !== "running"
+			) {
+				refreshSoon(runId);
 			}
-		})();
+		},
+	);
+
+	useDashboardRealtimeReconnect(() => {
+		void refreshRecentRuns();
+		if (expandedRunId) {
+			refreshSoon(expandedRunId);
+			refreshStepsSoon(expandedRunId);
+		}
 	});
 
 	const loadMore = async () => {
