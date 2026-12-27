@@ -216,6 +216,7 @@ export function useDashboardPageController(dashboard: DashboardData) {
 		template: WorkflowTemplateSummary,
 	) => {
 		setStartingTemplateId(template.id);
+		setEditorMessage(null);
 		try {
 			const workflow = await createWorkflowFromTemplateFn({
 				data: {

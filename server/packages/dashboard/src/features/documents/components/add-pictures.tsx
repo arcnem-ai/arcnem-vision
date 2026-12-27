@@ -1,11 +1,12 @@
-import { Link } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Plus } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Notice } from "@/components/ui/notice";
 import {
 	Select,
 	SelectContent,
@@ -14,7 +15,10 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Status } from "@/components/ui/status";
+import { createWorkflowFromTemplate } from "@/features/dashboard/server-fns";
 import type { DashboardData } from "@/features/dashboard/types";
+import { FirstPicture } from "@/features/documents/components/first-picture";
+import { listReaders, type Reader } from "@/features/documents/readers";
 import { runDocumentWorkflow } from "@/features/documents/server/document-mutations";
 import {
 	PICTURE_TYPES,
@@ -23,7 +27,7 @@ import {
 } from "@/features/documents/use-upload-picture";
 import { errorMessage, plural } from "@/lib/utils";
 
-const NO_WORKFLOW = "none";
+const NO_READER = "none";
 const UPLOADS_AT_ONCE = 3;
 
 /** `areRead` tells if a workflow now reads them. */
@@ -51,21 +55,31 @@ function toItem(file: File): Item {
 function AddPicturesDialog({
 	files,
 	projects,
-	workflows,
+	readers,
+	firstReaderId,
 	onAdded,
 	onClose,
 }: {
 	files: File[];
 	projects: DashboardData["projects"];
-	workflows: DashboardData["workflows"];
+	readers: Reader[];
+	/** The one that is chosen when the dialog opens. */
+	firstReaderId: string | undefined;
 	onAdded: AddedPictures;
 	onClose: () => void;
 }) {
 	const uploadPicture = useUploadPicture();
+	const router = useRouter();
 	const startWorkflow = useServerFn(runDocumentWorkflow);
+	const startFromTemplate = useServerFn(createWorkflowFromTemplate);
+	// The workflow of each template used here: a second try takes the same one.
+	const madeRef = useRef(new Map<string, string>());
+	// The first use of a template changes the list; the open dialog keeps its own.
+	const [choices] = useState(readers);
 	const [items, setItems] = useState(() => files.map(toItem));
 	const [projectId, setProjectId] = useState(projects[0]?.id ?? "");
-	const [workflowId, setWorkflowId] = useState(workflows[0]?.id ?? NO_WORKFLOW);
+	const [readerId, setReaderId] = useState(firstReaderId ?? NO_READER);
+	const [problem, setProblem] = useState<string | null>(null);
 	const [isWorking, setIsWorking] = useState(false);
 
 	const pictures = items.filter((item) => item.state !== "refused");
@@ -74,10 +88,31 @@ function AddPicturesDialog({
 		(item) => item.documentId || item.state === "done",
 	);
 	const isRetry = open.some((item) => item.state === "failed");
-	const reads = workflowId !== NO_WORKFLOW;
+	const reader = choices.find(({ id }) => id === readerId);
+	const reads = reader !== undefined;
+
+	const findWorkflowId = async () => {
+		if (reader?.kind !== "template") return reader?.id;
+		const made = madeRef.current.get(reader.id);
+		if (made) return made;
+		const { id } = await startFromTemplate({
+			data: { templateId: reader.id },
+		});
+		madeRef.current.set(reader.id, id);
+		return id;
+	};
 
 	const add = async () => {
 		setIsWorking(true);
+		setProblem(null);
+		let workflowId: string | undefined;
+		try {
+			workflowId = await findWorkflowId();
+		} catch (error) {
+			setProblem(errorMessage(error, "The workflow could not be created."));
+			setIsWorking(false);
+			return;
+		}
 		const update = (file: File, change: Partial<Item>) =>
 			setItems((current) =>
 				current.map((item) =>
@@ -95,7 +130,9 @@ function AddPicturesDialog({
 				try {
 					documentId ??= (await uploadPicture(file, projectId)).id;
 					update(file, { documentId });
-					if (reads) await startWorkflow({ data: { documentId, workflowId } });
+					if (workflowId) {
+						await startWorkflow({ data: { documentId, workflowId } });
+					}
 					added.push(documentId);
 					update(file, { state: "done" });
 				} catch (error) {
@@ -110,6 +147,8 @@ function AddPicturesDialog({
 			}
 		};
 		await Promise.all(Array.from({ length: UPLOADS_AT_ONCE }, work));
+		// The next dialog must find the new workflow, or it makes a second one.
+		if (madeRef.current.size > 0) await router.invalidate();
 		setIsWorking(false);
 
 		if (added.length > 0) {
@@ -175,24 +214,30 @@ function AddPicturesDialog({
 					<div>
 						<Label htmlFor="add-pictures-workflow">Read with</Label>
 						<Select
-							value={workflowId}
-							onValueChange={setWorkflowId}
+							value={readerId}
+							onValueChange={setReaderId}
 							disabled={isWorking}
 						>
 							<SelectTrigger id="add-pictures-workflow">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								{workflows.map((workflow) => (
-									<SelectItem key={workflow.id} value={workflow.id}>
-										{workflow.name}
+								{choices.map(({ id, name }) => (
+									<SelectItem key={id} value={id}>
+										{name}
 									</SelectItem>
 								))}
-								<SelectItem value={NO_WORKFLOW}>Do not read yet</SelectItem>
+								<SelectItem value={NO_READER}>Do not read yet</SelectItem>
 							</SelectContent>
 						</Select>
 					</div>
 				</div>
+				{reader?.kind === "template" && reader.description ? (
+					<p className="text-sm text-secondary-foreground">
+						{reader.description}
+					</p>
+				) : null}
+				{problem ? <Notice tone="error">{problem}</Notice> : null}
 			</DialogBody>
 			<DialogFooter>
 				<Button variant="outline" onClick={onClose} disabled={isWorking}>
@@ -219,32 +264,48 @@ function AddPicturesDialog({
 }
 
 /**
- * The button that adds pictures and the dialog it opens. They are apart, because
- * the button moves when the first picture is there and the dialog stays.
+ * The button that adds pictures, the dialog it opens and what stands in place of
+ * the first picture. They are apart, because the button moves when the first
+ * picture is there and the dialog stays.
  */
 export function useAddPictures({
 	projects,
 	workflows,
+	workflowTemplates,
 	onAdded,
-}: {
-	projects: DashboardData["projects"];
-	workflows: DashboardData["workflows"];
+}: Pick<DashboardData, "projects" | "workflows" | "workflowTemplates"> & {
 	onAdded: AddedPictures;
 }) {
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const [files, setFiles] = useState<File[]>([]);
+	const [chosenReaderId, setChosenReaderId] = useState<string>();
 	const openProjects = projects.filter((project) => !project.archivedAt);
+	const hasProject = openProjects.length > 0;
+	const readers = listReaders({ workflows, workflowTemplates });
+	const readerId = (
+		readers.find(({ id }) => id === chosenReaderId) ?? readers[0]
+	)?.id;
+	const addButton = (
+		<Button
+			title="JPG, PNG or WebP, up to 10 MB each"
+			disabled={!hasProject}
+			onClick={() => inputRef.current?.click()}
+		>
+			<Plus />
+			Add pictures
+		</Button>
+	);
 	return {
-		hasProject: openProjects.length > 0,
-		addButton: (
-			<Button
-				title="JPG, PNG or WebP, up to 10 MB each"
-				disabled={openProjects.length === 0}
-				onClick={() => inputRef.current?.click()}
-			>
-				<Plus />
-				Add pictures
-			</Button>
+		addButton,
+		firstPicture: (
+			<FirstPicture
+				hasProject={hasProject}
+				readers={readers}
+				readerId={readerId}
+				onReaderChange={setChosenReaderId}
+				onFiles={setFiles}
+				addButton={addButton}
+			/>
 		),
 		addDialog: (
 			<>
@@ -264,7 +325,8 @@ export function useAddPictures({
 					<AddPicturesDialog
 						files={files}
 						projects={openProjects}
-						workflows={workflows.filter((workflow) => !workflow.archivedAt)}
+						readers={readers}
+						firstReaderId={readerId}
 						onAdded={onAdded}
 						onClose={() => setFiles([])}
 					/>
@@ -272,29 +334,4 @@ export function useAddPictures({
 			</>
 		),
 	};
-}
-
-/** The outline where the first picture will be. */
-export function FirstPicture({
-	hasProject,
-	addButton,
-}: {
-	hasProject: boolean;
-	addButton: ReactNode;
-}) {
-	return (
-		<div className="grid aspect-322/190 w-full place-items-center rounded-lg border sm:max-w-80.5">
-			{hasProject ? (
-				addButton
-			) : (
-				<p className="p-4 text-center text-sm text-muted-foreground">
-					Create a project under{" "}
-					<Link to="/keys" className="rounded-sm underline">
-						Keys
-					</Link>{" "}
-					first.
-				</p>
-			)}
-		</div>
-	);
 }

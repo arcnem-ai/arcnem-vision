@@ -76,8 +76,9 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 	const workflowId = c.req.query("workflowId");
 	const reason = c.req.query("reason");
 	const parsed = readValidatedInput(getRunsQuerySchema, {
+		workflowId,
 		// Both together name one line of equal failures on the overview.
-		failures: workflowId || reason ? { workflowId, reason } : undefined,
+		failures: reason ? { workflowId, reason } : undefined,
 		failingWorkflowId: c.req.query("failingWorkflow") || undefined,
 		cursor: c.req.query("cursor") ?? undefined,
 		limit: c.req.query("limit")
@@ -118,6 +119,9 @@ dashboardRunsRouter.get("/dashboard/runs", async (c) => {
 		.where(
 			and(
 				inOrganization,
+				parsed.data.workflowId
+					? eq(agentGraphRuns.agentGraphId, parsed.data.workflowId)
+					: undefined,
 				failureIds ? inArray(agentGraphRuns.id, failureIds) : undefined,
 				cursorRun
 					? sql`(${agentGraphRuns.startedAt}, ${agentGraphRuns.id}) < ${cursorRun}`

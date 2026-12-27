@@ -2,10 +2,10 @@ import { canAddModels } from "@arcnem-vision/shared";
 import { Outlet } from "@tanstack/react-router";
 import { useState } from "react";
 import { AccountMenu } from "@/features/dashboard/components/account-menu";
-import { DashboardAuthCard } from "@/features/dashboard/components/dashboard-auth-card";
-import { DashboardCreateOrganizationCard } from "@/features/dashboard/components/dashboard-create-organization-card";
 import { mainClassName } from "@/features/dashboard/components/dashboard-states";
+import { FirstSetup } from "@/features/dashboard/components/first-setup";
 import { PictureSearch } from "@/features/dashboard/components/picture-search";
+import { SignIn } from "@/features/dashboard/components/sign-in";
 import { TopBar } from "@/features/dashboard/components/top-bar";
 import { WorkflowCanvasEditor } from "@/features/dashboard/components/workflow-canvas-editor";
 import { DashboardContext } from "@/features/dashboard/dashboard-context";
@@ -53,7 +53,7 @@ export function DashboardPage({
 
 			<main className={mainClassName}>
 				{isSignedIn ? null : (
-					<DashboardAuthCard
+					<SignIn
 						signUpEnabled={dashboard.auth.signUpEnabled}
 						organizationCreationEnabled={
 							dashboard.auth.organizationCreationEnabled
@@ -64,7 +64,7 @@ export function DashboardPage({
 					/>
 				)}
 				{controller.showCreateOrganization ? (
-					<DashboardCreateOrganizationCard
+					<FirstSetup
 						userEmail={dashboard.auth.userEmail}
 						organizationCreationEnabled={
 							dashboard.auth.organizationCreationEnabled
@@ -88,6 +88,7 @@ export function DashboardPage({
 			</main>
 
 			<WorkflowCanvasEditor
+				organizationId={dashboard.organization?.id ?? null}
 				isOpen={controller.showWorkspace && controller.canvas.isOpen}
 				mode={controller.canvas.mode}
 				draftSeed={controller.canvas.draftSeed}

@@ -4,8 +4,10 @@ import {
 	getFittingWorkerModels,
 	isJevDecisionModel,
 } from "@arcnem-vision/shared";
+import { Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Notice } from "@/components/ui/notice";
@@ -22,24 +24,78 @@ import type {
 	WorkflowNodeConfig,
 	WorkflowToolOption,
 } from "@/features/dashboard/types";
+import { NodeTypeIcon } from "../node-type";
+import { END_NODE_KEY } from "./canvas-geometry";
 import {
 	DecisionQuestionsEditor,
 	readDecisionQuestions,
 } from "./decision-questions-editor";
 import { JevGuidance } from "./jev-guidance";
+import { NodeConnections } from "./node-connections";
 import { AddOpenRouterModel, OpenRouterHosts } from "./openrouter-models";
-import type { EditorNode } from "./shared";
+import {
+	asStringArray,
+	type EditorNode,
+	nodeTypeLabel,
+	nodeTypes,
+} from "./shared";
 
 function isRecord(value: unknown): value is WorkflowNodeConfig {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function asStringArray(value: unknown) {
-	if (!Array.isArray(value)) return [];
-	return value
-		.filter((item): item is string => typeof item === "string")
-		.map((item) => item.trim())
-		.filter((item) => item.length > 0);
+/**
+ * The edges name their nodes, so a node takes a new name only while it is one
+ * that no other node has. The field keeps what the person types until then.
+ */
+function NodeName({
+	node,
+	nodes,
+	onRename,
+}: {
+	node: EditorNode;
+	nodes: EditorNode[];
+	onRename: (nodeKey: string) => void;
+}) {
+	const [text, setText] = useState(node.nodeKey);
+	const [problem, setProblem] = useState<string | null>(null);
+
+	const change = (value: string) => {
+		setText(value);
+		const nodeKey = value.trim();
+		const isTaken =
+			nodeKey === END_NODE_KEY ||
+			nodes.some(
+				(other) =>
+					other.localId !== node.localId && other.nodeKey.trim() === nodeKey,
+			);
+		if (!nodeKey) {
+			setProblem("A node needs a name.");
+		} else if (isTaken) {
+			setProblem(`The name ${nodeKey} is already used.`);
+		} else {
+			setProblem(null);
+			onRename(nodeKey);
+		}
+	};
+
+	return (
+		<div>
+			<Label htmlFor="canvas-node-key">Name</Label>
+			<Input
+				id="canvas-node-key"
+				value={text}
+				aria-invalid={problem ? true : undefined}
+				aria-describedby={problem ? "canvas-node-key-problem" : undefined}
+				onChange={(event) => change(event.target.value)}
+			/>
+			{problem ? (
+				<Notice id="canvas-node-key-problem" tone="error" className="mt-2">
+					{problem} This node is still called {node.nodeKey}.
+				</Notice>
+			) : null}
+		</div>
+	);
 }
 
 export function SelectedNodePanel({
@@ -48,8 +104,12 @@ export function SelectedNodePanel({
 	modelCatalog,
 	toolCatalog,
 	onAddModel,
+	edges,
 	onChangeSelectedNode,
-	onAddEdgeToEnd,
+	onAddEdge,
+	onRemoveEdge,
+	onRemoveNode,
+	onClose,
 }: {
 	selectedNode: EditorNode;
 	nodes: EditorNode[];
@@ -58,7 +118,12 @@ export function SelectedNodePanel({
 	/** Null when the person may not add a model. */
 	onAddModel: ((model: WorkflowModelOption) => void) | null;
 	onChangeSelectedNode: (changes: Partial<EditorNode>) => void;
-	onAddEdgeToEnd: (fromNode: string) => void;
+	edges: Array<{ fromNode: string; toNode: string }>;
+	onAddEdge: (fromNode: string, toNode: string) => void;
+	onRemoveEdge: (edgeKey: string) => void;
+	onRemoveNode: (nodeId: string) => void;
+	/** Goes back to the settings of the workflow. */
+	onClose: () => void;
 }) {
 	const [rawConfigText, setRawConfigText] = useState("");
 	const [rawConfigError, setRawConfigError] = useState<string | null>(null);
@@ -214,20 +279,32 @@ export function SelectedNodePanel({
 	};
 
 	return (
-		<div className="space-y-3">
-			<h4 className="text-sm font-semibold">Selected node</h4>
-			<div>
-				<Label htmlFor="canvas-node-key">Node key</Label>
-				<Input
-					id="canvas-node-key"
-					value={selectedNode.nodeKey}
-					onChange={(event) =>
-						onChangeSelectedNode({ nodeKey: event.target.value })
-					}
+		<div className="space-y-4">
+			<div className="flex items-center gap-2">
+				<NodeTypeIcon
+					nodeType={selectedNode.nodeType}
+					className="text-muted-foreground"
 				/>
+				<h3 className="min-w-0 flex-1 truncate font-semibold">
+					{selectedNode.nodeKey || nodeTypeLabel(selectedNode.nodeType)}
+				</h3>
+				<Button
+					variant="ghost"
+					size="icon"
+					aria-label="Back to the workflow"
+					onClick={onClose}
+				>
+					<X />
+				</Button>
 			</div>
+			<NodeName
+				key={selectedNode.localId}
+				node={selectedNode}
+				nodes={nodes}
+				onRename={(nodeKey) => onChangeSelectedNode({ nodeKey })}
+			/>
 			<div>
-				<Label htmlFor="canvas-node-node-type">Node type</Label>
+				<Label htmlFor="canvas-node-node-type">Type</Label>
 				<Select
 					value={selectedNode.nodeType}
 					onValueChange={(value) => onChangeSelectedNode({ nodeType: value })}
@@ -236,14 +313,24 @@ export function SelectedNodePanel({
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="worker">worker</SelectItem>
-						<SelectItem value="supervisor">supervisor</SelectItem>
-						<SelectItem value="condition">condition</SelectItem>
-						<SelectItem value="tool">tool</SelectItem>
-						<SelectItem value="decision">decision</SelectItem>
+						{nodeTypes.map(({ type, label }) => (
+							<SelectItem key={type} value={type}>
+								{label}
+							</SelectItem>
+						))}
 					</SelectContent>
 				</Select>
 			</div>
+
+			{selectedNode.nodeType === "condition" ? null : (
+				<NodeConnections
+					node={selectedNode}
+					nodes={nodes}
+					edges={edges}
+					onAddEdge={onAddEdge}
+					onRemoveEdge={onRemoveEdge}
+				/>
+			)}
 
 			<div className="grid grid-cols-2 gap-2">
 				<div>
@@ -338,7 +425,7 @@ export function SelectedNodePanel({
 
 			{isDecisionNode ? (
 				<div className="space-y-3 border-t pt-4">
-					<h4 className="text-sm font-semibold">Decision config</h4>
+					<h4 className="text-sm font-semibold">Decision</h4>
 					<div>
 						<Label htmlFor="canvas-node-input-mode">Input mode</Label>
 						<Select
@@ -379,19 +466,12 @@ export function SelectedNodePanel({
 					<p className="text-sm text-muted-foreground">
 						Answers are written to the output key, keyed by question name.
 					</p>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => onAddEdgeToEnd(selectedNode.nodeKey)}
-					>
-						Add edge to END
-					</Button>
 				</div>
 			) : null}
 
 			{selectedNode.nodeType === "worker" ? (
 				<div className="space-y-3 border-t pt-4">
-					<h4 className="text-sm font-semibold">Worker config</h4>
+					<h4 className="text-sm font-semibold">Worker</h4>
 					<div>
 						<Label htmlFor="canvas-node-system-message">System message</Label>
 						<Textarea
@@ -463,10 +543,10 @@ export function SelectedNodePanel({
 
 			{selectedNode.nodeType === "supervisor" ? (
 				<div className="space-y-3 border-t pt-4">
-					<h4 className="text-sm font-semibold">Supervisor members</h4>
+					<h4 className="text-sm font-semibold">Workers</h4>
 					{workerMembers.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
-							Add worker nodes, then select them as members.
+							Add worker nodes, then choose them here.
 						</p>
 					) : (
 						workerMembers.map((memberNodeKey) => {
@@ -483,19 +563,12 @@ export function SelectedNodePanel({
 							);
 						})
 					)}
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => onAddEdgeToEnd(selectedNode.nodeKey)}
-					>
-						Add edge to END
-					</Button>
 				</div>
 			) : null}
 
 			{selectedNode.nodeType === "condition" ? (
 				<div className="space-y-3 border-t pt-4">
-					<h4 className="text-sm font-semibold">Condition config</h4>
+					<h4 className="text-sm font-semibold">Condition</h4>
 					<div>
 						<Label htmlFor="canvas-node-condition-source-key">Source key</Label>
 						<Input
@@ -581,7 +654,7 @@ export function SelectedNodePanel({
 					</div>
 					<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 						<div>
-							<Label htmlFor="canvas-node-true-target">True target</Label>
+							<Label htmlFor="canvas-node-true-target">When true, go to</Label>
 							<Select
 								value={
 									typeof config.true_target === "string" &&
@@ -600,7 +673,7 @@ export function SelectedNodePanel({
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="__none">Unset</SelectItem>
-									<SelectItem value="END">END</SelectItem>
+									<SelectItem value="END">End</SelectItem>
 									{conditionTargets.map((nodeKey) => (
 										<SelectItem key={`true-${nodeKey}`} value={nodeKey}>
 											{nodeKey}
@@ -610,7 +683,9 @@ export function SelectedNodePanel({
 							</Select>
 						</div>
 						<div>
-							<Label htmlFor="canvas-node-false-target">False target</Label>
+							<Label htmlFor="canvas-node-false-target">
+								When false, go to
+							</Label>
 							<Select
 								value={
 									typeof config.false_target === "string" &&
@@ -629,7 +704,7 @@ export function SelectedNodePanel({
 								</SelectTrigger>
 								<SelectContent>
 									<SelectItem value="__none">Unset</SelectItem>
-									<SelectItem value="END">END</SelectItem>
+									<SelectItem value="END">End</SelectItem>
 									{conditionTargets.map((nodeKey) => (
 										<SelectItem key={`false-${nodeKey}`} value={nodeKey}>
 											{nodeKey}
@@ -648,7 +723,7 @@ export function SelectedNodePanel({
 
 			{selectedNode.nodeType === "tool" ? (
 				<div className="space-y-3 border-t pt-4">
-					<h4 className="text-sm font-semibold">Tool config</h4>
+					<h4 className="text-sm font-semibold">Tool</h4>
 					<div>
 						<Label htmlFor="canvas-node-tool">Tool</Label>
 						<Select
@@ -697,10 +772,7 @@ export function SelectedNodePanel({
 								)}
 							</div>
 
-							<div className="space-y-2">
-								<h4 className="text-sm font-semibold">
-									Input and output schemas
-								</h4>
+							<Disclosure title="Input and output schemas">
 								<div>
 									<p className="mb-1 text-sm">Input schema</p>
 									<pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 font-mono text-xs">
@@ -713,76 +785,73 @@ export function SelectedNodePanel({
 										{JSON.stringify(selectedTool.outputSchema ?? {}, null, 2)}
 									</pre>
 								</div>
-							</div>
+							</Disclosure>
 						</>
 					) : (
 						<p className="text-sm text-muted-foreground">
 							Select a tool to view its input/output contract.
 						</p>
 					)}
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => onAddEdgeToEnd(selectedNode.nodeKey)}
-					>
-						Add edge to END
-					</Button>
 				</div>
 			) : null}
 
-			{selectedNode.nodeType === "worker" ? (
-				<Button
-					type="button"
-					variant="outline"
-					onClick={() => onAddEdgeToEnd(selectedNode.nodeKey)}
-				>
-					Add edge to END
-				</Button>
-			) : null}
+			<div className="border-t pt-4">
+				<Disclosure title="Advanced">
+					<div>
+						<Label htmlFor="canvas-node-config-json">Settings as JSON</Label>
+						<Textarea
+							id="canvas-node-config-json"
+							rows={6}
+							value={rawConfigText}
+							onChange={(event) => saveRawConfig(event.target.value)}
+							className="font-mono"
+						/>
+						{rawConfigError ? (
+							<Notice tone="error" className="mt-1">
+								{rawConfigError}
+							</Notice>
+						) : (
+							<p className="mt-1 text-sm text-muted-foreground">
+								Use this for advanced fields not covered above.
+							</p>
+						)}
+					</div>
 
-			<div>
-				<Label htmlFor="canvas-node-config-json">Advanced config JSON</Label>
-				<Textarea
-					id="canvas-node-config-json"
-					rows={6}
-					value={rawConfigText}
-					onChange={(event) => saveRawConfig(event.target.value)}
-					className="font-mono"
-				/>
-				{rawConfigError ? (
-					<Notice tone="error" className="mt-1">
-						{rawConfigError}
-					</Notice>
-				) : (
-					<p className="mt-1 text-sm text-muted-foreground">
-						Use this for advanced fields not covered above.
-					</p>
-				)}
+					<div className="grid grid-cols-2 gap-2">
+						<div>
+							<Label htmlFor="canvas-node-x">X</Label>
+							<Input
+								id="canvas-node-x"
+								type="number"
+								value={Math.round(selectedNode.x)}
+								onChange={(event) =>
+									onChangeSelectedNode({ x: Number(event.target.value) || 0 })
+								}
+							/>
+						</div>
+						<div>
+							<Label htmlFor="canvas-node-y">Y</Label>
+							<Input
+								id="canvas-node-y"
+								type="number"
+								value={Math.round(selectedNode.y)}
+								onChange={(event) =>
+									onChangeSelectedNode({ y: Number(event.target.value) || 0 })
+								}
+							/>
+						</div>
+					</div>
+				</Disclosure>
 			</div>
 
-			<div className="grid grid-cols-2 gap-2">
-				<div>
-					<Label htmlFor="canvas-node-x">X</Label>
-					<Input
-						id="canvas-node-x"
-						type="number"
-						value={Math.round(selectedNode.x)}
-						onChange={(event) =>
-							onChangeSelectedNode({ x: Number(event.target.value) || 0 })
-						}
-					/>
-				</div>
-				<div>
-					<Label htmlFor="canvas-node-y">Y</Label>
-					<Input
-						id="canvas-node-y"
-						type="number"
-						value={Math.round(selectedNode.y)}
-						onChange={(event) =>
-							onChangeSelectedNode({ y: Number(event.target.value) || 0 })
-						}
-					/>
-				</div>
+			<div className="border-t pt-4">
+				<Button
+					variant="outline"
+					onClick={() => onRemoveNode(selectedNode.localId)}
+				>
+					<Trash2 />
+					Delete node
+				</Button>
 			</div>
 		</div>
 	);

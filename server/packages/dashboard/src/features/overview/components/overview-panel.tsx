@@ -7,10 +7,7 @@ import { Empty } from "@/components/ui/empty";
 import { FailedNotice } from "@/components/ui/notice";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { DashboardData } from "@/features/dashboard/types";
-import {
-	FirstPicture,
-	useAddPictures,
-} from "@/features/documents/components/add-pictures";
+import { useAddPictures } from "@/features/documents/components/add-pictures";
 import { Thumbnail } from "@/features/documents/components/picture-image";
 import {
 	PictureGrid,
@@ -179,14 +176,13 @@ export function OverviewPanel({
 	organizationId,
 	projects,
 	workflows,
+	workflowTemplates,
 	canRunFailedAgain,
 }: {
 	organizationId: string;
-	projects: DashboardData["projects"];
-	workflows: DashboardData["workflows"];
 	/** An owner or admin of the organization. */
 	canRunFailedAgain: boolean;
-}) {
+} & Pick<DashboardData, "projects" | "workflows" | "workflowTemplates">) {
 	const {
 		overview,
 		newCount,
@@ -197,9 +193,10 @@ export function OverviewPanel({
 		expectPictures,
 	} = useOverview(organizationId);
 	const contentRef = useRef<HTMLDivElement | null>(null);
-	const { addButton, addDialog, hasProject } = useAddPictures({
+	const { addButton, addDialog, firstPicture } = useAddPictures({
 		projects,
 		workflows,
+		workflowTemplates,
 		onAdded: (documentIds, areRead) => {
 			if (areRead) expectPictures(documentIds);
 		},
@@ -303,15 +300,27 @@ export function OverviewPanel({
 			) : hasPictures ? (
 				needsPerson.results.length > 0 ? null : (
 					<Empty title="Nothing read yet">
-						Open a picture under{" "}
-						<Link to="/pictures" className="rounded-sm underline">
-							Pictures
-						</Link>{" "}
-						and run a workflow on it.
+						{workflows.length > 0 ? (
+							<>
+								Open a picture under{" "}
+								<Link to="/pictures" className="rounded-sm underline">
+									Pictures
+								</Link>{" "}
+								and run a workflow on it.
+							</>
+						) : (
+							<>
+								Create a workflow under{" "}
+								<Link to="/workflows" className="rounded-sm underline">
+									Workflows
+								</Link>
+								, then run it on a picture.
+							</>
+						)}
 					</Empty>
 				)
 			) : (
-				<FirstPicture hasProject={hasProject} addButton={addButton} />
+				firstPicture
 			)}
 
 			<div

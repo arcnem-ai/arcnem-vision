@@ -64,6 +64,12 @@ Open **Workflows** to create a blank workflow, generate a first draft with AI, s
 
 - Started workflows are independent copies. You can edit nodes, edges, tools, and metadata on the new graph without mutating the template.
 
+### On the canvas
+
+- The buttons above the canvas add a node. Drag from the circle of a node to the next one, or choose it under **Goes to** in the inspector.
+- Arrow keys move the selected node and Delete removes it. The percentage shows the whole workflow again.
+- When the workflow has run, the nodes show how far the latest run came, and the line below the canvas says where it is. **Latest run** hides that.
+
 ### Node types
 
 | Node type | Purpose | Required config |
@@ -98,7 +104,7 @@ Literal input values can be passed with `_const:` (for example `_const:image/png
 
 ### Decision nodes
 
-Click **+ Decision node** in the canvas sidebar to place a `decision` node. In the inspector:
+Click **Decision** above the canvas to place a `decision` node. In the inspector:
 
 1. Pick a model. The list only shows decision models, meaning models whose `config.decision_adapter` names a known adapter for their provider, such as `gpt-6-luna` with `openai_decisions`, `gemini-decision-2` with `google_decisions` or `jev-1.16.0` with `typesafe_systemone`. A Jev model shows its known weak spots below the list, and a note that image decisions are experimental.
 2. Set `inputKey` to the state value to judge and choose the input mode: `image_url`, `text`, or `json`.

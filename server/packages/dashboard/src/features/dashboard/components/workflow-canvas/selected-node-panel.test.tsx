@@ -31,7 +31,11 @@ function render(onAddModel: (() => void) | null) {
 			toolCatalog={[]}
 			onAddModel={onAddModel}
 			onChangeSelectedNode={() => {}}
-			onAddEdgeToEnd={() => {}}
+			edges={[]}
+			onAddEdge={() => {}}
+			onRemoveEdge={() => {}}
+			onRemoveNode={() => {}}
+			onClose={() => {}}
 		/>,
 	);
 }

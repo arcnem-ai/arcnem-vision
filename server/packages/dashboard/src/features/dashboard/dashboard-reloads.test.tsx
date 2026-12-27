@@ -8,6 +8,7 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { Window } from "happy-dom";
 import type { ReactNode } from "react";
+import type { WorkflowDraft } from "@/features/dashboard/types";
 import type {
 	DocumentFindings,
 	DocumentResult,
@@ -108,6 +109,9 @@ const { DashboardRealtimeProvider } = await import(
 	"@/features/realtime/dashboard-realtime-provider"
 );
 const { KeysPanel } = await import("./components/keys-panel");
+const { WorkflowCanvasEditor } = await import(
+	"./components/workflow-canvas-editor"
+);
 const { DocumentGalleryPanel } = await import(
 	"@/features/documents/components/document-gallery-panel"
 );
@@ -121,6 +125,7 @@ const documentsData = await import(
 const runsData = await import("@/features/runs/server/runs-data");
 const {
 	createServiceAPIKey,
+	createWorkflowFromTemplate,
 	listWebhookDeliveries,
 	listWebhookEndpoints,
 	updateServiceAPIKey,
@@ -247,6 +252,10 @@ beforeEach(async () => {
 
 afterAll(async () => {
 	await unmount?.();
+	// A closing dialog gives the focus back in a timer, which needs the page.
+	await new Promise((done) => setTimeout(done, 0));
+	// A dialog gives the focus back a moment after it is gone.
+	await Bun.sleep(0);
 	for (const [name, descriptor] of previousGlobals) {
 		if (descriptor) Object.defineProperty(globalThis, name, descriptor);
 		else Reflect.deleteProperty(globalThis, name);
@@ -268,6 +277,7 @@ function dashboardData(
 			},
 		],
 		workflows: [],
+		workflowTemplates: [],
 		workflowApiKeys: [],
 		serviceApiKeys: [
 			{
@@ -1104,7 +1114,13 @@ let overviewMounts = 0;
 // Every mount is another organization, so no test sees the answer of another.
 async function mountOverview(
 	answer: () => Overview,
-	canRunFailedAgain = false,
+	{
+		workflowTemplates = [],
+		canRunFailedAgain = false,
+	}: {
+		workflowTemplates?: DashboardData["workflowTemplates"];
+		canRunFailedAgain?: boolean;
+	} = {},
 ) {
 	answers.set(getOverview, answer);
 	overviewMounts += 1;
@@ -1115,6 +1131,7 @@ async function mountOverview(
 				organizationId={organizationId}
 				projects={dashboardData().projects}
 				workflows={[]}
+				workflowTemplates={workflowTemplates}
 				canRunFailedAgain={canRunFailedAgain}
 			/>
 		),
@@ -1128,7 +1145,10 @@ async function mountOverview(
 		history: createMemoryHistory({ initialEntries: ["/"] }),
 	});
 	await overviewRouter.load();
-	return mount(() => <Matches />, overviewRouter);
+	return {
+		...(await mount(() => <Matches />, overviewRouter)),
+		overviewRouter,
+	};
 }
 
 const shownLines = (container: Element) =>
@@ -1305,6 +1325,71 @@ test("nothing that needs a person, no pictures, and a failed answer", async () =
 	expect(container.textContent).not.toContain("Needs you");
 });
 
+test("the first picture is read with a template, which becomes one workflow", async () => {
+	const { container, overviewRouter } = await mountOverview(
+		() => overviewOf([], [], { hasPictures: false }),
+		{
+			workflowTemplates: [
+				{ id: "template-1", name: "Read prices", archivedAt: null },
+				{ id: "template-2", name: "Read text", archivedAt: null },
+			] as DashboardData["workflowTemplates"],
+		},
+	);
+	const upload = spyOn(globalThis, "fetch").mockResolvedValue(new Response());
+	answers.set(createWorkflowFromTemplate, () => ({ id: "workflow-1" }));
+	answers.set(documentMutations.createDocumentUpload, () => ({
+		uploadUrl: "http://storage.test/a",
+		objectKey: "a",
+		contentType: "image/png",
+	}));
+	answers.set(documentMutations.acknowledgeDocumentUpload, () => ({
+		document: documentItem("a"),
+	}));
+	answers.set(documentMutations.runDocumentWorkflow, () => {
+		throw new Error("The queue is down");
+	});
+
+	await click(container.querySelectorAll('input[type="radio"]')[1]);
+	const input = container.querySelector('input[type="file"]');
+	Object.defineProperty(input, "files", {
+		value: [new File(["x"], "stall.png", { type: "image/png" })],
+	});
+	await act(async () => {
+		input?.dispatchEvent(
+			new page.Event("change", { bubbles: true }) as unknown as Event,
+		);
+	});
+	// The dialog stays until the page knows the new workflow: a dialog opened
+	// before that would make a second one.
+	const reload = Promise.withResolvers<void>();
+	const invalidate = spyOn(overviewRouter, "invalidate").mockReturnValue(
+		reload.promise,
+	);
+	await click(buttonWith(document.body, "Add and read"));
+	expect(invalidate).toHaveBeenCalledTimes(1);
+	expect(buttonWith(document.body, "Adding...")?.disabled).toBe(true);
+	expect(buttonWith(document.body, "Cancel")?.disabled).toBe(true);
+	await act(async () => reload.resolve());
+	expect(document.body.textContent).toContain(
+		"Added, but not read: The queue is down",
+	);
+
+	// The second try sends no file again and makes no second workflow.
+	answers.set(documentMutations.runDocumentWorkflow, () => ({}));
+	await click(buttonWith(document.body, "Try again"));
+	expect(buttonWith(document.body, "Try again")).toBeUndefined();
+	expect(calls.filter(({ fn }) => fn === createWorkflowFromTemplate)).toEqual([
+		{ fn: createWorkflowFromTemplate, data: { templateId: "template-2" } },
+	]);
+	expect(upload).toHaveBeenCalledTimes(1);
+	expect(
+		calls
+			.filter(({ fn }) => fn === documentMutations.runDocumentWorkflow)
+			.at(-1)?.data,
+	).toEqual({ documentId: "a", workflowId: "workflow-1" });
+	upload.mockRestore();
+});
+
 test("the address opens a picture that the gallery has not loaded", async () => {
 	answerDocumentDetails();
 	const { container } = await mount(() =>
@@ -1348,7 +1433,9 @@ test("a workflow that fails every time is told, until a run works again", async 
 test("an owner runs the newest failed runs again after a confirmation", async () => {
 	answers.set(runFailedAgain, ({ data }) => ({ queued: data.count }));
 	let answer = overviewOf([], [], { failing: [failing] });
-	const { container } = await mountOverview(() => answer, true);
+	const { container } = await mountOverview(() => answer, {
+		canRunFailedAgain: true,
+	});
 	await click(buttonWith(container, "Run again"));
 	expect(countCalls(runFailedAgain)).toBe(0);
 	const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
@@ -1389,7 +1476,9 @@ test("a workflow that works again keeps a calm line until the rest ran", async (
 		tryOneFirst: false,
 	};
 	const answer = overviewOf([], [], { failing: [left] });
-	const { container } = await mountOverview(() => answer, true);
+	const { container } = await mountOverview(() => answer, {
+		canRunFailedAgain: true,
+	});
 	expect(container.textContent).toContain(
 		"Satellite review · 9 failed runs can run again",
 	);
@@ -1403,4 +1492,139 @@ test("a workflow that works again keeps a calm line until the rest ran", async (
 	// A member can do nothing about it.
 	const member = await mountOverview(() => answer);
 	expect(member.container.textContent).not.toContain("can run again");
+});
+
+// Two tools, read -> store -> END.
+async function mountEditor() {
+	const saved: WorkflowDraft[] = [];
+	const tool = { id: "tool-1", name: "ocr", inputFields: [], outputFields: [] };
+	const draftSeed: WorkflowDraft = {
+		name: "Read prices",
+		description: "",
+		entryNode: "read",
+		nodes: ["read", "store"].map((nodeKey, index) => ({
+			nodeKey,
+			nodeType: "tool",
+			x: index * 300,
+			y: 0,
+			inputKey: null,
+			outputKey: null,
+			modelId: null,
+			toolIds: [tool.id],
+			config: {},
+		})),
+		edges: [
+			{ fromNode: "read", toNode: "store" },
+			{ fromNode: "store", toNode: "END" },
+		],
+	};
+	const toolCatalog = [tool] as unknown as DashboardData["toolCatalog"];
+	const modelCatalog: DashboardData["modelCatalog"] = [];
+	await mount(() => (
+		<WorkflowCanvasEditor
+			organizationId={null}
+			isOpen
+			mode="workflow-create"
+			draftSeed={draftSeed}
+			workflow={null}
+			template={null}
+			modelCatalog={modelCatalog}
+			toolCatalog={toolCatalog}
+			canAddModels={false}
+			saveMessage={null}
+			creatingWorkflow={false}
+			updatingWorkflowId={null}
+			updatingTemplateId={null}
+			onClose={() => {}}
+			onCreateWorkflow={async (draft) => {
+				saved.push(draft);
+			}}
+			onUpdateWorkflow={async () => {}}
+			onUpdateTemplate={async () => {}}
+		/>
+	));
+	const node = (nodeKey: string) =>
+		document.querySelector<HTMLElement>(`[data-node="${nodeKey}"]`);
+	const nameField = () =>
+		document.querySelector("#canvas-node-key") as HTMLInputElement;
+	const save = async () => {
+		await click(buttonWith(document.body, "Save workflow"));
+		const draft = saved.at(-1);
+		return {
+			nodeKeys: draft?.nodes.map(({ nodeKey }) => nodeKey),
+			edges: draft?.edges,
+		};
+	};
+	return { node, nameField, save };
+}
+
+test("a node whose name was cleared first takes its edges to the new name", async () => {
+	const { node, nameField, save } = await mountEditor();
+	await click(node("store"));
+	await type(nameField(), "");
+	expect(nameField().value).toBe("");
+	expect(document.body.textContent).toContain("A node needs a name.");
+	expect(node("store")).not.toBeNull();
+
+	await type(nameField(), "r");
+	await type(nameField(), "result");
+	expect(document.body.textContent).not.toContain("A node needs a name.");
+	expect(await save()).toEqual({
+		nodeKeys: ["read", "result"],
+		edges: [
+			{ fromNode: "read", toNode: "result" },
+			{ fromNode: "result", toNode: "END" },
+		],
+	});
+});
+
+test("typing through the name of another node does not merge the two", async () => {
+	const { node, nameField, save } = await mountEditor();
+	await click(node("store"));
+	await type(nameField(), "rea");
+	for (const taken of ["read", "END"]) {
+		await type(nameField(), taken);
+		expect(nameField().value).toBe(taken);
+		expect(document.body.textContent).toContain(
+			`The name ${taken} is already used. This node is still called rea.`,
+		);
+	}
+	await type(nameField(), "read_2");
+	expect(await save()).toEqual({
+		nodeKeys: ["read", "read_2"],
+		edges: [
+			{ fromNode: "read", toNode: "read_2" },
+			{ fromNode: "read_2", toNode: "END" },
+		],
+	});
+
+	// The field belongs to its node: a refused name does not go to the next one.
+	await type(nameField(), "");
+	await click(node("read"));
+	expect(nameField().value).toBe("read");
+	expect(document.body.textContent).not.toContain("A node needs a name.");
+});
+
+test("a letter on the closed list of next nodes adds no edge", async () => {
+	const { node, save } = await mountEditor();
+	await click(node("store"));
+	const list = document.querySelector("#canvas-node-next");
+	expect(list?.textContent).toContain("Add a next node");
+	await act(async () => {
+		list?.dispatchEvent(
+			new page.KeyboardEvent("keydown", {
+				key: "r",
+				bubbles: true,
+				cancelable: true,
+			}) as unknown as Event,
+		);
+	});
+	expect((await save()).edges).toHaveLength(2);
+});
+
+test("a clicked node has the focus, so that the keys work on it", async () => {
+	const { node } = await mountEditor();
+	// This click gives no focus by itself, as in Safari.
+	await click(node("store"));
+	expect(document.activeElement).toBe(node("store"));
 });

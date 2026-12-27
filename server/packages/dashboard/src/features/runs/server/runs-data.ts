@@ -13,6 +13,8 @@ export const getAgentGraphRuns = createServerFn({ method: "GET" })
 			organizationId: string;
 			cursor?: string;
 			limit?: number;
+			/** Only the runs of this workflow. */
+			workflowId?: string;
 			failures?: EqualFailures;
 			failingWorkflowId?: string;
 		}) => input,
@@ -20,6 +22,7 @@ export const getAgentGraphRuns = createServerFn({ method: "GET" })
 	.handler(async ({ data }) => {
 		const params = new URLSearchParams();
 		if (data.cursor) params.set("cursor", data.cursor);
+		if (data.workflowId) params.set("workflowId", data.workflowId);
 		if (data.failures) {
 			params.set("workflowId", data.failures.workflowId);
 			params.set("reason", data.failures.reason);

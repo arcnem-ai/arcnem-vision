@@ -135,7 +135,7 @@ export function DialogBody({
 
 export function DialogFooter({ children }: { children: ReactNode }) {
 	return (
-		<div className="flex shrink-0 justify-end gap-2 border-t px-4 py-3 sm:px-6">
+		<div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-3 sm:px-6">
 			{children}
 		</div>
 	);

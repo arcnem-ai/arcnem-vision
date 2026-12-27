@@ -17,14 +17,21 @@ import type {
 	WorkflowTemplateVisibility,
 	WorkflowToolOption,
 } from "@/features/dashboard/types";
-import { type EditorNode, initialDraftFromGraph, makeLocalId } from "./shared";
+import {
+	clampScale,
+	fitViewport,
+	openViewport,
+	placeNewNode,
+	revealPlace,
+	type Viewport,
+} from "./canvas-geometry";
+import {
+	asStringArray,
+	type EditorNode,
+	initialDraftFromGraph,
+	makeLocalId,
+} from "./shared";
 import { buildUniqueNodeKey, validateCanvasGraph } from "./state-utils";
-
-type CanvasViewport = {
-	scale: number;
-	offsetX: number;
-	offsetY: number;
-};
 
 type EdgeDraft = {
 	fromNodeKey: string;
@@ -32,23 +39,11 @@ type EdgeDraft = {
 	toY: number;
 };
 
-function clampScale(nextScale: number) {
-	return Math.max(0.45, Math.min(2.5, nextScale));
-}
-
 function asRecord(value: unknown): WorkflowNodeConfig {
 	if (!value || typeof value !== "object" || Array.isArray(value)) {
 		return {};
 	}
 	return { ...(value as WorkflowNodeConfig) };
-}
-
-function asStringArray(value: unknown) {
-	if (!Array.isArray(value)) return [];
-	return value
-		.filter((item): item is string => typeof item === "string")
-		.map((item) => item.trim())
-		.filter((item) => item.length > 0);
 }
 
 function getConditionTargets(node: EditorNode) {
@@ -130,14 +125,22 @@ export function useWorkflowCanvasEditorState({
 	const [nodes, setNodes] = useState<EditorNode[]>([]);
 	const [edges, setEdges] = useState<WorkflowDraft["edges"]>([]);
 	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-	const [localError, setLocalError] = useState<string | null>(null);
+	// The person tried to save what cannot be saved. The problem goes as it is fixed.
+	const [isSaveRefused, setIsSaveRefused] = useState(false);
 	const canvasRef = useRef<HTMLDivElement | null>(null);
 
-	const [viewport, setViewport] = useState<CanvasViewport>({
+	const [viewport, setViewport] = useState<Viewport>({
 		scale: 1,
 		offsetX: 40,
 		offsetY: 40,
 	});
+	// The view follows the size of the canvas until the person moves it.
+	const isUntouchedRef = useRef(true);
+	const openAt = useCallback((shown: EditorNode[]) => {
+		isUntouchedRef.current = true;
+		const canvas = canvasRef.current?.getBoundingClientRect();
+		if (canvas?.width) setViewport(openViewport(shown, canvas));
+	}, []);
 
 	const [dragging, setDragging] = useState<{
 		localId: string;
@@ -312,12 +315,12 @@ export function useWorkflowCanvasEditorState({
 		);
 		setNodes(hydratedNodes);
 		setEdges(syncConditionEdges(hydratedNodes, initial.edges));
-		setSelectedNodeId(hydratedNodes[0]?.localId ?? null);
-		setLocalError(null);
-		setViewport({ scale: 1, offsetX: 40, offsetY: 40 });
+		setSelectedNodeId(null);
+		setIsSaveRefused(false);
+		openAt(hydratedNodes);
 		setEdgeDraft(null);
 		setEdgeHoverNodeKey(null);
-	}, [draftSeed, graph, isOpen, mode]);
+	}, [draftSeed, graph, isOpen, mode, openAt]);
 
 	const toWorldCoords = useCallback(
 		(clientX: number, clientY: number) => {
@@ -339,6 +342,7 @@ export function useWorkflowCanvasEditorState({
 			const anchorClientX = clientX ?? rect.left + rect.width / 2;
 			const anchorClientY = clientY ?? rect.top + rect.height / 2;
 
+			isUntouchedRef.current = false;
 			setViewport((previous) => {
 				const nextScale = clampScale(previous.scale * factor);
 				if (nextScale === previous.scale) return previous;
@@ -381,6 +385,7 @@ export function useWorkflowCanvasEditorState({
 			}
 
 			if (panning) {
+				isUntouchedRef.current = false;
 				setViewport((previous) => ({
 					...previous,
 					offsetX: panning.originX + (event.clientX - panning.startX),
@@ -402,7 +407,15 @@ export function useWorkflowCanvasEditorState({
 			}
 		};
 
-		const onPointerUp = () => {
+		const onPointerUp = (event: PointerEvent) => {
+			// A press on the empty canvas, without a move, selects the workflow.
+			if (
+				panning &&
+				Math.abs(event.clientX - panning.startX) < 4 &&
+				Math.abs(event.clientY - panning.startY) < 4
+			) {
+				setSelectedNodeId(null);
+			}
 			if (edgeDraft) {
 				if (
 					edgeHoverNodeKey &&
@@ -462,19 +475,30 @@ export function useWorkflowCanvasEditorState({
 		[edges, entryNode, modelCatalog, nodes, toolCatalog],
 	);
 
+	const nameProblem =
+		name.trim().length < 2
+			? "Workflow name must be at least 2 characters."
+			: null;
+	// The graph says at once what it needs, the name only when it is saved.
+	const problem = (isSaveRefused ? nameProblem : null) ?? nodeValidationMessage;
+
 	const addNode = (nodeType: string) => {
 		const normalizedType = nodeType.trim().toLowerCase();
 		const nodeKey = buildUniqueNodeKey(
 			normalizedType,
 			nodes.map((node) => node.nodeKey),
 		);
+		const place = placeNewNode(
+			nodes,
+			viewport,
+			canvasRef.current?.getBoundingClientRect() ?? { width: 0, height: 0 },
+		);
 		const nextNode: EditorNode = hydrateNode({
 			localId: makeLocalId(),
 			id: undefined,
 			nodeKey,
 			nodeType: normalizedType,
-			x: Math.round((180 - viewport.offsetX) / viewport.scale),
-			y: Math.round((140 - viewport.offsetY) / viewport.scale),
+			...place,
 			inputKey: null,
 			outputKey: null,
 			modelId: null,
@@ -499,6 +523,7 @@ export function useWorkflowCanvasEditorState({
 		setNodes(nextNodes);
 		setEdges((previous) => syncConditionEdges(nextNodes, previous));
 		setSelectedNodeId(nextNode.localId);
+		revealNode(nextNode);
 		if (!entryNode) {
 			setEntryNode(nodeKey);
 		}
@@ -684,22 +709,33 @@ export function useWorkflowCanvasEditorState({
 		);
 	};
 
-	const addEdgeToEnd = (fromNode: string) => {
-		if (!fromNode) return;
-		setEdges((previous) => {
-			if (
-				previous.some(
-					(edge) => edge.fromNode === fromNode && edge.toNode === "END",
-				)
-			) {
-				return previous;
-			}
-			return [...previous, { fromNode, toNode: "END" }];
-		});
+	const addEdge = (fromNode: string, toNode: string) => {
+		setEdges((previous) => dedupeEdges([...previous, { fromNode, toNode }]));
+	};
+
+	const revealNode = (node: EditorNode) => {
+		const canvas = canvasRef.current?.getBoundingClientRect();
+		if (canvas) {
+			setViewport((previous) => revealPlace(node, previous, canvas));
+		}
+	};
+
+	const moveNode = (localId: string, dx: number, dy: number) => {
+		const node = nodes.find((candidate) => candidate.localId === localId);
+		if (!node) return;
+		const moved = {
+			...node,
+			x: Math.max(0, node.x + dx),
+			y: Math.max(0, node.y + dy),
+		};
+		setNodes(
+			nodes.map((candidate) => (candidate === node ? moved : candidate)),
+		);
+		revealNode(moved);
 	};
 
 	const startNodeDrag = (
-		event: ReactPointerEvent<HTMLDivElement>,
+		event: ReactPointerEvent<HTMLElement>,
 		node: EditorNode,
 	) => {
 		if (event.button !== 0) return;
@@ -726,7 +762,7 @@ export function useWorkflowCanvasEditorState({
 
 	const startEdgeDrag = (
 		fromNodeKey: string,
-		event: ReactPointerEvent<HTMLButtonElement>,
+		event: ReactPointerEvent<HTMLElement>,
 	) => {
 		event.stopPropagation();
 		event.preventDefault();
@@ -756,18 +792,24 @@ export function useWorkflowCanvasEditorState({
 
 	const zoomIn = () => applyZoom(1.12);
 	const zoomOut = () => applyZoom(0.88);
-	const resetView = () => setViewport({ scale: 1, offsetX: 40, offsetY: 40 });
+	const fitView = () => {
+		const canvas = canvasRef.current?.getBoundingClientRect();
+		if (!canvas) return;
+		isUntouchedRef.current = false;
+		setViewport(fitViewport(nodes, canvas));
+	};
+	const handleResize = () => {
+		if (isUntouchedRef.current) openAt(nodes);
+	};
 
 	const saveGraph = async () => {
-		setLocalError(null);
-		if (name.trim().length < 2) {
-			setLocalError("Workflow name must be at least 2 characters.");
+		if (nameProblem || nodeValidationMessage) {
+			setIsSaveRefused(true);
+			// The name is in the settings of the workflow.
+			if (nameProblem) setSelectedNodeId(null);
 			return;
 		}
-		if (nodeValidationMessage) {
-			setLocalError(nodeValidationMessage);
-			return;
-		}
+		setIsSaveRefused(false);
 
 		const payload: WorkflowDraft = {
 			name: name.trim(),
@@ -820,8 +862,8 @@ export function useWorkflowCanvasEditorState({
 		edgeHoverNodeKey,
 		selectedNodeId,
 		selectedNode,
-		localError,
-		nodeValidationMessage,
+		problem,
+		isSaveRefused: isSaveRefused && problem !== null,
 		templateVisibility,
 		setName,
 		setDescription,
@@ -831,7 +873,10 @@ export function useWorkflowCanvasEditorState({
 		removeNode,
 		updateSelectedNode,
 		removeEdge,
-		addEdgeToEnd,
+		addEdge,
+		selectNode: setSelectedNodeId,
+		revealNode,
+		moveNode,
 		startNodeDrag,
 		startPan,
 		startEdgeDrag,
@@ -839,7 +884,8 @@ export function useWorkflowCanvasEditorState({
 		onCanvasWheel,
 		zoomIn,
 		zoomOut,
-		resetView,
+		fitView,
+		handleResize,
 		saveGraph,
 	};
 }

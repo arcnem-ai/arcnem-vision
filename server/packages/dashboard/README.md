@@ -46,6 +46,7 @@ Dashboard chat, realtime, auth, and AI workflow draft generation all proxy throu
 - **New workflow** opens an empty one, one from a template, or **Generate with AI**, where operators describe a workflow and open an unsaved draft seeded from the live model and tool catalog.
 - **From a template** opens a searchable picker. Operators can search by workflow name, node role, or tool, then clone a template into a new workflow canvas.
 - Started workflows keep their source template provenance on `agent_graph_template_id` and `agent_graph_template_version_id`.
+- The editor shows the latest run of a workflow on its nodes and follows it live. It asks `/api/dashboard/runs?workflowId=` for it
 - Node types: `worker`, `supervisor`, `decision`, `condition`, `tool`
 - Worker/supervisor nodes require an OpenAI, Anthropic, Google or OpenRouter chat model. **Add a model from OpenRouter** in the node inspector adds one by its ID, and the model select only lists OpenRouter models that can do what the node needs (images, tools, a forced tool call, structured output, reasoning). Run details show which model and host answered, with tokens and cost
 - Decision nodes require a decision model (a model whose `config.decision_adapter` is a known adapter for its provider), an input key, an output key, an `input_mode` (`image_url`, `text` or `json`) and 1 to 400 questions; they cannot have tools. The model select only lists decision models, and run details show each decision step's answers with token usage and latency

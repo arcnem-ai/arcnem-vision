@@ -41,6 +41,7 @@ function OverviewSection() {
 			organizationId={dashboard.organization.id}
 			projects={dashboard.projects}
 			workflows={dashboard.workflows}
+			workflowTemplates={dashboard.workflowTemplates}
 			canRunFailedAgain={isOwnerOrAdmin(
 				dashboard.organizations.find(
 					({ id }) => id === dashboard.organization?.id,

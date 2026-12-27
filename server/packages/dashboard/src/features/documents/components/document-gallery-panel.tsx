@@ -26,10 +26,7 @@ import {
 import { ArchivedButton } from "@/features/dashboard/components/archived-button";
 import type { PicturesSearch } from "@/features/dashboard/dashboard-navigation";
 import type { DashboardData } from "@/features/dashboard/types";
-import {
-	FirstPicture,
-	useAddPictures,
-} from "@/features/documents/components/add-pictures";
+import { useAddPictures } from "@/features/documents/components/add-pictures";
 import {
 	PictureGrid,
 	PictureGridLoading,
@@ -111,7 +108,11 @@ export function DocumentGalleryPanel({
 	organization: { id: string; name: string };
 	dashboard: Pick<
 		DashboardData,
-		"projects" | "workflows" | "workflowApiKeys" | "serviceApiKeys"
+		| "projects"
+		| "workflows"
+		| "workflowTemplates"
+		| "workflowApiKeys"
+		| "serviceApiKeys"
 	>;
 	showArchived: boolean;
 	/** What the address searches for, or an empty text. */
@@ -310,6 +311,7 @@ export function DocumentGalleryPanel({
 	const addPictures = useAddPictures({
 		projects,
 		workflows: dashboard.workflows,
+		workflowTemplates: dashboard.workflowTemplates,
 		onAdded: () => {
 			// A new picture is on top only without a search or a filter.
 			if (isSearching || isFiltered) {
@@ -518,7 +520,7 @@ export function DocumentGalleryPanel({
 						) : null}
 					</>
 				) : searchError ? null : isEmptyOrganization ? (
-					<FirstPicture {...addPictures} />
+					addPictures.firstPicture
 				) : activeQuery ? (
 					<Empty title="No picture matches">Try other words.</Empty>
 				) : (
@@ -535,10 +537,12 @@ export function DocumentGalleryPanel({
 					</Empty>
 				)}
 
-				<DocumentCollectionChat
-					organizationId={organization.id}
-					organizationName={organization.name}
-				/>
+				{isEmptyOrganization ? null : (
+					<DocumentCollectionChat
+						organizationId={organization.id}
+						organizationName={organization.name}
+					/>
+				)}
 			</div>
 		</GalleryDocumentsContext>
 	);

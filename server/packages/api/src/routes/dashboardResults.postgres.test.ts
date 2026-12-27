@@ -626,6 +626,27 @@ describePostgres("dashboard results in PostgreSQL", () => {
 		});
 	});
 
+	test("the runs of one workflow", async () => {
+		await withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const other = await seedOrganization(db);
+			const [first, second] = [
+				await org.addWorkflow(),
+				await org.addWorkflow(),
+			];
+			const older = await org.addRun(first);
+			const newer = await org.addRun(first, { status: "failed", error: "x" });
+			await org.addRun(second);
+
+			const { runs } = await org.runs(`workflowId=${first}`);
+			expect(runs.map((run) => run.id)).toEqual([newer, older]);
+			expect((await org.runs(`workflowId=${first}&limit=1`)).runs).toHaveLength(
+				1,
+			);
+			expect((await other.runs(`workflowId=${first}`)).runs).toEqual([]);
+		});
+	});
+
 	test("two uncertain answers stay two lines", async () => {
 		await withRollback(async (db) => {
 			const org = await seedOrganization(db);
