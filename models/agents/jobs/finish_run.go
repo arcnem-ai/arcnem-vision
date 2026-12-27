@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/arcnem-ai/arcnem-vision/models/agents/graphs"
 	"github.com/inngest/inngestgo"
@@ -37,21 +38,33 @@ var requestWebhookDeliveries = func(ctx context.Context, deliveries []graphs.Web
 // so neither a database error nor a failed send executes the graph again. A replayed
 // finalize step returns the deliveries its committed transaction queued.
 func finishRun(ctx context.Context, db *gorm.DB, runID string, organizationID string, outcome graphs.RunOutcome) (map[string]any, error) {
-	deliveries, err := step.Run(ctx, "finalize-run", func(ctx context.Context) ([]graphs.WebhookDispatch, error) {
-		result, err := finalizeRun(db, runID, organizationID, outcome)
-		return result.Deliveries, err
-	})
-	if err != nil {
+	if err := saveOutcome(ctx, db, runID, organizationID, outcome); err != nil {
 		return nil, err
-	}
-	if len(deliveries) > 0 {
-		if err := requestWebhookDeliveries(ctx, deliveries); err != nil {
-			return nil, err
-		}
 	}
 	if outcome.Status == "failed" {
 		return nil, inngestgo.NoRetryError(errors.New(outcome.Error))
 	}
 
 	return outcome.FinalState, nil
+}
+
+func saveOutcome(ctx context.Context, db *gorm.DB, runID string, organizationID string, outcome graphs.RunOutcome) error {
+	deliveries, err := step.Run(ctx, "finalize-run", func(ctx context.Context) ([]graphs.WebhookDispatch, error) {
+		result, err := finalizeRun(db, runID, organizationID, outcome)
+		return result.Deliveries, err
+	})
+	if err != nil || len(deliveries) == 0 {
+		return err
+	}
+	return requestWebhookDeliveries(ctx, deliveries)
+}
+
+// trackerError stops the repeats when the run already has an outcome, for
+// example because the sweeper closed it. A database error stays retryable.
+func trackerError(err error) error {
+	err = fmt.Errorf("failed to create run tracker: %w", err)
+	if errors.Is(err, graphs.ErrRunNotActive) {
+		return inngestgo.NoRetryError(err)
+	}
+	return err
 }

@@ -11,12 +11,25 @@ import (
 	"github.com/google/uuid"
 	"github.com/inngest/inngestgo"
 	"github.com/inngest/inngestgo/step"
-	"github.com/smallnest/langgraphgo/graph"
+	"github.com/oklog/ulid/v2"
 )
 
 type uploadGraphRun struct {
 	RunID   string            `json:"run_id"`
 	Outcome graphs.RunOutcome `json:"outcome"`
+}
+
+// uploadRunID derives the ID of an upload's run from the Inngest run, so every
+// repeat continues the same run and CloseFailedRun can find it. A ULID and a
+// UUIDv7 both start with a 48-bit time in milliseconds; the rest is random.
+func uploadRunID(inngestRunID string) (string, error) {
+	id, err := ulid.Parse(inngestRunID)
+	if err != nil {
+		return "", fmt.Errorf("invalid Inngest run ID %q: %w", inngestRunID, err)
+	}
+	id[6] = id[6]&0x0f | 0x70 // version 7
+	id[8] = id[8]&0x3f | 0x80 // RFC 9562 variant
+	return uuid.UUID(id).String(), nil
 }
 
 func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.ProcessDocumentUploadInput]) (any, error) {
@@ -82,6 +95,12 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 		)
 	}
 
+	organizationID := result.GraphSnapshot.AgentGraph.OrganizationID
+	runID, err := uploadRunID(input.InputCtx.RunID)
+	if err != nil {
+		return nil, inngestgo.NoRetryError(err)
+	}
+
 	run, err := step.Run(ctx, "run-graph", func(ctx context.Context) (*uploadGraphRun, error) {
 		builtGraph, err := graphs.BuildGraph(result.GraphSnapshot, mcpClient)
 		if err != nil {
@@ -101,33 +120,32 @@ func ProcessDocumentUpload(ctx context.Context, input inngestgo.Input[inputs.Pro
 		tracker, err := graphs.NewRunTrackerWithOptions(
 			db,
 			result.GraphSnapshot.AgentGraph.ID,
-			result.GraphSnapshot.AgentGraph.OrganizationID,
+			organizationID,
 			initialState,
 			graphs.RunTrackerOptions{
+				RunID:     runID,
 				ProjectID: result.Document.ProjectID,
+				CreateRun: true,
 			},
 		)
 		if err != nil {
-			return nil, fmt.Errorf("failed to create run tracker: %w", err)
+			return nil, trackerError(err)
 		}
 
-		tracer := graph.NewTracer()
-		tracer.AddHook(tracker)
-		// Attach tracer directly to the compiled runnable so node-level events fire.
-		builtGraph.SetTracer(tracer)
 		ctx = clients.ContextWithMCPExecutionScope(ctx, db, s3Client, result.Document.OrganizationID, result.Document.ProjectID, []string{result.Document.ID})
-		graphState, graphErr := builtGraph.Invoke(clients.ContextWithExecutionID(ctx, tracker.RunID()), initialState)
-		return &uploadGraphRun{
-			RunID:   tracker.RunID(),
-			Outcome: graphs.GraphRunOutcome(graphState, graphErr),
-		}, nil
+		outcome, err := graphs.InvokeRun(ctx, builtGraph, tracker, initialState)
+		if err != nil {
+			return nil, err
+		}
+		return &uploadGraphRun{RunID: tracker.RunID(), Outcome: outcome}, nil
 	})
 	if err != nil {
-		return nil, err
+		// The step failed for good. Close the run that an attempt may have left open.
+		return finishRun(ctx, db, runID, organizationID, graphs.FailedRun(err))
 	}
 	if run == nil {
 		return nil, inngestgo.NoRetryError(fmt.Errorf("graph run result was nil"))
 	}
 
-	return finishRun(ctx, db, run.RunID, result.GraphSnapshot.AgentGraph.OrganizationID, run.Outcome)
+	return finishRun(ctx, db, run.RunID, organizationID, run.Outcome)
 }

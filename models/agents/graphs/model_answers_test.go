@@ -48,7 +48,7 @@ func failedStepDelta(t *testing.T, snapshot *Snapshot, baseURL string, state map
 		t.Fatal(err)
 	}
 	tracer := graph.NewTracer()
-	tracer.AddHook(&RunTracker{db: db, run: &dbmodels.AgentGraphRun{ID: "run-1"}, organizationID: "org-1", steps: map[string]*dbmodels.AgentGraphRunStep{}})
+	tracer.AddHook(&RunTracker{db: db, run: &dbmodels.AgentGraphRun{ID: "run-1"}, organizationID: "org-1", steps: map[*graph.TraceSpan]*dbmodels.AgentGraphRunStep{}})
 	runnable.SetTracer(tracer)
 	if _, err := runnable.Invoke(context.Background(), state); err == nil {
 		t.Fatal("the graph must fail")
