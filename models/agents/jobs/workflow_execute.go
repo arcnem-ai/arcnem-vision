@@ -129,10 +129,7 @@ func invokeWorkflowGraph(
 
 	builtGraph, err := graphs.BuildGraph(payload.GraphSnapshot, mcpClient)
 	if err != nil {
-		return graphs.FailedRun(fmt.Errorf("failed to build graph: %w", err)), nil
-	}
-	if builtGraph == nil {
-		return graphs.FailedRun(fmt.Errorf("built graph is nil")), nil
+		return graphs.FailedRun(err), nil
 	}
 
 	ctx = clients.ContextWithMCPExecutionScope(ctx, db, s3Client, payload.GraphSnapshot.AgentGraph.OrganizationID, projectID, documentIDs)

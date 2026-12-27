@@ -229,6 +229,8 @@ type execution struct {
 	functionID string
 	event      map[string]any
 	steps      map[string]json.RawMessage
+	// repeats counts the attempts after which Inngest would call a step again.
+	repeats int
 }
 
 func (l *lifecycle) start(functionID string, event map[string]any) *execution {
@@ -284,6 +286,7 @@ func (e *execution) finish(t *testing.T) *httptest.ResponseRecorder {
 				e.steps[op.ID] = json.RawMessage(`{"error":` + string(op.Error) + `}`)
 			case "StepError":
 				attempt++
+				e.repeats++
 			default:
 				t.Fatalf("unexpected step operation %#v", op)
 			}
@@ -513,6 +516,42 @@ func TestStepThatFailsForGoodClosesTheRunPostgres(t *testing.T) {
 				if got := l.webhooks(t, runs[0].ID); !slices.Equal(got, []string{"workflow.failed"}) {
 					t.Errorf("webhooks = %v, want one workflow.failed", got)
 				}
+			}
+		})
+	}
+}
+
+// A repeat cannot bring back a missing setting, so the run fails at once and says why.
+func TestWorkflowThatCannotBeBuiltIsAFailedRunPostgres(t *testing.T) {
+	for name, webhooks := range map[string][]string{
+		"process-document-upload": nil, // Upload runs have no service key, so no webhook.
+		"workflow-execute":        {"workflow.failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLifecycle(t)
+			t.Setenv("OPENAI_API_KEY", "")
+			event := uploadEvent()
+			if name == "workflow-execute" {
+				event = executeEvent(l.acceptRun(t, "queued", "1 minute"))
+			}
+			execution := l.start(name, event)
+			response := execution.finish(t)
+			if response.Code == http.StatusOK {
+				t.Errorf("the function must fail, got %s", response.Body)
+			}
+			if execution.repeats != 0 || len(l.modelCalls) != 0 {
+				t.Errorf("want no repeats and no model calls, got %d and %v", execution.repeats, l.modelCalls)
+			}
+
+			runs := l.runs(t)
+			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Error == nil {
+				t.Fatalf("want one failed run with an error, got %+v; the function returned %s", runs, response.Body)
+			}
+			if want := "the workflow cannot be built: model OPENAI/test-model: OPENAI_API_KEY not set"; *runs[0].Error != want {
+				t.Errorf("error = %q, want %q", *runs[0].Error, want)
+			}
+			if got := l.webhooks(t, runs[0].ID); !slices.Equal(got, webhooks) {
+				t.Errorf("webhooks = %v, want %v", got, webhooks)
 			}
 		})
 	}

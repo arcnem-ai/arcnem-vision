@@ -82,6 +82,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Lists without repeats.** A document with several descriptions appears once in every list, and the pages of the run list no longer skip or repeat a run.
 - **Clear answer to a wrong ID.** A malformed ID gets a 400 that names the field, instead of a 500. Unexpected errors answer in plain words, and the detail goes to the log.
 - **A calmer dashboard.** One API request or one new document no longer reloads the whole dashboard and its images. Key forms keep unsaved edits, and the gallery keeps its search, filter and loaded pages.
+- **A workflow that cannot be built shows a failed run.** When a provider key is not set on the agents, an upload now appears in the Runs tab as failed, with an error that names the missing setting. Before, only the log of the agents had it.
 
 ## 0.3.0 (2026-12-19)
 

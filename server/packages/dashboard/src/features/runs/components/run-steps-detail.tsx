@@ -68,7 +68,12 @@ export function RunStepsDetail({
 		);
 	}
 
-	if (!data || data.steps.length === 0) {
+	return <RunStepsView data={data} />;
+}
+
+export function RunStepsView({ data }: { data: RunStepsResponse | null }) {
+	// A run that failed before its first step still has an error to show in full.
+	if (!data || (data.steps.length === 0 && !data.error)) {
 		return (
 			<p className="px-4 pb-4 text-sm text-slate-400">
 				No steps recorded for this run.
@@ -90,6 +95,11 @@ export function RunStepsDetail({
 			<Separator />
 
 			<div className="space-y-2">
+				{data.steps.length === 0 ? (
+					<p className="text-sm text-slate-400">
+						No steps recorded for this run.
+					</p>
+				) : null}
 				{data.steps.map((step) => {
 					const decisionSummary = extractDecisionSummary(step.stateDelta);
 					const modelAnswers = extractModelAnswers(
@@ -149,7 +159,7 @@ export function RunStepsDetail({
 					<Separator />
 					<div>
 						<p className="mb-1 text-xs font-medium text-rose-500">Error</p>
-						<p className="text-sm text-rose-600">{data.error}</p>
+						<p className="break-words text-sm text-rose-600">{data.error}</p>
 					</div>
 				</>
 			) : null}

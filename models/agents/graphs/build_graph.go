@@ -23,8 +23,14 @@ func defaultDeciderFactory(model *dbmodels.Model) (clients.Decider, error) {
 	return clients.NewDecider(model.Provider, model.Name, model.Config)
 }
 
+// BuildGraph makes a graph that can run. Its error becomes the error of the run,
+// which clients read, so it names settings but never their values.
 func BuildGraph(agentGraphSnapshot *Snapshot, mcpClient *clients.MCPClient) (*graph.StateRunnable[map[string]any], error) {
-	return buildGraphWithModelFactory(agentGraphSnapshot, mcpClient, defaultModelClientFactory, defaultDeciderFactory)
+	built, err := buildGraphWithModelFactory(agentGraphSnapshot, mcpClient, defaultModelClientFactory, defaultDeciderFactory)
+	if err != nil {
+		return nil, fmt.Errorf("the workflow cannot be built: %w", err)
+	}
+	return built, nil
 }
 
 func buildGraphWithModelFactory(
