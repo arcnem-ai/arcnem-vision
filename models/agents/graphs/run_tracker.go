@@ -250,8 +250,11 @@ func terminalRunUpdates(outcome RunOutcome) (map[string]any, error) {
 	}
 
 	updates := map[string]any{
-		"status":      outcome.Status,
-		"finished_at": time.Now(),
+		"status": outcome.Status,
+		// started_at is the database's default, so the end comes from the same
+		// clock. The agents' clock can be behind it, and the table refuses a run
+		// that ends before it starts.
+		"finished_at": gorm.Expr("now()"),
 		"error":       nil,
 	}
 	if outcome.Error != "" {
@@ -277,6 +280,7 @@ type finishedRun struct {
 	AgentGraphID string
 	// DocumentID is the only document of the run, or nil.
 	DocumentID *string
+	FinishedAt time.Time
 }
 
 func (finishedRun) TableName() string { return dbmodels.TableNameAgentGraphRun }
@@ -285,6 +289,7 @@ func (finishedRun) TableName() string { return dbmodels.TableNameAgentGraphRun }
 // documents of a run by the same rule, in review-rule.ts.
 var returnFinishedRun = clause.Returning{Columns: []clause.Column{
 	{Name: "agent_graph_id"},
+	{Name: "finished_at"},
 	{Raw: true, Name: `(
 		SELECT CASE WHEN run.ids ->> 1 IS NULL THEN run.ids ->> 0 END
 		FROM (SELECT coalesce(
@@ -323,8 +328,6 @@ func finalizeRunIf(db *gorm.DB, runID string, organizationID string, outcome Run
 	if err != nil {
 		return FinalizeResult{}, err
 	}
-	finishedAt := updates["finished_at"].(time.Time)
-
 	var result FinalizeResult
 	var finished finishedRun
 	if err := db.Transaction(func(tx *gorm.DB) error {
@@ -335,7 +338,7 @@ func finalizeRunIf(db *gorm.DB, runID string, organizationID string, outcome Run
 		if update.RowsAffected == 0 {
 			return nil
 		}
-		deliveries, err := queueWebhookDeliveries(tx, runID, outcome.Status, finishedAt)
+		deliveries, err := queueWebhookDeliveries(tx, runID, outcome.Status, finished.FinishedAt)
 		if err != nil {
 			return err
 		}

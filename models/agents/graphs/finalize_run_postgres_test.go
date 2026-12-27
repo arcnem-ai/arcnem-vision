@@ -147,6 +147,33 @@ func TestFinalizeRunQueuesWebhookDeliveriesPostgres(t *testing.T) {
 		}
 	})
 
+	// started_at is the database's default, so finished_at must come from the same
+	// clock. The clock of the agents can be behind it. Inside this transaction
+	// now() stands still.
+	t.Run("the database's clock says when a run finished", func(t *testing.T) {
+		run := newRun(newTestRunID(t, tx), key)
+		if _, err := FinalizeRun(tx, run, "org", CompletedRun(nil)); err != nil {
+			t.Fatalf("FinalizeRun: %v", err)
+		}
+		var stored struct {
+			FromDatabase bool
+			FinishedAt   string
+		}
+		if err := tx.Raw(`SELECT finished_at = localtimestamp AS from_database,
+				to_char(finished_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS finished_at
+			FROM agent_graph_runs WHERE id = ?`, run).Scan(&stored).Error; err != nil {
+			t.Fatal(err)
+		}
+		var body workflowWebhookEvent
+		if err := json.Unmarshal([]byte(deliveries(run)[0]["body"].(string)), &body); err != nil {
+			t.Fatalf("delivery body is not JSON: %v", err)
+		}
+		if !stored.FromDatabase || body.Data.FinishedAt != stored.FinishedAt {
+			t.Fatalf("finished_at %+v, webhook says %s", stored, body.Data.FinishedAt)
+		}
+		mustExec("DELETE FROM webhook_deliveries WHERE run_id = ?", run)
+	})
+
 	t.Run("a queued run is finalized like a running run", func(t *testing.T) {
 		for _, outcome := range []RunOutcome{CompletedRun(map[string]any{"summary": "ok"}), FailedRun(errors.New("load failed"))} {
 			run := newRun(newTestRunID(t, tx), key)
