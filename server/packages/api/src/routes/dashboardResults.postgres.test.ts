@@ -1,4 +1,12 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	spyOn,
+	test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
@@ -11,6 +19,7 @@ import {
 	resultsResponseSchema,
 	runsResponseSchema,
 } from "@arcnem-vision/shared";
+import type { RedisClient } from "bun";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Hono } from "hono";
@@ -23,7 +32,22 @@ const describePostgres = databaseURL ? describe : describe.skip;
 
 // The route reads the storage settings when it is imported.
 let router: Hono<HonoServerContext>;
+let restoreRedis: () => void;
+// What the open pages hear, with the channel of the organization.
+const published: { channel: string; reason: string; runId?: string }[] = [];
+beforeEach(() => {
+	published.length = 0;
+});
+afterAll(() => restoreRedis?.());
 beforeAll(async () => {
+	const redis = spyOn(
+		await import("@/clients/redis"),
+		"getRedisClient",
+	).mockReturnValue({
+		publish: async (channel: string, event: string) =>
+			published.push({ channel, ...JSON.parse(event) }),
+	} as unknown as RedisClient);
+	restoreRedis = () => redis.mockRestore();
 	process.env.S3_BUCKET ??= "test-bucket";
 	router = new Hono<HonoServerContext>();
 	router.route(
@@ -152,6 +176,8 @@ async function seedOrganization(db: PGDB, role = "member") {
 					body: JSON.stringify({ count }),
 				},
 			),
+		review: (runId: string, method = "PUT", signedIn = true) =>
+			app(signedIn).request(`/api/dashboard/runs/${runId}/review`, { method }),
 		needsPerson: (query = "") => list(`?list=needs_person${query}`),
 		read: (query = "") => list(`?list=read${query}`),
 		async runs(query: string): Promise<RunsResponse> {
@@ -159,12 +185,13 @@ async function seedOrganization(db: PGDB, role = "member") {
 			expect(response.status).toBe(200);
 			return runsResponseSchema.parse(await response.json());
 		},
-		async addDocument(name: string = randomUUID()) {
+		async addDocument(name: string = randomUUID(), fileName?: string) {
 			const [document] = await db
 				.insert(schema.documents)
 				.values({
 					bucket: "test",
 					objectKey: `results/${randomUUID()}/${name}.png`,
+					fileName,
 					contentType: "image/png",
 					eTag: randomUUID(),
 					sizeBytes: 1,
@@ -1181,5 +1208,137 @@ describePostgres("workflows that fail every time", () => {
 				expect((await owner.runFailedAgain(own, count)).status).toBe(400);
 			}
 			expect([...member.sent, ...owner.sent]).toEqual([]);
+		}));
+});
+
+describePostgres("a finished review in PostgreSQL", () => {
+	const unsure: RunInput = {
+		finalState: { check: { load_secured: yes(0.58) } },
+	};
+
+	test("looks right for the whole organization, until a newer run", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const { id } = await org.addDocument();
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const runId = await org.addRun(workflow, {
+				documentIds: [id],
+				...unsure,
+			});
+			const other = await org.addRun(workflow, unsure);
+			expect((await org.needsPerson()).count).toBe(2);
+			expect((await org.read()).count).toBe(0);
+
+			const response = await org.review(runId);
+			expect(response.status).toBe(200);
+			const { review } = await response.json();
+			expect(review).toEqual({ by: "Results Test", at: expect.any(String) });
+			const left = await org.needsPerson();
+			expect(left.count).toBe(1);
+			expect(left.results.map((line) => line.runId)).toEqual([other]);
+			// The state is what it was, and the picture counts as read.
+			expect((await org.read()).results).toMatchObject([
+				{ runId, state: "needs_review", review, answer: "Yes" },
+			]);
+			expect(
+				(await org.runs("limit=5")).runs.find((run) => run.id === runId),
+			).toMatchObject({ state: "needs_review", review });
+
+			// A second person changes nothing, and no page hears of it.
+			expect((await (await org.review(runId)).json()).review).toEqual(review);
+			expect(published).toMatchObject([
+				{
+					channel: `dashboard:org:${org.organization.id}:events`,
+					reason: "run-reviewed",
+					runId,
+				},
+			]);
+
+			const newer = await org.addRun(workflow, {
+				documentIds: [id],
+				...unsure,
+			});
+			expect(
+				(await org.needsPerson()).results.map((line) => line.runId),
+			).toEqual([newer, other]);
+		}));
+
+	test("can be taken back", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const runId = await org.addRun(workflow, unsure);
+			await org.review(runId);
+			for (let time = 0; time < 2; time += 1) {
+				const response = await org.review(runId, "DELETE");
+				expect(await response.json()).toEqual({ review: null });
+			}
+			expect((await org.needsPerson()).results).toMatchObject([
+				{ runId, review: null },
+			]);
+			expect(published.map(({ reason }) => reason)).toEqual([
+				"run-reviewed",
+				"run-review-undone",
+			]);
+		}));
+
+	test("stays when the account of the person is gone", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const runId = await org.addRun(workflow, unsure);
+			const [left] = await db
+				.insert(schema.users)
+				.values({ name: "Left", email: `${randomUUID()}@example.test` })
+				.returning();
+			await db
+				.insert(schema.agentGraphRunReviews)
+				.values({ runId, userId: left.id });
+			await db.delete(schema.users).where(eq(schema.users.id, left.id));
+			expect((await org.needsPerson()).count).toBe(0);
+			expect((await org.runs("limit=1")).runs[0]?.review?.by).toBeNull();
+		}));
+
+	test("another organization can neither see nor change it", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const second = await seedOrganization(db);
+			const { id } = await org.addDocument("a", "shelf 12.jpg");
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const runId = await org.addRun(workflow, {
+				documentIds: [id],
+				...unsure,
+			});
+			expect((await second.review(runId)).status).toBe(404);
+			expect((await org.needsPerson()).count).toBe(1);
+
+			await org.review(runId);
+			published.length = 0;
+			expect((await second.review(runId, "DELETE")).status).toBe(404);
+			expect(published).toEqual([]);
+			expect((await org.needsPerson()).count).toBe(0);
+			expect((await org.read()).results[0]?.document?.name).toBe(
+				"shelf 12.jpg",
+			);
+			expect((await second.needsPerson()).results).toEqual([]);
+			expect((await second.read()).results).toEqual([]);
+			expect((await second.runs("limit=5")).runs).toEqual([]);
+		}));
+
+	test("only for a run that needs review, and with a session", () =>
+		withRollback(async (db) => {
+			const org = await seedOrganization(db);
+			const workflow = await org.addWorkflow([decision(["load_secured"])]);
+			const failed = await org.addRun(workflow, { status: "failed" });
+			const sure = await org.addRun(workflow, {
+				finalState: { check: { load_secured: yes(0.97) } },
+			});
+			for (const runId of [failed, sure]) {
+				expect((await org.review(runId)).status).toBe(409);
+			}
+			expect((await org.review(randomUUID())).status).toBe(404);
+			expect((await org.review("no-id")).status).toBe(400);
+			expect((await org.review(failed, "PUT", false)).status).toBe(401);
+			expect(await db.select().from(schema.agentGraphRunReviews)).toEqual([]);
 		}));
 });

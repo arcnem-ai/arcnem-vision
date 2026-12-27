@@ -29,12 +29,14 @@ export const issuePresignedUpload = async ({
 	target,
 	contentType,
 	size,
+	fileName,
 	documentVisibility,
 }: {
 	dbClient: PGDB;
 	target: UploadTarget;
 	contentType: string;
 	size: number;
+	fileName: string | null;
 	documentVisibility: "private" | "org" | "public";
 }) => {
 	const objectKey = buildObjectKey(target, contentType);
@@ -52,6 +54,7 @@ export const issuePresignedUpload = async ({
 			organizationId: target.organizationId,
 			projectId: target.projectId,
 			apiKeyId: target.apiKeyId,
+			fileName,
 			visibility: documentVisibility,
 			status: "issued",
 		})

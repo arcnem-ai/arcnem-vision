@@ -21,8 +21,10 @@ This is the automated path used by workflow-key clients or external integrations
 curl -X POST http://localhost:3000/api/uploads/presign \
   -H "Content-Type: application/json" \
   -H "x-api-key: ${API_KEY}" \
-  -d '{"contentType":"image/png","size":12345}'
+  -d '{"contentType":"image/png","size":12345,"fileName":"photo.png"}'
 ```
+
+`fileName` is optional, here and at the two other presign endpoints. It is the name that people see for the picture, and the search finds it. Path parts and control characters are removed, and at most 200 characters are kept. Without it, the picture shows the start of its description.
 
 ### 2. Upload directly to storage
 
@@ -69,6 +71,7 @@ Body:
 {
   "contentType": "image/png",
   "size": 12345,
+  "fileName": "photo.png",
   "visibility": "private"
 }
 ```
@@ -181,8 +184,8 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 
 The two lists of the overview, for the session's organization, the latest first:
 
-- `needs_person`: runs of the last 14 days that failed or need review, until the same workflow runs again on the same documents. Failures of one workflow with the same `reason` are one line.
-- `read`: the latest run of each workflow on each picture, when it is done or still works. `since` keeps only runs that started at that UTC time or later.
+- `needs_person`: runs of the last 14 days that failed or need review, until the same workflow runs again on the same documents or a person says that a run which needs review [looks right](#finish-a-review). Failures of one workflow with the same `reason` are one line.
+- `read`: the latest run of each workflow on each picture, when it is done, still works, or needed review and a person said that it looks right. `since` keeps only runs that started at that UTC time or later.
 
 `limit` is 1 to 100, 20 by default.
 
@@ -200,6 +203,7 @@ The two lists of the overview, for the session's organization, the latest first:
       "confidence": 0.69,
       "reason": "Sharp? No, 69% sure, so the run stopped at the route quality step",
       "failedNodeKey": null,
+      "review": null,
       "startedAt": "2026-12-24T09:45:00.000Z",
       "finishedAt": "2026-12-24T09:45:01.000Z",
       "document": {
@@ -219,11 +223,27 @@ The two lists of the overview, for the session's organization, the latest first:
 - `state` is `running` (also while queued), `failed`, `needs_review` or `done`. See [When a run needs review](/guides/decision-nodes/#when-a-run-needs-review).
 - `runCount` is more than 1 only for equal failures. The line then shows the latest of them. `GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` lists them all; without `reason` it lists every run of the workflow. Each run there has the `state`, `answer`, `question`, `reason`, `document` and `documentCount` of its line.
 - `count` is the number of lines in the whole list, not only on the page.
-- `document.name` is the file name. Uploads through a presigned link keep none, so it is then the start of the description, or null.
+- `document.name` is the file name from the upload. Without one, as for older uploads, it is the start of the description, or null.
 - `answer` and `question` come from the first of these that the run has: a decision, a worker's structured output, a condition's output, the member that a supervisor chose, or the text.
 - `confidence` is a number from 0 to 1 for a decision, `low`, `medium` or `high` when a worker says so, and otherwise null.
 - `reason` is one plain sentence for a failed run and for one that needs review. `failedNodeKey` is the step where a failed run stopped. The full error stays in the run's details.
 - `advice` says what to do about a failed run, or is null.
+- `review` is `{ "by": "<name>", "at": "<time>" }` after a person said that a run which needs review looks right, and otherwise null. `by` is null when that account is gone. The `state` stays `needs_review`.
+
+### Finish a review
+
+```http
+PUT /api/dashboard/runs/:id/review
+DELETE /api/dashboard/runs/:id/review
+```
+
+`PUT` says that a run which needs review looks right, and `DELETE` takes that back. Neither has a body, and every member of the organization may do both. The run leaves or enters `needs_person` for the whole organization. The answer has the review as it is now:
+
+```json
+{ "review": { "by": "Aiko Tanaka", "at": "2026-12-24T10:02:00.000Z" } }
+```
+
+After `DELETE`, `review` is null. Both are safe to repeat, and the first person who agreed stays in `by`. `PUT` answers 409 for a run that does not need review. A run of another organization answers 404. A newer run of the same workflow on the same documents starts without a review.
 
 ## Dashboard Failing Workflows
 
@@ -283,7 +303,8 @@ Body:
 {
   "projectId": "<projectId>",
   "contentType": "image/png",
-  "size": 12345
+  "size": 12345,
+  "fileName": "photo.png"
 }
 ```
 
@@ -350,7 +371,7 @@ Notes:
 
 - `organizationId` is only needed when there is no authenticated dashboard session context.
 - `query` is optional.
-- Search always includes lexical ranking.
+- Search always includes lexical ranking, and finds a picture by a part of its file name.
 - When `DOCUMENT_SEARCH_MODE=hybrid`, the API also blends in semantic description matches when embeddings are available.
 
 Response fields include:
@@ -362,8 +383,9 @@ Response fields include:
 - `createdAt`
 - `description`
 - `thumbnailUrl`
+- `fileName`: the file name from the upload, or `null`
 - `name`: the file name, or the start of the description, or `null`
-- `latestResult`: `state`, `answer` and `question` of the newest run on the document, as in a [dashboard result](#dashboard-results), or `null` when no workflow has read it
+- `latestResult`: `state`, `review`, `answer` and `question` of the newest run on the document, as in a [dashboard result](#dashboard-results), or `null` when no workflow has read it
 
 ### Read OCR outputs for a document
 
@@ -484,6 +506,7 @@ This Server-Sent Events feed publishes:
 - run creation
 - run step changes
 - run completion
+- a review that was finished or taken back
 
 The dashboard bundle proxies this feed locally at `/api/realtime/dashboard` to power the live Pictures and Runs sections.
 

@@ -20,8 +20,10 @@ Arcnem Vision には、大きく分けて2つの運用APIがあります。
 curl -X POST http://localhost:3000/api/uploads/presign \
   -H "Content-Type: application/json" \
   -H "x-api-key: ${API_KEY}" \
-  -d '{"contentType":"image/png","size":12345}'
+  -d '{"contentType":"image/png","size":12345,"fileName":"photo.png"}'
 ```
+
+`fileName` は任意です。ほかの2つの presign エンドポイントでも指定できます。画面に表示される画像の名前になり、検索の対象にもなります。パスの部分と制御文字は取り除かれ、最大200文字が保存されます。指定しない場合は、説明文の冒頭が表示されます。
 
 ### 2. ストレージへ直接アップロード
 
@@ -68,6 +70,7 @@ Body:
 {
   "contentType": "image/png",
   "size": 12345,
+  "fileName": "photo.png",
   "visibility": "private"
 }
 ```
@@ -175,7 +178,8 @@ Body:
 {
   "projectId": "<projectId>",
   "contentType": "image/png",
-  "size": 12345
+  "size": 12345,
+  "fileName": "photo.png"
 }
 ```
 
@@ -251,8 +255,8 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 
 セッションの組織について、概要画面の2つの一覧を新しい順で返します。
 
-- `needs_person`: 直近14日間に失敗した実行と確認が必要な実行です。同じワークフローが同じドキュメントで再び実行されると一覧から外れます。同じワークフローで `reason` も同じ失敗は1行にまとまります。
-- `read`: ワークフローと画像の組み合わせごとの最新の実行のうち、完了したものと実行中のものです。`since` を付けると、その UTC 時刻以降に始まった実行だけになります。
+- `needs_person`: 直近14日間に失敗した実行と確認が必要な実行です。同じワークフローが同じドキュメントで再び実行されるか、確認が必要な実行を誰かが[問題なしと確認する](#確認を完了する)と、一覧から外れます。同じワークフローで `reason` も同じ失敗は1行にまとまります。
+- `read`: ワークフローと画像の組み合わせごとの最新の実行のうち、完了したもの、実行中のもの、確認が必要だったが問題なしと確認されたものです。`since` を付けると、その UTC 時刻以降に始まった実行だけになります。
 
 `limit` は 1 から 100 で、既定値は 20 です。
 
@@ -270,6 +274,7 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
       "confidence": 0.69,
       "reason": "Sharp? No, 69% sure, so the run stopped at the route quality step",
       "failedNodeKey": null,
+      "review": null,
       "startedAt": "2026-12-24T09:45:00.000Z",
       "finishedAt": "2026-12-24T09:45:01.000Z",
       "document": {
@@ -289,11 +294,27 @@ GET /api/dashboard/results?list=<needs_person|read>&since=<time>&limit=<n>&curso
 - `state` は `running`(待機中を含む)、`failed`、`needs_review`、`done` のいずれかです。[実行に確認が必要になる条件](/ja/guides/decision-nodes/#実行に確認が必要になる条件) を参照してください。
 - `runCount` が 1 より大きいのは同じ失敗をまとめた行だけで、行の内容は最新の実行です。`GET /api/dashboard/runs?workflowId=<workflowId>&reason=<reason>` で全件を取得できます。`reason` を省くと、そのワークフローのすべての実行を返します。各実行には、その行の `state`、`answer`、`question`、`reason`、`document`、`documentCount` が含まれます。
 - `count` はページ内だけでなく一覧全体の行数です。
-- `document.name` はファイル名です。署名付きリンクでのアップロードにはファイル名が残らないため、その場合は説明の先頭、説明もなければ null です。
+- `document.name` はアップロード時のファイル名です。以前のアップロードなどでファイル名がない場合は説明の先頭、説明もなければ null です。
 - `answer` と `question` には、次のうち実行に最初に見つかったものが入ります: decision の回答、worker の構造化出力、condition の出力、supervisor が選んだメンバー、テキスト。
 - `confidence` は decision では 0 から 1 の数値、worker が示した場合は `low`、`medium`、`high`、それ以外は null です。
 - `reason` は、失敗した実行と確認が必要な実行の理由を1文で示します。`failedNodeKey` は失敗した実行が止まったステップです。エラーの全文は実行の詳細に残ります。
 - `advice` は、失敗した実行への対処を示します。ない場合は null です。
+- `review` は、確認が必要な実行を誰かが問題なしと確認した後は `{ "by": "<名前>", "at": "<時刻>" }`、それ以外は null です。そのアカウントがなくなった場合、`by` は null です。`state` は `needs_review` のままです。
+
+### 確認を完了する
+
+```http
+PUT /api/dashboard/runs/:id/review
+DELETE /api/dashboard/runs/:id/review
+```
+
+`PUT` は確認が必要な実行を問題なしとし、`DELETE` はそれを取り消します。どちらもリクエストボディはなく、組織のメンバー全員が使えます。その実行は、組織の全員の `needs_person` から外れるか、一覧に戻ります。レスポンスは現在の確認の状態です。
+
+```json
+{ "review": { "by": "Aiko Tanaka", "at": "2026-12-24T10:02:00.000Z" } }
+```
+
+`DELETE` の後、`review` は null です。どちらも繰り返して安全で、`by` には最初に確認した人が残ります。確認が不要な実行への `PUT` は409、ほかの組織の実行は404になります。同じワークフローが同じドキュメントで新しく実行されると、その実行は未確認の状態で始まります。
 
 ## 失敗が続くワークフロー
 
@@ -349,7 +370,7 @@ GET /api/dashboard/documents?organizationId=<orgId>&query=<text>&limit=<n>&curso
 
 - `organizationId` は、認証済みのダッシュボードセッション文脈がない場合にのみ必要です。
 - `query` は任意です。
-- 検索では常に語彙検索を含めます。
+- 検索では常に語彙検索を含めます。ファイル名の一部でも画像が見つかります。
 - `DOCUMENT_SEARCH_MODE=hybrid` の場合は、埋め込みがあると説明文ベースのセマンティック検索もブレンドします。
 
 レスポンスには次のようなフィールドが含まれます。
@@ -361,8 +382,9 @@ GET /api/dashboard/documents?organizationId=<orgId>&query=<text>&limit=<n>&curso
 - `createdAt`
 - `description`
 - `thumbnailUrl`
+- `fileName`: アップロード時のファイル名、または `null`
 - `name`: ファイル名。ない場合は説明文の冒頭、どちらもなければ `null`
-- `latestResult`: そのドキュメントに対する最新の実行の `state`、`answer`、`question`。まだ実行がなければ `null`
+- `latestResult`: そのドキュメントに対する最新の実行の `state`、`review`、`answer`、`question`。まだ実行がなければ `null`
 
 ### OCR結果を読む
 
@@ -475,7 +497,7 @@ GET /api/dashboard/realtime
 
 - Server-Sent Events を使います。
 - ドキュメント系イベント: `document-created`, `ocr-created`, `description-upserted`, `segmentation-created`
-- 実行系イベント: `run-created`, `run-step-changed`, `run-finished`
+- 実行系イベント: `run-created`, `run-step-changed`, `run-finished`, `run-reviewed`, `run-review-undone`
 - ダッシュボード本体ではローカルの `/api/realtime/dashboard` にプロキシして利用します。
 
 ## ヘルスチェック

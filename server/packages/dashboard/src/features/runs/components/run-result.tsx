@@ -8,17 +8,22 @@ const stateWords = {
 	done: { kind: "done", word: "Done" },
 } as const;
 
+const looksRight = { kind: "done", word: "Looks right" } as const;
+
 /** The state of a run, in the same words in every section. */
 export function RunState({
 	state,
+	review,
 	isQueued,
 	className,
 }: {
 	state: LatestResult["state"];
+	/** Set when a person agreed with a run that needs review. */
+	review: LatestResult["review"];
 	isQueued?: boolean;
 	className?: string;
 }) {
-	const { kind, word } = stateWords[state];
+	const { kind, word } = review ? looksRight : stateWords[state];
 	return (
 		<Status kind={isQueued ? "waiting" : kind} className={className}>
 			{isQueued ? "Queued" : word}

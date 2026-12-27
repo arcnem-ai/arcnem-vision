@@ -1,6 +1,7 @@
 import {
 	DASHBOARD_REALTIME_REASON,
 	DASHBOARD_REALTIME_SCOPE,
+	type DashboardRealtimeReason,
 } from "@arcnem-vision/shared";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -47,6 +48,7 @@ export function useOverview(organizationId: string) {
 	const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	// Pictures that this person just added: they do not wait.
 	const expectedRef = useRef(new Set<string>());
+	const reviewedRef = useRef(new Set<string>());
 
 	const apply = useEffectEvent((next: Overview, isAskedFor = false) => {
 		const expected = [...next.needsPerson.results, ...next.read.results]
@@ -55,13 +57,12 @@ export function useOverview(organizationId: string) {
 		for (const id of expected) expectedRef.current.delete(id);
 
 		const isFree =
-			!shown ||
-			isAskedFor ||
-			expected.length > 0 ||
-			document.hidden ||
-			isEmpty(shown);
+			!shown || isAskedFor || expected.length > 0 || document.hidden;
+		const updated = isFree
+			? next
+			: updateInPlace(shown, next, reviewedRef.current);
 		setLatest(next);
-		setShown(isFree ? next : updateInPlace(shown, next));
+		setShown(isEmpty(updated) ? next : updated);
 	});
 
 	const refresh = async ({ isAskedFor = false } = {}) => {
@@ -113,11 +114,22 @@ export function useOverview(organizationId: string) {
 		[],
 	);
 
+	const noteReview = (reason: DashboardRealtimeReason, runId: string) => {
+		if (reason === DASHBOARD_REALTIME_REASON.runReviewed) {
+			reviewedRef.current.add(runId);
+		} else if (reason === DASHBOARD_REALTIME_REASON.runReviewUndone) {
+			reviewedRef.current.delete(runId);
+		}
+	};
+
 	const loadFirst = useEffectEvent(() => void refresh({ isAskedFor: true }));
 	useEffect(() => loadFirst(), []);
 
-	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, ({ reason }) => {
-		if (reason !== DASHBOARD_REALTIME_REASON.runStepChanged) refreshSoon();
+	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, (event) => {
+		const { reason, runId } = event;
+		if (reason === DASHBOARD_REALTIME_REASON.runStepChanged) return;
+		if (runId) noteReview(reason, runId);
+		refreshSoon();
 	});
 	// A description can name a picture, and the first picture ends "No pictures".
 	useDashboardRealtimeEvent(
@@ -153,6 +165,16 @@ export function useOverview(organizationId: string) {
 		showAllNeeds: () => {
 			needsLimitRef.current = ALL_NEEDS;
 			return refresh({ isAskedFor: true });
+		},
+		/** The person of this page finished a review, or took it back. */
+		showReview: (runId: string, looksRight: boolean) => {
+			noteReview(
+				looksRight
+					? DASHBOARD_REALTIME_REASON.runReviewed
+					: DASHBOARD_REALTIME_REASON.runReviewUndone,
+				runId,
+			);
+			return refresh({ isAskedFor: !looksRight });
 		},
 		expectPictures: (documentIds: string[]) => {
 			for (const id of documentIds) expectedRef.current.add(id);

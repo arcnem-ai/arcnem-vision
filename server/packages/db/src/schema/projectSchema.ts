@@ -55,6 +55,9 @@ export const documents = pgTable(
 		id: uuid("id").primaryKey().default(sql`uuidv7()`),
 		bucket: text("bucket").notNull(),
 		objectKey: text("object_key").notNull(),
+		// The name that the file had for the person who added it, for people to read.
+		// Never a storage key or a path. Null when the client sent none.
+		fileName: text("file_name"),
 		contentType: text("content_type").notNull(),
 		eTag: text("etag").notNull(),
 		sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
@@ -106,6 +109,7 @@ export const presignedUploads = pgTable(
 			.references(() => projects.id, { onDelete: "cascade" }),
 		apiKeyId: uuid("api_key_id").references(() => apikeys.id),
 		idempotencyKey: text("idempotency_key"),
+		fileName: text("file_name"),
 		visibility: text("visibility").notNull().default("org"),
 		status: text().notNull().default("issued"),
 		// Set once acknowledgement has queued the upload's processing, so a

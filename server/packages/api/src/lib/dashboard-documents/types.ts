@@ -1,6 +1,7 @@
 export type DocumentRow = {
 	id: string;
 	objectKey: string;
+	fileName: string | null;
 	contentType: string;
 	sizeBytes: number | string;
 	createdAt: Date | string;
@@ -59,6 +60,7 @@ export type DashboardOCRResultItem = {
 export type DashboardDocumentSearchMatch = {
 	documentId: string;
 	objectKey: string;
+	fileName: string | null;
 	contentType: string;
 	sizeBytes: number;
 	createdAt: string;
@@ -115,6 +117,7 @@ export type DashboardIssuedUpload = {
 	organizationId: string;
 	projectId: string;
 	apiKeyId: string | null;
+	fileName: string | null;
 	visibility: string;
 };
 

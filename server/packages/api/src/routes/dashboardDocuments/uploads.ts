@@ -37,7 +37,7 @@ export function registerDashboardDocumentUploadRoutes(
 				const requestedProject = readId(c, "projectId", projectId);
 				if (!requestedProject.ok) return requestedProject.response;
 
-				const { contentType, size } = parsePresignRequestBody(body);
+				const { contentType, size, fileName } = parsePresignRequestBody(body);
 				const dbClient = c.get("dbClient");
 				const uploadTarget = await findDashboardProjectUploadTarget(
 					dbClient,
@@ -70,6 +70,7 @@ export function registerDashboardDocumentUploadRoutes(
 						},
 						contentType,
 						size,
+						fileName,
 						documentVisibility: "org",
 					}),
 				);

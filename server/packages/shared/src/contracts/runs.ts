@@ -14,6 +14,7 @@ export const runItemSchema = z.object({
 	// The same facts as the line of the run on the overview.
 	...resultLineSchema.pick({
 		state: true,
+		review: true,
 		answer: true,
 		question: true,
 		reason: true,

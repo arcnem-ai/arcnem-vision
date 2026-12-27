@@ -12,7 +12,7 @@ import {
 	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
-import { apikeys, organizations, projects } from "./authSchema";
+import { apikeys, organizations, projects, users } from "./authSchema";
 import { models } from "./projectSchema";
 
 export const tools = pgTable(
@@ -270,6 +270,25 @@ export const agentGraphRuns = pgTable(
 			sql`${t.finishedAt} is null or ${t.finishedAt} >= ${t.startedAt}`,
 		),
 	],
+);
+
+// A person looked at a run that needs review and agrees with it. The state of the
+// run stays what it was. Only the API uses this table, so the agents cannot
+// overwrite a review.
+export const agentGraphRunReviews = pgTable(
+	"agent_graph_run_reviews",
+	{
+		id: uuid("id").primaryKey().default(sql`uuidv7()`),
+		runId: uuid("run_id")
+			.notNull()
+			.references(() => agentGraphRuns.id, { onDelete: "cascade" }),
+		// Null when the person's account is gone.
+		userId: uuid("user_id").references(() => users.id, {
+			onDelete: "set null",
+		}),
+		createdAt: timestamp("created_at").defaultNow().notNull(),
+	},
+	(t) => [uniqueIndex("agent_graph_run_reviews_run_id_uidx").on(t.runId)],
 );
 
 export const agentGraphRunSteps = pgTable(

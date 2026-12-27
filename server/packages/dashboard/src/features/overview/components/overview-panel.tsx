@@ -1,6 +1,7 @@
 import { Link, useHydrated } from "@tanstack/react-router";
 import { ArrowUp, RotateCw } from "lucide-react";
 import { type ReactNode, useRef } from "react";
+import { toast } from "sonner";
 import { PageHead, PartHead } from "@/components/page-head";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
@@ -20,6 +21,7 @@ import { lineKey } from "@/features/overview/overview-lines";
 import type { ResultLine } from "@/features/overview/types";
 import { FIRST_NEEDS, useOverview } from "@/features/overview/use-overview";
 import { RunAnswer, RunState } from "@/features/runs/components/run-result";
+import { useReviewRun } from "@/features/runs/use-review-run";
 import { useRunAgain } from "@/features/runs/use-run-again";
 import { exactTime, today } from "@/lib/time";
 import { plural } from "@/lib/utils";
@@ -38,29 +40,45 @@ function nameOf(line: ResultLine) {
 function LineAction({
 	line,
 	onRunAgain,
+	onLooksRight,
 }: {
 	line: ResultLine;
 	onRunAgain: (button: HTMLElement) => void;
+	onLooksRight: (button: HTMLElement) => void;
 }) {
 	const className = buttonVariants({ variant: "outline" });
 	const { document, reason, runCount, state, workflowId } = line;
 	if (state === "needs_review") {
-		return document ? (
-			<Link
-				to="/pictures/$pictureId"
-				params={{ pictureId: document.id }}
-				search={(previous) => ({ showArchived: previous.showArchived })}
-				className={className}
-				onClick={(event) =>
-					rememberOpened(event, document.id, event.currentTarget.closest("li"))
-				}
-			>
-				Review
-			</Link>
-		) : (
-			<Link to="/runs" className={className}>
-				See runs
-			</Link>
+		return (
+			<span className="flex shrink-0 gap-2">
+				{document ? (
+					<Link
+						to="/pictures/$pictureId"
+						params={{ pictureId: document.id }}
+						search={(previous) => ({ showArchived: previous.showArchived })}
+						className={className}
+						onClick={(event) =>
+							rememberOpened(
+								event,
+								document.id,
+								event.currentTarget.closest("li"),
+							)
+						}
+					>
+						Review
+					</Link>
+				) : (
+					<Link to="/runs" className={className}>
+						See runs
+					</Link>
+				)}
+				<Button
+					variant="outline"
+					onClick={(event) => onLooksRight(event.currentTarget)}
+				>
+					Looks right
+				</Button>
+			</span>
 		);
 	}
 	if (state !== "failed") return null;
@@ -95,11 +113,14 @@ function NeedsRow({
 	isQueued,
 	onImageError,
 	onRunAgain,
+	onLooksRight,
 }: {
 	line: ResultLine;
 	isQueued: boolean;
 	onImageError: () => void;
 	onRunAgain: () => void;
+	/** Gets the row, which goes away. */
+	onLooksRight: (row: Element | null) => void;
 }) {
 	const title =
 		line.runCount > 1
@@ -118,6 +139,7 @@ function NeedsRow({
 				/>
 				<RunState
 					state={line.state}
+					review={line.review}
 					isQueued={isQueued}
 					className="gap-2 text-base"
 				/>
@@ -138,17 +160,21 @@ function NeedsRow({
 					{line.workflowName}
 				</p>
 			</div>
-			<div className="flex min-h-8 items-center justify-between gap-4 text-sm text-muted-foreground tabular-nums">
+			{/* On a phone the buttons are the last line, where two have room. */}
+			<div className="contents text-sm text-muted-foreground tabular-nums sm:flex sm:min-h-8 sm:items-center sm:justify-between sm:gap-4">
 				<time dateTime={line.startedAt}>{exactTime(line.startedAt)}</time>
 				{isQueued ? null : (
-					<LineAction
-						line={line}
-						onRunAgain={(button) => {
-							// The button goes away. The focus stays in its row.
-							button.closest("li")?.focus({ preventScroll: true });
-							onRunAgain();
-						}}
-					/>
+					<div className="order-last col-span-full empty:hidden sm:order-none">
+						<LineAction
+							line={line}
+							onRunAgain={(button) => {
+								// The button goes away. The focus stays in its row.
+								button.closest("li")?.focus({ preventScroll: true });
+								onRunAgain();
+							}}
+							onLooksRight={(button) => onLooksRight(button.closest("li"))}
+						/>
+					</div>
 				)}
 			</div>
 		</li>
@@ -195,6 +221,7 @@ export function OverviewPanel({
 		showNew,
 		showAllNeeds,
 		expectPictures,
+		showReview,
 	} = useOverview(organizationId);
 	const contentRef = useRef<HTMLDivElement | null>(null);
 	const { addButton, addDialog, firstPicture } = useAddPictures({
@@ -206,6 +233,25 @@ export function OverviewPanel({
 		},
 	});
 	const { askedRunIds, runAgain } = useRunAgain();
+	const review = useReviewRun();
+
+	const takeBack = async (runId: string) => {
+		if (await review(runId, false)) await showReview(runId, false);
+	};
+	const finishReview = async (runId: string, row: Element | null) => {
+		if (!(await review(runId, true))) return;
+		// The row goes away. The focus moves to the one beside it.
+		const next =
+			row?.nextElementSibling ??
+			row?.previousElementSibling ??
+			contentRef.current;
+		(next as HTMLElement | null)?.focus({ preventScroll: true });
+		toast.success("Looks right", {
+			id: runId,
+			action: { label: "Undo", onClick: () => void takeBack(runId) },
+		});
+		await showReview(runId, true);
+	};
 
 	if (!overview) {
 		return isStale ? (
@@ -240,6 +286,7 @@ export function OverviewPanel({
 								line={line}
 								isQueued={askedRunIds.has(line.runId)}
 								onImageError={refresh}
+								onLooksRight={(row) => void finishReview(line.runId, row)}
 								onRunAgain={() => {
 									if (!line.document) return;
 									void runAgain({

@@ -98,6 +98,7 @@ export async function findDashboardDocumentById(
 		.select({
 			id: documents.id,
 			objectKey: documents.objectKey,
+			fileName: documents.fileName,
 			contentType: documents.contentType,
 			sizeBytes: documents.sizeBytes,
 			createdAt: documents.createdAt,

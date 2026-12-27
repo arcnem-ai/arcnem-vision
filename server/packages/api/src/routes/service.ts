@@ -177,7 +177,8 @@ serviceRouter.post(
 		try {
 			const dbClient = c.get("dbClient");
 			const body = c.req.valid("json");
-			const { contentType, size, visibility } = parsePresignRequestBody(body);
+			const { contentType, size, fileName, visibility } =
+				parsePresignRequestBody(body);
 			const uploadTarget = await getServiceUploadTarget(c);
 
 			return c.json(
@@ -186,6 +187,7 @@ serviceRouter.post(
 					target: uploadTarget,
 					contentType,
 					size,
+					fileName,
 					documentVisibility: visibility ?? "private",
 				}),
 			);

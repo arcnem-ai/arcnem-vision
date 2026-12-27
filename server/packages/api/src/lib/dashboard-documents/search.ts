@@ -76,6 +76,7 @@ function parseDashboardDocumentSearchMatches(
 		return {
 			documentId: match.documentId,
 			objectKey: match.objectKey,
+			fileName: typeof match.fileName === "string" ? match.fileName : null,
 			contentType: match.contentType,
 			sizeBytes,
 			createdAt: match.createdAt,
@@ -92,6 +93,7 @@ function mapDashboardSearchMatchToRow(
 	return {
 		id: match.documentId,
 		objectKey: match.objectKey,
+		fileName: match.fileName,
 		contentType: match.contentType,
 		sizeBytes: match.sizeBytes,
 		createdAt: match.createdAt,

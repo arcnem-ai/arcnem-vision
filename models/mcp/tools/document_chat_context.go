@@ -55,6 +55,7 @@ func loadDocumentContextRows(
 		SELECT
 			d.id AS document_id,
 			d.object_key,
+			d.file_name,
 			d.project_id,
 			p.name AS project_name,
 			d.api_key_id,
@@ -116,10 +117,11 @@ func buildDocumentContextItems(
 
 	documents := make([]DocumentContextItem, 0, len(rows))
 	for _, row := range rows {
-		label := buildDocumentLabel(row.ObjectKey, row.DocumentID)
+		name := documentFileName(row.FileName, row.ObjectKey)
+		label := buildDocumentLabel(name, row.DocumentID)
 		description := clipText(row.DescriptionText, 420)
 		ocrExcerpts := buildOCRExcerpts(row)
-		citationExcerpt := buildPreferredExcerpt(row.DescriptionText, row.OCRText, row.ObjectKey)
+		citationExcerpt := buildPreferredExcerpt(row.DescriptionText, row.OCRText, name)
 
 		documents = append(documents, DocumentContextItem{
 			DocumentID:           row.DocumentID,

@@ -40,17 +40,18 @@ func buildDocumentSearchMatch(
 	defaultMatchReason string,
 	allowDefaultForEmptyQuery bool,
 ) DocumentSearchMatch {
-	label := buildDocumentLabel(row.ObjectKey, row.DocumentID)
+	name := documentFileName(row.FileName, row.ObjectKey)
+	label := buildDocumentLabel(name, row.DocumentID)
 	snippet, matchReason := buildSearchSnippet(
 		query,
 		row.DescriptionText,
 		row.OCRText,
-		row.ObjectKey,
+		name,
 		row.ProjectName,
 		row.APIKeyName,
 	)
 	if snippet == "" {
-		snippet = buildPreferredExcerpt(row.DescriptionText, row.OCRText, row.ObjectKey)
+		snippet = buildPreferredExcerpt(row.DescriptionText, row.OCRText, name)
 	}
 	if defaultMatchReason != "" && (matchReason == "document context" || (allowDefaultForEmptyQuery && strings.TrimSpace(query) == "")) {
 		matchReason = defaultMatchReason
@@ -70,6 +71,7 @@ func buildDocumentSearchMatch(
 	return DocumentSearchMatch{
 		DocumentID:  row.DocumentID,
 		ObjectKey:   row.ObjectKey,
+		FileName:    row.FileName,
 		ContentType: row.ContentType,
 		SizeBytes:   row.SizeBytes,
 		CreatedAt:   row.CreatedAt.Format(time.RFC3339),

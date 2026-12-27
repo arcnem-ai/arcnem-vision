@@ -36,6 +36,7 @@ export type PendingUpload = {
 	organizationId: string;
 	projectId: string;
 	apiKeyId: string | null;
+	fileName: string | null;
 	visibility: DocumentVisibility;
 };
 

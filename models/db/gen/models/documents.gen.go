@@ -25,6 +25,7 @@ type Document struct {
 	CreatedAt      time.Time `gorm:"column:created_at;type:timestamp without time zone;not null;default:now()" json:"created_at"`
 	UpdatedAt      time.Time `gorm:"column:updated_at;type:timestamp without time zone;not null;default:now()" json:"updated_at"`
 	APIKeyID       *string   `gorm:"column:api_key_id;type:uuid" json:"api_key_id"`
+	FileName       *string   `gorm:"column:file_name;type:text" json:"file_name"`
 }
 
 // TableName Document's table name

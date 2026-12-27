@@ -308,8 +308,16 @@ export function createVisionMcpServer(
 			return {
 				...result,
 				documents: result.documents.map(
-					({ id, contentType, sizeBytes, createdAt, description }) => ({
+					({
 						id,
+						fileName,
+						contentType,
+						sizeBytes,
+						createdAt,
+						description,
+					}) => ({
+						id,
+						fileName,
 						contentType,
 						sizeBytes,
 						createdAt,
@@ -322,7 +330,7 @@ export function createVisionMcpServer(
 	tool(
 		"search_documents",
 		"documents:search",
-		"Search document descriptions and extracted text within a project, optionally restricted to selected document IDs.",
+		"Search file names, document descriptions and extracted text within a project, optionally restricted to selected document IDs.",
 		z.object({
 			...project,
 			query: z.string().trim().min(1).max(2000),

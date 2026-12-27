@@ -35,7 +35,7 @@ func TestReadDocumentContextStaysInsideTheSelectionPostgres(t *testing.T) {
 		"CREATE TEMP TABLE projects (id uuid PRIMARY KEY, name text) ON COMMIT DROP",
 		"CREATE TEMP TABLE apikeys (id uuid PRIMARY KEY, name text) ON COMMIT DROP",
 		"CREATE TEMP TABLE models (id uuid PRIMARY KEY, provider text, name text) ON COMMIT DROP",
-		"CREATE TEMP TABLE documents (id uuid PRIMARY KEY, organization_id uuid, project_id uuid, api_key_id uuid, object_key text, created_at timestamp DEFAULT now()) ON COMMIT DROP",
+		"CREATE TEMP TABLE documents (id uuid PRIMARY KEY, organization_id uuid, project_id uuid, api_key_id uuid, object_key text, file_name text, created_at timestamp DEFAULT now()) ON COMMIT DROP",
 		"CREATE TEMP TABLE document_descriptions (document_id uuid, text text, created_at timestamp) ON COMMIT DROP",
 		"CREATE TEMP TABLE document_ocr_results (document_id uuid, model_id uuid, text text, created_at timestamp) ON COMMIT DROP",
 		"CREATE TEMP TABLE document_segmentations (id uuid, source_document_id uuid, segmented_document_id uuid, model_id uuid, input jsonb, created_at timestamp) ON COMMIT DROP",

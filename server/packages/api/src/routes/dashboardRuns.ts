@@ -1,6 +1,10 @@
 import { agentGraphRuns, agentGraphs } from "@arcnem-vision/db/schema";
 import type { PGDB } from "@arcnem-vision/db/server";
-import { getRunsQuerySchema, type RunItem } from "@arcnem-vision/shared";
+import {
+	getRunsQuerySchema,
+	type RunItem,
+	type RunReviewResponse,
+} from "@arcnem-vision/shared";
 import type { S3Client } from "bun";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -11,6 +15,7 @@ import {
 	findEqualFailureIds,
 	findRunLines,
 } from "@/lib/run-results/list-results";
+import { reviewRun } from "@/lib/run-results/review-run";
 import type { HonoServerContext } from "@/types/serverContext";
 
 const PAGE_SIZE = 20;
@@ -50,13 +55,22 @@ async function toRunItems(
 		const line = lines.get(row.id);
 		// The run was deleted between the two queries.
 		if (!line) return [];
-		const { state, answer, question, reason, advice, document, documentCount } =
-			line;
+		const {
+			state,
+			review,
+			answer,
+			question,
+			reason,
+			advice,
+			document,
+			documentCount,
+		} = line;
 		return {
 			...row,
 			startedAt: row.startedAt.toISOString(),
 			finishedAt: row.finishedAt?.toISOString() ?? null,
 			state,
+			review,
 			answer,
 			question,
 			reason,
@@ -179,6 +193,34 @@ dashboardRunsRouter.get("/dashboard/runs/:id", async (c) => {
 	);
 	return c.json(run);
 });
+
+// "Looks right": a member agrees with a run that needs review. PUT says so, and
+// DELETE takes it back, whoever said it. Both can be repeated.
+dashboardRunsRouter.on(
+	["PUT", "DELETE"],
+	"/dashboard/runs/:id/review",
+	async (c) => {
+		const access = await requireDashboardOrganizationContext(c);
+		if (!access.ok) return access.response;
+		const requested = readId(c, "runId", c.req.param("id"));
+		if (!requested.ok) return requested.response;
+
+		const { organizationId, session } = access.context;
+		const outcome = await reviewRun(c.get("dbClient"), {
+			organizationId,
+			runId: requested.id,
+			userId: session.userId,
+			looksRight: c.req.method === "PUT",
+		});
+		if (outcome.status === "not_found") {
+			return c.json({ message: "Run not found" }, 404);
+		}
+		if (outcome.status === "needs_no_review") {
+			return c.json({ message: "This run does not need a review" }, 409);
+		}
+		return c.json({ review: outcome.review } satisfies RunReviewResponse);
+	},
+);
 
 dashboardRunsRouter.get("/dashboard/runs/:id/steps", async (c) => {
 	const access = await requireDashboardOrganizationContext(c);

@@ -4,6 +4,7 @@ import {
 } from "@/constants/uploads";
 import { isDocumentVisibility } from "./acknowledge.types";
 import { fail } from "./errors";
+import { cleanFileName } from "./file-name";
 import type { ParsedAckRequest, ParsedPresignRequest } from "./requests.types";
 
 export const readJSONBody = async (request: {
@@ -27,6 +28,7 @@ export const parsePresignRequestBody = (
 	const contentType = payload.contentType;
 	const size = payload.size;
 	const visibility = payload.visibility;
+	const fileName = payload.fileName ?? null;
 
 	if (typeof contentType !== "string" || contentType.trim().length === 0) {
 		fail(400, "contentType is required");
@@ -54,9 +56,14 @@ export const parsePresignRequestBody = (
 		fail(400, "visibility must be one of private, org, or public");
 	}
 
+	if (fileName !== null && typeof fileName !== "string") {
+		fail(400, "fileName must be a text");
+	}
+
 	return {
 		contentType: normalizedContentType,
 		size: parsedSize,
+		fileName: fileName === null ? null : cleanFileName(fileName as string),
 		visibility: visibility as ParsedPresignRequest["visibility"],
 	};
 };

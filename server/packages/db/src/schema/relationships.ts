@@ -3,6 +3,7 @@ import {
 	agentGraphEdges,
 	agentGraphNodes,
 	agentGraphNodeTools,
+	agentGraphRunReviews,
 	agentGraphRunSteps,
 	agentGraphRuns,
 	agentGraphs,
@@ -371,8 +372,23 @@ export const agentGraphRunsRelations = relations(
 			fields: [agentGraphRuns.projectId],
 			references: [projects.id],
 		}),
+		agentGraphRunReviews: one(agentGraphRunReviews),
 		agentGraphRunSteps: many(agentGraphRunSteps),
 		modelInferenceCalls: many(modelInferenceCalls),
+	}),
+);
+
+export const agentGraphRunReviewsRelations = relations(
+	agentGraphRunReviews,
+	({ one }) => ({
+		agentGraphRuns: one(agentGraphRuns, {
+			fields: [agentGraphRunReviews.runId],
+			references: [agentGraphRuns.id],
+		}),
+		users: one(users, {
+			fields: [agentGraphRunReviews.userId],
+			references: [users.id],
+		}),
 	}),
 );
 

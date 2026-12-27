@@ -124,6 +124,7 @@ type DocumentChatCitation struct {
 type DocumentSearchMatch struct {
 	DocumentID  string               `json:"documentId"`
 	ObjectKey   string               `json:"objectKey"`
+	FileName    *string              `json:"fileName,omitempty"`
 	ContentType string               `json:"contentType"`
 	SizeBytes   int64                `json:"sizeBytes"`
 	CreatedAt   string               `json:"createdAt"`

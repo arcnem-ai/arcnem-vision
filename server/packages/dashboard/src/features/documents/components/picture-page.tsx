@@ -59,6 +59,8 @@ import {
 	useDashboardRealtimeEvent,
 	useDashboardRealtimeReconnect,
 } from "@/features/realtime/dashboard-realtime-provider";
+import { RunState } from "@/features/runs/components/run-result";
+import { RunReview } from "@/features/runs/components/run-review";
 import { dayAndTime, duration, fullTime } from "@/lib/time";
 import { cn, errorMessage } from "@/lib/utils";
 import { PublishAction, RunActions } from "./picture-actions";
@@ -418,6 +420,7 @@ export function PicturePage({
 									result={result}
 									isRunningAgain={running !== null && running !== result}
 									hasWorkflows={dashboard.workflows.length > 0}
+									onReviewed={loaded.results.reload}
 								/>
 							</div>
 						)}
@@ -643,10 +646,12 @@ function Answer({
 	result,
 	isRunningAgain,
 	hasWorkflows,
+	onReviewed,
 }: {
 	result: DocumentResult | null;
 	isRunningAgain: boolean;
 	hasWorkflows: boolean;
+	onReviewed: () => void;
 }) {
 	if (!result) {
 		return (
@@ -677,9 +682,11 @@ function Answer({
 				</Status>
 			) : null}
 			{needsReview ? (
-				<Status kind="review" className="mb-3">
-					Needs review
-				</Status>
+				<RunState
+					state={result.state}
+					review={result.review}
+					className="mb-3"
+				/>
 			) : null}
 			{result.state === "failed" ? (
 				<Status kind="failed" className="text-lg font-semibold">
@@ -716,6 +723,15 @@ function Answer({
 					</p>
 				) : null,
 			)}
+			{needsReview ? (
+				<div className="mt-3">
+					<RunReview
+						runId={result.runId}
+						review={result.review}
+						onChanged={onReviewed}
+					/>
+				</div>
+			) : null}
 		</>
 	);
 }

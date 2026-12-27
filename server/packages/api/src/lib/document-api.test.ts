@@ -3,6 +3,7 @@ import { toAPIDocumentItem } from "./document-api";
 
 const baseRow = {
 	id: "doc-1",
+	fileName: null,
 	objectKey: "uploads/test.jpg",
 	contentType: "image/jpeg",
 	sizeBytes: 123,
