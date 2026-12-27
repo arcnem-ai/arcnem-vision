@@ -99,7 +99,7 @@ type Decider interface {
 
 | 処理 | インターフェース | config のキー | アダプター |
 |---|---|---|---|
-| セグメンテーション | `Segmenter` | `segmentation_adapter` | `replicate_segmentation` |
+| セグメンテーション | `Segmenter` | `segmentation_adapter` | `replicate_segmentation`、`replicate_sam3` |
 | OCR | `TextReader` | `text_reader_adapter` | `replicate_deepseek_markdown`、`replicate_dots_confidence` |
 | 画像と説明文の埋め込み | `Embedder` | `embedding_adapter` | `replicate_clip` |
 
@@ -110,7 +110,7 @@ type Decider interface {
 モデルレコードの config には、すべてのアダプターに共通の任意のキーが2つあります。
 
 - `timeout_seconds`（1〜420）: 待機と再試行を含む、ホストでの呼び出し全体の制限時間です。既定値は180秒、`replicate_clip` は90秒です。Replicate にも同じ制限を渡すので、待つ相手がいなくなったジョブは Replicate 側で止まります。
-- `price`（例: `{ "usd": 0.001, "per": "second" }`）: `cost_usd` に見積もりを記録します。指定しない場合、この列は空のままです。
+- `price`（例: `{ "usd": 0.001, "per": "second" }`）: `cost_usd` に見積もりを記録します。`per` はホストの課金単位で、Replicate は `second` です。指定しない場合、この列は空のままです。
 
 ホストへのリクエストは最大3回まで試します。ジョブを送り直すのは、ホストが受け付けていないことが確かな場合、つまり接続できなかったときと、429、500、503が返ったときだけです。接続が途中で切れた場合や502、504の場合は、ジョブがすでに動いている可能性があるため、二重に課金されないように呼び出しを失敗とします。実行中のジョブの状態確認は、短い障害のたびに再試行します。
 

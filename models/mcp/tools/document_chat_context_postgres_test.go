@@ -53,6 +53,10 @@ func TestReadDocumentContextStaysInsideTheSelectionPostgres(t *testing.T) {
 		}
 	}
 
+	if err := tx.Exec(`INSERT INTO document_segmentations VALUES (?, ?, NULL, NULL, '{"text_prompt":"forklift"}', now())`, project, selected).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	read := func(id string) []DocumentContextItem {
 		t.Helper()
 		items, err := readDocumentContext(context.Background(), tx, ReadDocumentContextInput{
@@ -66,6 +70,9 @@ func TestReadDocumentContextStaysInsideTheSelectionPostgres(t *testing.T) {
 	}
 	if items := read(selected); len(items) != 1 || items[0].DocumentID != selected {
 		t.Fatalf("selected document was not returned: %+v", items)
+	}
+	if excerpts := read(selected)[0].SegmentationExcerpts; len(excerpts) != 1 || excerpts[0].Prompt != "forklift" {
+		t.Errorf("the prompt of the segmentation is missing: %+v", excerpts)
 	}
 	if items := read(unselected); len(items) != 0 {
 		t.Fatalf("read a document outside the selection: %s", items[0].DocumentID)

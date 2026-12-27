@@ -72,6 +72,54 @@ Some details differ on Gemini:
 
 When a tool node records which model wrote something, as `create_document_description` does, change its `model_provider` and `model_name` constants together with the worker's model.
 
+## Segmentation models
+
+A `create_document_segmentation` tool node names its model in the constants `model_provider`, `model_name` and `model_version`. The catalog has three:
+
+| Provider and model | Choose it when | Input | Result |
+|---|---|---|---|
+| `REPLICATE` / `vufinder/sam3` | You can name what to find. The first choice for new workflows, and the only one that gives the pixels of each object. | `text_prompt`, `confidence_threshold` (0.5) | Each object with a score, a box and its pixels |
+| `REPLICATE` / `tmappdev/lang-segment-anything` | An existing workflow uses it. | `text_prompt` | Only a picture of the mask |
+| `REPLICATE` / `cjwbw/semantic-segment-anything` | You want every region labeled and have no prompt. | none | The model's own JSON and a picture. The slowest and most expensive of the three. |
+
+### SAM 3
+
+SAM 3 is a model of Meta that finds every object that fits a text prompt. Set these fields in the tool node:
+
+| Field | Value |
+|---|---|
+| `model_provider` | `_const:REPLICATE` |
+| `model_name` | `_const:vufinder/sam3` |
+| `model_version` | `_const:1bf97763d5dfd3a1584adca913a8ef4b43c684fca97e04e39e4c50a3a5e09650` |
+| `input_params.text_prompt` | A state key that holds the prompt, or `_const:` and a fixed one, such as `_const:pallet` |
+
+A prompt is one short noun phrase. One call finds all objects that match it; use one tool node for each kind of thing. A call without a prompt fails before anything is sent. A workflow that used `lang-segment-anything` only needs the new constants, unless it reads `result`.
+
+The result has one entry per object, and an image without the object gives an empty list:
+
+```json
+{ "masks": [{ "label": "pillow", "score": 0.945, "box": [0.672, 0.603, 0.752, 0.674], "rle": { "size": [1024, 1024], "counts": "..." } }] }
+```
+
+`box` is left, top, right and bottom as fractions of the image. `rle` is the mask in COCO's compressed run-length encoding, which `pycocotools` reads; `size` is the height and width of the copy that the model got, at most 1024 pixels on the longer side. The picture with the objects marked is saved as a document, as with the other models.
+
+What to know before you use it:
+
+| | SAM 3 on Replicate |
+|---|---|
+| Key on the MCP service | `REPLICATE_API_TOKEN` |
+| Cost | About $0.0022 per run, billed by the second |
+| Time | About 3 seconds. The first run after a quiet time can wait more than five minutes for a machine. |
+| Time limit in the catalog | 420 seconds |
+| Number of objects | More than 150; the size of the answer is the limit |
+| `confidence_threshold` | Leaves out objects with a lower score |
+| Nothing found | An empty list |
+| Who runs it | [VuFinder](https://replicate.com/vufinder/sam3), which is not part of Meta or Replicate, packaged it. The catalog pins one version, so a new one of theirs changes nothing here. |
+
+The price and the time are from the pages of Replicate, read on 2026-12-24. The real time and an estimate of the cost of each call are in `model_inference_calls`.
+
+Meta's [SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE) covers the model. It allows commercial use and forbids some uses, among them military, weapons, nuclear and espionage.
+
 ## Models through OpenRouter
 
 One OpenRouter key runs models of many companies. The catalog starts with none of them; add the ones you want:

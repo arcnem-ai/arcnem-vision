@@ -10,6 +10,7 @@ import (
 
 const (
 	AdapterReplicateSegmentation     = "replicate_segmentation"
+	AdapterReplicateSAM3             = "replicate_sam3"
 	AdapterReplicateDeepseekMarkdown = "replicate_deepseek_markdown"
 	AdapterReplicateDotsConfidence   = "replicate_dots_confidence"
 	AdapterReplicateCLIP             = "replicate_clip"
@@ -32,7 +33,10 @@ type job struct {
 var segmentationJob = job{
 	modelType: "segmentation",
 	configKey: "segmentation_adapter",
-	providers: map[string]string{AdapterReplicateSegmentation: providerReplicate},
+	providers: map[string]string{
+		AdapterReplicateSegmentation: providerReplicate,
+		AdapterReplicateSAM3:         providerReplicate,
+	},
 	beforeMigration: func(model *dbmodels.Model, _ map[string]any) string {
 		if model.Provider == providerReplicate {
 			return AdapterReplicateSegmentation

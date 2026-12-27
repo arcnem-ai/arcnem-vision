@@ -97,7 +97,7 @@ The MCP tools follow the same rule for image models. `models/mcp/inference` has 
 
 | Job | Contract | Config key | Adapters |
 |---|---|---|---|
-| Segmentation | `Segmenter` | `segmentation_adapter` | `replicate_segmentation` |
+| Segmentation | `Segmenter` | `segmentation_adapter` | `replicate_segmentation`, `replicate_sam3` |
 | OCR | `TextReader` | `text_reader_adapter` | `replicate_deepseek_markdown`, `replicate_dots_confidence` |
 | Image and description embeddings | `Embedder` | `embedding_adapter` | `replicate_clip` |
 
@@ -108,7 +108,7 @@ Each call of an image model leaves one row in `model_inference_calls`, whether i
 Two optional keys in the model record's config apply to every adapter:
 
 - `timeout_seconds` (1 to 420) limits the whole call at the host, with its waits and repeats. The default is 180, and 90 for `replicate_clip`. Replicate gets the same limit, so it stops a job that nobody waits for any more.
-- `price`, such as `{ "usd": 0.001, "per": "second" }`, fills `cost_usd` with an estimate. Without it the column stays empty.
+- `price`, such as `{ "usd": 0.001, "per": "second" }`, fills `cost_usd` with an estimate. `per` is what the host bills: `second` for Replicate. Without it the column stays empty.
 
 A request to the host is tried up to three times. A job is only submitted again when the host surely did not take it: it could not be reached, or it answered 429, 500 or 503. After a lost connection, a 502 or a 504 the job may already run, so the call fails and is not paid for twice. Asking for the status of a running job is repeated after every short failure.
 

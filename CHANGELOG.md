@@ -24,6 +24,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - Migration `0022` adds `idempotency_key` to `document_ocr_results` and `document_segmentations`, and drops 19 repeated indexes. It deletes no rows and locks the affected tables for a short time. The agents and the MCP service can start in either order after it.
 - A stored workflow that breaks one of the new save rules keeps running as before, but has to be corrected the next time someone saves it. `server/packages/db/queries/workflows-refused-by-save.sql` lists them; it is one `SELECT` that writes nothing.
 - Migration `0023` adds the table `model_inference_calls`. Apply it before the new MCP service starts. Without it the tools work, but their model calls are not recorded. The agents and the MCP service can start in either order.
+- The **Document Segmentation Showcase** definition uses `vufinder/sam3` in place of `tmappdev/lang-segment-anything`. A workflow or template that already exists keeps its model; change it in the dashboard. Deploy the MCP service before you use the new model.
 
 ### Added
 
@@ -41,6 +42,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **A record of every image model call.** Segmentation, OCR and the CLIP embeddings leave one row per call in `model_inference_calls`, also when the call failed: time, attempts, the request ID of the host, an error code, and the run and step that made it. It never holds an image, a link or a key.
 - **Time limit and price per image model.** `config.timeout_seconds` limits a call, and Replicate stops the job at the same limit. `config.price` adds a cost estimate to the record. Both are optional.
 - **One result line per run.** `GET /api/dashboard/results` lists each run with its document, short answer, how sure the system is, and its state: running, failed, needs review or done. Runs that need a person come first. The [Decision Nodes guide](server/packages/site/src/content/docs/guides/decision-nodes.md#when-a-run-needs-review) has the rule for "needs review".
+- **Segmentation with SAM 3.** The catalog gains `REPLICATE` / `vufinder/sam3`, Meta's SAM 3 with a text prompt. It returns every matching object with a score, a box and its pixels in a common mask result. See [Segmentation models](server/packages/site/src/content/docs/guides/model-providers.md#segmentation-models).
 
 ### Changed
 

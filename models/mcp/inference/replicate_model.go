@@ -88,7 +88,7 @@ func (m *replicateModel) runOnImage(ctx context.Context, image Image, params map
 
 	remove := func() {}
 	defer func() { remove() }()
-	output, info, err := m.withinTimeout(ctx, func(ctx context.Context, info *CallInfo) (any, error) {
+	output, info, err := withinTimeout(ctx, m.config.timeout, "replicate", func(ctx context.Context, info *CallInfo) (any, error) {
 		fileURL, removeFile, err := m.client.uploadImage(ctx, info, image)
 		if err != nil {
 			return nil, err
@@ -106,28 +106,9 @@ func (m *replicateModel) runOnImage(ctx context.Context, image Image, params map
 
 // run runs the model on an input without an image.
 func (m *replicateModel) run(ctx context.Context, input map[string]any) (any, CallInfo, error) {
-	return m.withinTimeout(ctx, func(ctx context.Context, info *CallInfo) (any, error) {
+	return withinTimeout(ctx, m.config.timeout, "replicate", func(ctx context.Context, info *CallInfo) (any, error) {
 		return m.predict(ctx, info, input)
 	})
-}
-
-// withinTimeout gives a call its time limit and measures it.
-func (m *replicateModel) withinTimeout(ctx context.Context, call func(context.Context, *CallInfo) (any, error)) (any, CallInfo, error) {
-	info := CallInfo{Attempts: 1}
-	callCtx, cancel := context.WithTimeout(ctx, m.config.timeout)
-	defer cancel()
-	startedAt := time.Now()
-	output, err := call(callCtx, &info)
-	info.Duration = time.Since(startedAt)
-	switch {
-	case err == nil:
-		return output, info, nil
-	case errors.Is(ctx.Err(), context.Canceled):
-		return nil, info, &callError{codeCanceled, fmt.Errorf("the call was canceled: %w", ctx.Err())}
-	case callCtx.Err() != nil:
-		return nil, info, &callError{codeTimeout, fmt.Errorf("replicate did not finish within %s: %w", info.Duration.Round(time.Second), context.DeadlineExceeded)}
-	}
-	return nil, info, err
 }
 
 // predict starts one job and waits for it. Once Replicate accepted the job, only
@@ -139,7 +120,7 @@ func (m *replicateModel) predict(ctx context.Context, info *CallInfo, input map[
 	}
 	deadline, _ := ctx.Deadline()
 	left := time.Until(deadline)
-	prediction, err := m.client.send(ctx, info, replicateRequest{
+	prediction, err := m.client.send(ctx, info, hostRequest{
 		method: http.MethodPost,
 		url:    m.predictionURL,
 		body:   body,
@@ -184,7 +165,7 @@ func (m *replicateModel) predict(ctx context.Context, info *CallInfo, input map[
 			return nil, ctx.Err()
 		case <-time.After(replicatePredictionPollInterval):
 		}
-		if prediction, err = m.client.send(ctx, info, replicateRequest{
+		if prediction, err = m.client.send(ctx, info, hostRequest{
 			method: http.MethodGet,
 			url:    replicateAPIURL + "/predictions/" + url.PathEscape(info.RequestID),
 		}); err != nil {

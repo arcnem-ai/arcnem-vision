@@ -51,8 +51,8 @@ const executionModelCatalog = [
 	},
 	{
 		provider: "REPLICATE",
-		name: "tmappdev/lang-segment-anything",
-		version: "891411c38a6ed2d44c004b7b9e44217df7a5b07848f29ddefd2e28bc7cbf93bc",
+		name: "vufinder/sam3",
+		version: "1bf97763d5dfd3a1584adca913a8ef4b43c684fca97e04e39e4c50a3a5e09650",
 		type: "segmentation",
 	},
 ] as const;

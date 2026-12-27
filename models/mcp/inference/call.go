@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -37,6 +38,7 @@ const (
 	codeConnectionFailed  = "connection_failed"
 	codeModelFailed       = "model_failed"
 	codeInvalidAnswer     = "invalid_answer"
+	codeInvalidInput      = "invalid_input"
 	codeResultUnavailable = "result_unavailable"
 )
 
@@ -105,4 +107,22 @@ func (c callConfig) bill(info *CallInfo, unit string, quantity float64) {
 		cost := c.price.USD * quantity
 		info.CostUSD = &cost
 	}
+}
+
+// withinTimeout gives a call at a host its time limit and measures it.
+func withinTimeout[T any](ctx context.Context, timeout time.Duration, host string, call func(context.Context, *CallInfo) (T, error)) (T, CallInfo, error) {
+	info := CallInfo{Attempts: 1}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	startedAt := time.Now()
+	output, err := call(callCtx, &info)
+	info.Duration = time.Since(startedAt)
+	switch {
+	case err == nil:
+	case errors.Is(ctx.Err(), context.Canceled):
+		err = &callError{codeCanceled, fmt.Errorf("the call was canceled: %w", ctx.Err())}
+	case callCtx.Err() != nil:
+		err = &callError{codeTimeout, fmt.Errorf("%s did not finish within %s: %w", host, info.Duration.Round(time.Second), context.DeadlineExceeded)}
+	}
+	return output, info, err
 }

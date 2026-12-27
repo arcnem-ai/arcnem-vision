@@ -158,7 +158,7 @@ func loadSegmentationContext(ctx context.Context, db *gorm.DB, rows []documentCo
 		SELECT
 			ds.source_document_id,
 			ds.id AS segmentation_id,
-			COALESCE(ds.input ->> 'prompt', '') AS prompt,
+			COALESCE(ds.input ->> 'text_prompt', ds.input ->> 'prompt', '') AS prompt,
 			ds.created_at,
 			TRIM(BOTH ' /' FROM COALESCE(m.provider, '') || ' / ' || COALESCE(m.name, '')) AS model_label,
 			COALESCE(seg_description.text, '') AS description_text,

@@ -21,6 +21,7 @@ func TestAdapterIsChosenByTheModelRow(t *testing.T) {
 		reason []string
 	}{
 		"segmentation":                       {segmentationJob, testModel("REPLICATE", "a/b", "segmentation", `{"segmentation_adapter":"replicate_segmentation"}`), AdapterReplicateSegmentation, nil},
+		"sam 3":                              {segmentationJob, testModel("REPLICATE", "a/b", "segmentation", `{"segmentation_adapter":"replicate_sam3"}`), AdapterReplicateSAM3, nil},
 		"markdown":                           {textReaderJob, testModel("REPLICATE", "a/b", "ocr", `{"text_reader_adapter":"replicate_deepseek_markdown"}`), AdapterReplicateDeepseekMarkdown, nil},
 		"confidence":                         {textReaderJob, testModel("REPLICATE", "a/b", " OCR ", `{"text_reader_adapter":"replicate_dots_confidence"}`), AdapterReplicateDotsConfidence, nil},
 		"clip":                               {embeddingJob, testModel("REPLICATE", "openai/clip", "embedding", `{"embedding_adapter":"replicate_clip"}`), AdapterReplicateCLIP, nil},

@@ -3,7 +3,7 @@ import {
 	type CatalogIds,
 	deepseekOCRVersion,
 	dotsOCRVersion,
-	langSegmentAnythingVersion,
+	sam3Version,
 	semanticSegmentAnythingVersion,
 } from "./catalog";
 
@@ -214,8 +214,8 @@ export const WORKFLOW_DEFINITIONS = define({
 				config: {
 					input_mapping: {
 						model_provider: "_const:REPLICATE",
-						model_name: "_const:tmappdev/lang-segment-anything",
-						model_version: `_const:${langSegmentAnythingVersion}`,
+						model_name: "_const:vufinder/sam3",
+						model_version: `_const:${sam3Version}`,
 						input_params: {
 							text_prompt: "segmentation_prompt",
 						},
