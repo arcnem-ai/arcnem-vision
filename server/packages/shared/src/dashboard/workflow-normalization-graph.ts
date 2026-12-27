@@ -27,7 +27,7 @@ type GraphInput = {
 /** Validates and normalizes a graph before it is saved. */
 export function normalizeGraphData(input: GraphInput) {
 	const graph = normalizeStoredGraphData(input);
-	validateAgentRules(graph.nodes);
+	validateAgentRules(graph.nodes, graph.edges);
 	return graph;
 }
 

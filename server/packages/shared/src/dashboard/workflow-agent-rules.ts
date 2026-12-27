@@ -1,8 +1,10 @@
+import { RE2JS } from "re2js";
 import type { WorkflowNodeConfig } from "../contracts/dashboard";
 import { isRecord } from "./workflow-normalization-shared";
 
 // Rules that the Go runtime applies when it builds or runs a graph:
-// models/agents/graphs/worker_output.go and build_graph_assemble.go.
+// models/agents/graphs/worker_output.go, build_graph_assemble.go and
+// build_graph_validate.go.
 // server/packages/db/queries/workflows-refused-by-save.sql finds stored rows
 // that break them. Change the three together.
 
@@ -58,8 +60,9 @@ const PROPERTY_KEYWORDS: Record<string, Keyword> = {
 	maximum: number,
 	exclusiveMinimum: number,
 	pattern: {
-		needs: "a string",
-		accepts: (value) => typeof value === "string",
+		needs:
+			"a regular expression that Go supports, without lookaheads, lookbehinds and back-references",
+		accepts: (value) => typeof value === "string" && isGoPattern(value),
 	},
 	minLength: integer,
 	maxItems: integer,
@@ -69,6 +72,19 @@ const PROPERTY_KEYWORDS: Record<string, Keyword> = {
 /** The agents' maxNodeIterations in run_limits.go. They run a higher one with this. */
 export const MAX_NODE_ITERATIONS = 25;
 
+// re2js is a port of Go's regexp package. The regular expressions of JavaScript
+// differ: they allow (?=a) and refuse (?i)a. The version is pinned because it
+// decides what is refused. Of the syntax of Go 1.27 it lacks only long Unicode
+// names, such as \p{Letter} for \p{L}, and \p{ASCII}.
+function isGoPattern(pattern: string) {
+	try {
+		RE2JS.compile(pattern);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 type AgentNode = {
 	nodeKey: string;
 	nodeType: string;
@@ -76,7 +92,10 @@ type AgentNode = {
 };
 
 /** Throws when the agents would refuse the graph. Expects normalized nodes. */
-export function validateAgentRules(nodes: AgentNode[]) {
+export function validateAgentRules(
+	nodes: AgentNode[],
+	edges: { fromNode: string }[],
+) {
 	const supervisorByMember = new Map<string, string>();
 	for (const { nodeKey, nodeType, config } of nodes) {
 		if (Number(config.max_iterations) > MAX_NODE_ITERATIONS) {
@@ -94,6 +113,22 @@ export function validateAgentRules(nodes: AgentNode[]) {
 				);
 			}
 			supervisorByMember.set(member, nodeKey);
+		}
+	}
+	// A run follows every edge of a node, and fails at a node without one. A
+	// supervisor and a condition choose their next node from their config, and a
+	// member returns to its supervisor.
+	const fromNodes = new Set(edges.map((edge) => edge.fromNode));
+	for (const { nodeKey, nodeType } of nodes) {
+		if (
+			nodeType !== "supervisor" &&
+			nodeType !== "condition" &&
+			!supervisorByMember.has(nodeKey) &&
+			!fromNodes.has(nodeKey)
+		) {
+			throw new Error(
+				`Node "${nodeKey}" leads nowhere. Connect it to another node or to END.`,
+			);
 		}
 	}
 }

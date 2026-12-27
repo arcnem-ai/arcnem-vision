@@ -41,6 +41,31 @@ func validateSnapshot(snapshot *Snapshot) error {
 	return nil
 }
 
+// validateNoDeadEnds refuses a node that leads nowhere: a run that reaches it
+// executes it and then fails. A supervisor and a condition choose their next
+// node from their config, and a member returns to its supervisor.
+func validateNoDeadEnds(
+	snapshot *Snapshot,
+	supervisors map[string]*supervisorInfo,
+	conditions map[string]*conditionInfo,
+	supervisorMembers map[string]string,
+) error {
+	fromNodes := make(map[string]bool, len(snapshot.Edges))
+	for _, edge := range snapshot.Edges {
+		fromNodes[edge.FromNode] = true
+	}
+	for _, node := range snapshot.Nodes {
+		key := node.Node.NodeKey
+		_, isSupervisor := supervisors[key]
+		_, isCondition := conditions[key]
+		_, isMember := supervisorMembers[key]
+		if !isSupervisor && !isCondition && !isMember && !fromNodes[key] {
+			return fmt.Errorf("node %q leads nowhere: connect it to another node or to END", key)
+		}
+	}
+	return nil
+}
+
 func validateDecisionNodes(snapshot *Snapshot) error {
 	for _, node := range snapshot.Nodes {
 		if node == nil || !isDecisionNode(node) {

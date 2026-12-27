@@ -2,8 +2,10 @@ package graphs
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
+	"regexp/syntax"
 	"strings"
 	"unicode/utf8"
 )
@@ -45,9 +47,38 @@ func (schema *workerOutputSchema) UnmarshalJSON(data []byte) error {
 	if err := decoder.Decode(&decoded); err != nil {
 		return fmt.Errorf("unsupported worker output schema: %w", err)
 	}
+	if err := validateWorkerOutputPatterns("", decoded.Properties); err != nil {
+		return fmt.Errorf("unsupported worker output schema: %w", err)
+	}
 
 	*schema = workerOutputSchema(decoded)
 	return nil
+}
+
+func validateWorkerOutputPatterns(parent string, properties map[string]workerOutputProperty) error {
+	for name, property := range properties {
+		if err := validateWorkerOutputPattern(joinWorkerOutputField(parent, name), property); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateWorkerOutputPattern(field string, property workerOutputProperty) error {
+	if _, err := regexp.Compile(property.Pattern); err != nil {
+		// The error of a build names settings but never their values.
+		var syntaxError *syntax.Error
+		if errors.As(err, &syntaxError) {
+			return fmt.Errorf("field %q has an unsupported pattern: %s", field, syntaxError.Code)
+		}
+		return fmt.Errorf("field %q has an unsupported pattern", field)
+	}
+	if property.Items != nil {
+		if err := validateWorkerOutputPattern(field+"[]", *property.Items); err != nil {
+			return err
+		}
+	}
+	return validateWorkerOutputPatterns(field, property.Properties)
 }
 
 func providerStrictWorkerOutputSchema(schema *workerOutputSchema) (map[string]any, error) {
