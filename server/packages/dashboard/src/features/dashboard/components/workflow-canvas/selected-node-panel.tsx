@@ -6,7 +6,7 @@ import {
 	MAX_NODE_ITERATIONS,
 } from "@arcnem-vision/shared";
 import { Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Input, Textarea } from "@/components/ui/input";
@@ -99,6 +99,69 @@ function NodeName({
 	);
 }
 
+function readConfig(text: string) {
+	try {
+		const config = JSON.parse(text);
+		return isRecord(config)
+			? { config }
+			: { problem: "Config JSON must be an object." };
+	} catch {
+		return { problem: "Config JSON is invalid." };
+	}
+}
+
+/**
+ * The node takes every text that is a JSON object, and adds its defaults to it.
+ * The field keeps the text as it was typed until the person leaves it, so "0.0"
+ * can become "0.05". Text that the node cannot take stays, with the reason,
+ * until the settings change in another field.
+ */
+function SettingsAsJSON({
+	config,
+	onChange,
+}: {
+	config: WorkflowNodeConfig;
+	onChange: (config: WorkflowNodeConfig) => void;
+}) {
+	const [typed, setTyped] = useState<{
+		text: string;
+		/** The settings when the person left the field, null while in it. */
+		leftAt: WorkflowNodeConfig | null;
+	} | null>(null);
+	const isKept = typed && (!typed.leftAt || typed.leftAt === config);
+	const text = isKept ? typed.text : JSON.stringify(config ?? {}, null, 2);
+	const { problem } = readConfig(text);
+
+	return (
+		<div>
+			<Label htmlFor="canvas-node-config-json">Settings as JSON</Label>
+			<Textarea
+				id="canvas-node-config-json"
+				rows={6}
+				value={text}
+				onChange={(event) => {
+					setTyped({ text: event.target.value, leftAt: null });
+					const { config: next } = readConfig(event.target.value);
+					if (next) onChange(next);
+				}}
+				onBlur={() =>
+					setTyped(isKept && problem ? { text, leftAt: config } : null)
+				}
+				className="font-mono"
+			/>
+			{problem ? (
+				<Notice tone="error" className="mt-1">
+					{problem}
+				</Notice>
+			) : (
+				<p className="mt-1 text-sm text-muted-foreground">
+					Use this for advanced fields not covered above.
+				</p>
+			)}
+		</div>
+	);
+}
+
 export function SelectedNodePanel({
 	selectedNode,
 	nodes,
@@ -126,14 +189,6 @@ export function SelectedNodePanel({
 	/** Goes back to the settings of the workflow. */
 	onClose: () => void;
 }) {
-	const [rawConfigText, setRawConfigText] = useState("");
-	const [rawConfigError, setRawConfigError] = useState<string | null>(null);
-
-	useEffect(() => {
-		setRawConfigText(JSON.stringify(selectedNode.config ?? {}, null, 2));
-		setRawConfigError(null);
-	}, [selectedNode.config]);
-
 	const config = useMemo(
 		() => (isRecord(selectedNode.config) ? selectedNode.config : {}),
 		[selectedNode.config],
@@ -221,21 +276,6 @@ export function SelectedNodePanel({
 			currentMapping[field] = value;
 		}
 		updateConfig({ [type]: currentMapping });
-	};
-
-	const saveRawConfig = (value: string) => {
-		setRawConfigText(value);
-		try {
-			const parsed = JSON.parse(value);
-			if (!isRecord(parsed)) {
-				setRawConfigError("Config JSON must be an object.");
-				return;
-			}
-			onChangeSelectedNode({ config: parsed });
-			setRawConfigError(null);
-		} catch {
-			setRawConfigError("Config JSON is invalid.");
-		}
 	};
 
 	const renderToolMappingRows = (
@@ -800,25 +840,11 @@ export function SelectedNodePanel({
 
 			<div className="border-t pt-4">
 				<Disclosure title="Advanced">
-					<div>
-						<Label htmlFor="canvas-node-config-json">Settings as JSON</Label>
-						<Textarea
-							id="canvas-node-config-json"
-							rows={6}
-							value={rawConfigText}
-							onChange={(event) => saveRawConfig(event.target.value)}
-							className="font-mono"
-						/>
-						{rawConfigError ? (
-							<Notice tone="error" className="mt-1">
-								{rawConfigError}
-							</Notice>
-						) : (
-							<p className="mt-1 text-sm text-muted-foreground">
-								Use this for advanced fields not covered above.
-							</p>
-						)}
-					</div>
+					<SettingsAsJSON
+						key={selectedNode.localId}
+						config={selectedNode.config}
+						onChange={(config) => onChangeSelectedNode({ config })}
+					/>
 
 					<div className="grid grid-cols-2 gap-2">
 						<div>

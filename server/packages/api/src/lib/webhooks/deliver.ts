@@ -78,6 +78,24 @@ export const postWebhook: WebhookPoster = (input) =>
 		? postWebhookLocally(input)
 		: postToPublicHttps(input);
 
+// What a request needs from its endpoint. Neither problem goes away with a
+// retry: the encryption key has changed, or the stored address is wrong.
+function readTarget(endpoint: {
+	url: string;
+	signingSecretCiphertext: string;
+}): { url: URL; secret: string } | { problem: string } {
+	const url = URL.parse(endpoint.url);
+	if (!url) return { problem: "The address of the endpoint is not valid" };
+	try {
+		return {
+			url,
+			secret: decryptSigningSecret(endpoint.signingSecretCiphertext),
+		};
+	} catch {
+		return { problem: "The signing secret of the endpoint could not be read" };
+	}
+}
+
 // One delivery attempt. Postgres records it; the caller maps retryable results to
 // thrown errors so Inngest schedules the retry.
 export async function attemptWebhookDelivery(
@@ -127,10 +145,19 @@ export async function attemptWebhookDelivery(
 		})
 		.returning({ id: webhookDeliveryAttempts.id });
 
+	const target = readTarget(row.endpoint);
+	if ("problem" in target) {
+		await dbClient
+			.update(webhookDeliveryAttempts)
+			.set({ outcome: "rejected", finishedAt: now() })
+			.where(eq(webhookDeliveryAttempts.id, attempt.id));
+		await setDeliveryStatus(dbClient, dispatch, "failed");
+		return { outcome: "rejected", message: target.problem };
+	}
+
 	const timestamp = Math.floor(now().getTime() / 1000);
-	const secret = decryptSigningSecret(row.endpoint.signingSecretCiphertext);
 	const result = await post({
-		url: new URL(row.endpoint.url),
+		url: target.url,
 		body: row.delivery.body,
 		headers: {
 			"content-type": "application/json",
@@ -138,7 +165,7 @@ export async function attemptWebhookDelivery(
 			"webhook-id": row.delivery.eventId,
 			"webhook-timestamp": String(timestamp),
 			"webhook-signature": signWebhook(
-				secret,
+				target.secret,
 				row.delivery.eventId,
 				timestamp,
 				row.delivery.body,

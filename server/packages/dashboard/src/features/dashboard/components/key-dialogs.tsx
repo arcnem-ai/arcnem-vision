@@ -292,6 +292,21 @@ export function NewKeyDialog({
 	);
 }
 
+/**
+ * " in 24 h". A key with a rate limit counts its requests again from 1 when its
+ * window is over, so the count says which window it is about.
+ */
+export function requestWindow({
+	rateLimitEnabled,
+	rateLimitTimeWindow,
+}: APIKey) {
+	if (!rateLimitEnabled) return "";
+	const minutes = Math.round(rateLimitTimeWindow / 60_000);
+	return minutes >= 60 && minutes % 60 === 0
+		? ` in ${minutes / 60} h`
+		: ` in ${minutes} min`;
+}
+
 function rateLimit({
 	rateLimitEnabled,
 	rateLimitMax,
@@ -315,7 +330,10 @@ function KeyFacts({ apiKey }: { apiKey: APIKey }) {
 		iso ? (isHydrated ? fullTime(iso) : null) : none;
 	const facts: [string, ReactNode][] = [
 		["Starts with", apiKey.start ?? apiKey.prefix ?? "Not known"],
-		["Requests", apiKey.requestCount.toLocaleString("en-GB")],
+		[
+			"Requests",
+			`${apiKey.requestCount.toLocaleString("en-GB")}${requestWindow(apiKey)}`,
+		],
 		["Last used", time(apiKey.lastRequest, "Never")],
 		["Rate limit", rateLimit(apiKey)],
 		["Created", time(apiKey.createdAt, "")],

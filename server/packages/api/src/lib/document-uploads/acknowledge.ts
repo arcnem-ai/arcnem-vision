@@ -11,6 +11,7 @@ import {
 	MAX_UPLOAD_SIZE_BYTES,
 } from "@/constants/uploads";
 import { publishDashboardRealtimeEvent } from "@/lib/dashboard-realtime";
+import { isUniqueViolation } from "@/lib/unique-violation";
 import type {
 	AcknowledgedUpload,
 	AcknowledgedUploadWithProcessing,
@@ -55,19 +56,9 @@ export class UploadAlreadyAcknowledged extends Data.TaggedError(
 class UploadNoLongerIssued extends Error {}
 
 // A document already exists for this object, so another acknowledgement
-// committed first. Drizzle may wrap the driver error, so check its cause too.
-function isDuplicateDocument(error: unknown): boolean {
-	for (let current = error; current; ) {
-		const candidate = current as { code?: string; constraint?: string };
-		if (
-			candidate.code === "23505" &&
-			candidate.constraint === "documents_bucket_object_key_uidx"
-		)
-			return true;
-		current = (current as { cause?: unknown }).cause;
-	}
-	return false;
-}
+// committed first.
+const isDuplicateDocument = (error: unknown) =>
+	isUniqueViolation(error, "documents_bucket_object_key_uidx");
 
 // Checks the stored object itself, so a storage that does not enforce the size
 // and type of the link changes nothing.

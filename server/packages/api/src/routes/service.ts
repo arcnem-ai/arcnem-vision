@@ -836,6 +836,7 @@ serviceRouter.post(
 		}
 
 		const body = c.req.valid("json");
+		const documentIds = [...new Set(body.documentIds)];
 
 		const dbClient = c.get("dbClient");
 		const matches = await dbClient
@@ -845,11 +846,11 @@ serviceRouter.post(
 				and(
 					eq(documents.organizationId, apiKey.organizationId),
 					eq(documents.projectId, apiKey.projectId),
-					inArray(documents.id, body.documentIds),
+					inArray(documents.id, documentIds),
 				),
 			);
 
-		if (matches.length !== body.documentIds.length) {
+		if (matches.length !== documentIds.length) {
 			return c.json({ message: "One or more documents were not found" }, 404);
 		}
 
@@ -859,10 +860,10 @@ serviceRouter.post(
 				visibility: body.visibility,
 				updatedAt: new Date(),
 			})
-			.where(inArray(documents.id, body.documentIds));
+			.where(inArray(documents.id, documentIds));
 
 		return c.json({
-			documentIds: body.documentIds,
+			documentIds,
 			visibility: body.visibility,
 		});
 	},

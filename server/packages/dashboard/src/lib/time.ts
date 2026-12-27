@@ -22,6 +22,11 @@ function isToday(iso: string) {
 	return new Date(iso).toDateString() === new Date().toDateString();
 }
 
+/** "23 Dec" */
+export function shortDay(iso: string) {
+	return day.format(new Date(iso));
+}
+
 /** "09:42", or "23 Dec" for another day. */
 export function shortTime(iso: string) {
 	return (isToday(iso) ? time : day).format(new Date(iso));

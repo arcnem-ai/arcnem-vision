@@ -4,12 +4,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { JsonDetails } from "@/components/ui/json-details";
 import { Notice } from "@/components/ui/notice";
-import { formatShortDate } from "@/features/documents/document-facts";
 import { chunkOCRText } from "@/features/documents/ocr-text";
 import type {
 	OCRResultItem,
 	SegmentedResultItem,
 } from "@/features/documents/types";
+import { shortDay } from "@/lib/time";
 import { MissingPicture } from "./picture-image";
 
 /** A part under the picture. */
@@ -50,7 +50,7 @@ function SegmentedResultCard({ result }: { result: SegmentedResultItem }) {
 					{result.modelLabel}
 				</span>
 				<span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-					{formatShortDate(result.segmentationCreatedAt)}
+					{shortDay(result.segmentationCreatedAt)}
 				</span>
 			</div>
 			{result.prompt ? (
@@ -82,7 +82,7 @@ function OCRResultCard({ result }: { result: OCRResultItem }) {
 					<Badge>Confidence {result.avgConfidence}%</Badge>
 				) : null}
 				<span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-					{formatShortDate(result.ocrCreatedAt)}
+					{shortDay(result.ocrCreatedAt)}
 				</span>
 			</div>
 

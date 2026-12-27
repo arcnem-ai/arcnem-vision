@@ -20,9 +20,8 @@ import {
 	getAPIKeyPrefix,
 	getAPIKeyStart,
 	hashAPIKey,
-	requireDisplayName,
 } from "@/lib/management-utils";
-import { readValidatedBody } from "@/lib/request-validation";
+import { readDisplayName, readValidatedBody } from "@/lib/request-validation";
 import type { HonoServerContext } from "@/types/serverContext";
 
 export const dashboardProjectsRouter = new Hono<HonoServerContext>({
@@ -65,8 +64,13 @@ dashboardProjectsRouter.post("/dashboard/projects", async (c) => {
 		return parsed.response;
 	}
 
+	const named = readDisplayName(c, "Project name", parsed.data.name);
+	if (!named.ok) {
+		return named.response;
+	}
+	const { name } = named;
+
 	const db = c.get("dbClient");
-	const name = requireDisplayName(parsed.data.name, "Project name");
 	const existingProjects = await db.query.projects.findMany({
 		where: (row, { eq }) =>
 			eq(row.organizationId, access.context.organizationId),
@@ -166,6 +170,11 @@ dashboardProjectsRouter.post("/dashboard/workflow-api-keys", async (c) => {
 		return parsed.response;
 	}
 
+	const named = readDisplayName(c, "API key name", parsed.data.name);
+	if (!named.ok) {
+		return named.response;
+	}
+
 	const db = c.get("dbClient");
 	const project = await db.query.projects.findFirst({
 		where: (row, { and, eq, isNull }) =>
@@ -199,7 +208,7 @@ dashboardProjectsRouter.post("/dashboard/workflow-api-keys", async (c) => {
 	const [apiKey] = await db
 		.insert(schema.apikeys)
 		.values({
-			name: requireDisplayName(parsed.data.name, "API key name"),
+			name: named.name,
 			start,
 			prefix,
 			key: hashedKey,
@@ -247,6 +256,11 @@ dashboardProjectsRouter.post(
 		const parsed = await readValidatedBody(c, updateWorkflowApiKeyInputSchema);
 		if (!parsed.ok) {
 			return parsed.response;
+		}
+
+		const named = readDisplayName(c, "API key name", parsed.data.name);
+		if (!named.ok) {
+			return named.response;
 		}
 
 		const db = c.get("dbClient");
@@ -307,7 +321,7 @@ dashboardProjectsRouter.post(
 		const [updatedKey] = await db
 			.update(schema.apikeys)
 			.set({
-				name: requireDisplayName(parsed.data.name, "API key name"),
+				name: named.name,
 				enabled: parsed.data.enabled,
 				agentGraphId: parsed.data.agentGraphId,
 				updatedAt: new Date(),
@@ -337,6 +351,11 @@ dashboardProjectsRouter.post("/dashboard/service-api-keys", async (c) => {
 		return parsed.response;
 	}
 
+	const named = readDisplayName(c, "API key name", parsed.data.name);
+	if (!named.ok) {
+		return named.response;
+	}
+
 	const db = c.get("dbClient");
 	const project = await db.query.projects.findFirst({
 		where: (row, { and, eq, isNull }) =>
@@ -363,7 +382,7 @@ dashboardProjectsRouter.post("/dashboard/service-api-keys", async (c) => {
 	const [apiKey] = await db
 		.insert(schema.apikeys)
 		.values({
-			name: requireDisplayName(parsed.data.name, "API key name"),
+			name: named.name,
 			start,
 			prefix,
 			key: hashedKey,
@@ -413,6 +432,11 @@ dashboardProjectsRouter.post(
 			return parsed.response;
 		}
 
+		const named = readDisplayName(c, "API key name", parsed.data.name);
+		if (!named.ok) {
+			return named.response;
+		}
+
 		const db = c.get("dbClient");
 		const apiKey = await db.query.apikeys.findFirst({
 			where: (row, { and, eq }) =>
@@ -454,7 +478,7 @@ dashboardProjectsRouter.post(
 		const [updatedKey] = await db
 			.update(schema.apikeys)
 			.set({
-				name: requireDisplayName(parsed.data.name, "API key name"),
+				name: named.name,
 				enabled: parsed.data.enabled,
 				updatedAt: new Date(),
 			})

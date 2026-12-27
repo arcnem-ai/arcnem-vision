@@ -4,5 +4,4 @@ export {
 	getAPIKeyPrefix,
 	getAPIKeyStart,
 	hashAPIKey,
-	requireDisplayName,
 } from "@arcnem-vision/shared";

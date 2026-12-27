@@ -449,7 +449,7 @@ describe.each(["OPENAI", "ANTHROPIC", "GOOGLE", "OPENROUTER"] as const)(
 			const cut = start(provider, "WORKFLOW_DRAFT_MODEL", [
 				{ truncated: '{"name":' },
 			]);
-			expect(draft(cut.chatModel)).rejects.toThrow("did not complete");
+			await expect(draft(cut.chatModel)).rejects.toThrow("did not complete");
 		});
 	},
 );

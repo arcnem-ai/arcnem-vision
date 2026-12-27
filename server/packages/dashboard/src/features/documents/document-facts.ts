@@ -27,10 +27,3 @@ export function formatBytes(bytes: number): string {
 export function formatFileType(contentType: string) {
 	return contentType.split("/").pop()?.toUpperCase() ?? "FILE";
 }
-
-export function formatShortDate(value: string): string {
-	return new Date(value).toLocaleDateString(undefined, {
-		month: "short",
-		day: "numeric",
-	});
-}

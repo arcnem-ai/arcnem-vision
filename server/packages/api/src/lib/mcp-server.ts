@@ -49,7 +49,8 @@ export type McpDependencies = {
 	inngest: Inngest;
 	webhookDestinations: WebhookDestinationPolicy;
 };
-const id = z.uuid();
+// In lower case, as the database gives an ID back.
+const id = z.uuid().toLowerCase();
 const page = {
 	cursor: id.optional(),
 	limit: z.number().int().min(1).max(100).optional(),

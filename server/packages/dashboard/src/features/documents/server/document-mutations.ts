@@ -44,7 +44,7 @@ export const runDocumentWorkflow = createServerFn({ method: "POST" })
 	.validator((input: { documentId: string; workflowId: string }) => input)
 	.handler(async ({ data }): Promise<DocumentWorkflowRunResponse> => {
 		return fetchDashboardAPI<DocumentWorkflowRunResponse>(
-			`/dashboard/documents/${data.documentId}/run`,
+			`/dashboard/documents/${encodeURIComponent(data.documentId)}/run`,
 			{
 				method: "POST",
 				body: { workflowId: data.workflowId },

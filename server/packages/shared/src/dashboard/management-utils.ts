@@ -2,17 +2,6 @@ const DEFAULT_SLUG = "item";
 const API_KEY_PREFIX = "arcnem";
 const API_KEY_BYTES = 24;
 
-export function requireDisplayName(value: string, field: string): string {
-	const trimmed = value.trim();
-	if (trimmed.length === 0) {
-		throw new Error(`${field} is required.`);
-	}
-	if (trimmed.length > 80) {
-		throw new Error(`${field} must be 80 characters or fewer.`);
-	}
-	return trimmed;
-}
-
 export function slugify(value: string): string {
 	const normalized = value
 		.trim()
