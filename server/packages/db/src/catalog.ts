@@ -433,7 +433,7 @@ export const CATALOG_TOOLS = {
 	},
 } as const;
 
-type CatalogIds = {
+export type CatalogIds = {
 	models: Record<keyof typeof CATALOG_MODELS, string>;
 	tools: Record<keyof typeof CATALOG_TOOLS, string>;
 };

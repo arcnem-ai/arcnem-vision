@@ -24,6 +24,14 @@
 		"./catalog": {
 			"types": "./src/catalog.ts",
 			"default": "./src/catalog.ts"
+		},
+		"./workflow-definitions": {
+			"types": "./src/workflow-definitions.ts",
+			"default": "./src/workflow-definitions.ts"
+		},
+		"./workflow-graph": {
+			"types": "./src/workflow-graph.ts",
+			"default": "./src/workflow-graph.ts"
 		}
 	},
 	"types": "./src/index.ts",

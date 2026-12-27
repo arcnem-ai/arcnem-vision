@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { schema } from "@arcnem-vision/db";
 import { CATALOG_MODELS, CATALOG_TOOLS } from "@arcnem-vision/db/catalog";
 import type { PGDB } from "@arcnem-vision/db/server";
-import { eq, TransactionRollbackError } from "drizzle-orm";
+import { EXAMPLE_WORKFLOWS } from "@arcnem-vision/db/workflow-definitions";
+import { eq, inArray, TransactionRollbackError } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import {
 	bootstrapInstallation,
@@ -35,9 +36,16 @@ async function withRollback(fn: (db: PGDB) => Promise<void>) {
 }
 
 // The shared test database may already hold owners. Removing their
-// memberships inside the rolled-back transaction gives an install with no owner.
+// memberships inside the rolled-back transaction gives an install with no owner. A
+// seeded database also holds the example workflows.
 async function removeOwners(db: PGDB) {
 	await db.delete(schema.members).where(eq(schema.members.role, "owner"));
+	await db.delete(schema.agentGraphs).where(
+		inArray(
+			schema.agentGraphs.id,
+			EXAMPLE_WORKFLOWS.map((example) => example.id),
+		),
+	);
 }
 
 // Row counts in creation order. Sequential, because a transaction has one
@@ -130,7 +138,10 @@ describePostgres("bootstrapInstallation", () => {
 
 			const before = await counts(db);
 			const second = await bootstrapInstallation(db, input);
-			expect(second).toEqual({ owner: "skipped", ignoredOwnerEmail: null });
+			expect(second).toMatchObject({
+				owner: "skipped",
+				ignoredOwnerEmail: null,
+			});
 			expect(await counts(db)).toEqual(before);
 			const organizationWorkflows = await db
 				.select()
@@ -138,7 +149,7 @@ describePostgres("bootstrapInstallation", () => {
 				.where(
 					eq(schema.agentGraphs.organizationId, first.organizationId as string),
 				);
-			expect(organizationWorkflows).toHaveLength(1);
+			expect(organizationWorkflows).toHaveLength(1 + EXAMPLE_WORKFLOWS.length);
 		});
 	});
 
@@ -161,7 +172,10 @@ describePostgres("bootstrapInstallation", () => {
 			const before = await counts(db);
 
 			const result = await bootstrapInstallation(db, {});
-			expect(result).toEqual({ owner: "skipped", ignoredOwnerEmail: null });
+			expect(result).toMatchObject({
+				owner: "skipped",
+				ignoredOwnerEmail: null,
+			});
 			expect(await counts(db)).toEqual(before);
 		});
 	});
@@ -180,7 +194,7 @@ describePostgres("bootstrapInstallation", () => {
 				ownerEmail: otherEmail,
 				organizationName: "Other Org",
 			});
-			expect(result).toEqual({
+			expect(result).toMatchObject({
 				owner: "skipped",
 				ignoredOwnerEmail: otherEmail.toLowerCase(),
 			});

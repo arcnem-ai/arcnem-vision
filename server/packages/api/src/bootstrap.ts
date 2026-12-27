@@ -4,7 +4,8 @@ import { bootstrapInstallation } from "@/lib/installation-bootstrap";
 // `bun run bootstrap`: prepares a deployment after migrations. While the
 // database has no owner it requires BOOTSTRAP_OWNER_EMAIL and
 // BOOTSTRAP_ORGANIZATION_NAME to create the first one; once an owner exists the
-// settings are optional and ignored.
+// settings are optional and ignored. Every run also adds the example workflows
+// that are missing; it never changes an existing one.
 const result = await bootstrapInstallation(getDB(), {
 	ownerEmail: process.env.BOOTSTRAP_OWNER_EMAIL,
 	organizationName: process.env.BOOTSTRAP_ORGANIZATION_NAME,
@@ -29,5 +30,8 @@ if (result.owner === "skipped") {
 	if (result.starterWorkflowId) {
 		console.log(`Created the starter workflow ${result.starterWorkflowId}.`);
 	}
+}
+for (const name of result.addedExamples) {
+	console.log(`Added the example workflow "${name}".`);
 }
 process.exit(0);

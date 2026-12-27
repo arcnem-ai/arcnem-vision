@@ -1,4 +1,5 @@
 import { schema } from "@arcnem-vision/db";
+import { insertWorkflowGraphFromSnapshot } from "@arcnem-vision/db/workflow-graph";
 import {
 	buildWorkflowNameFromTemplate,
 	createWorkflowFromTemplateInputSchema,
@@ -15,7 +16,6 @@ import { loadDashboardCatalog } from "@/lib/dashboard-state/catalog";
 import { readValidatedBody } from "@/lib/request-validation";
 import { ServiceError } from "@/lib/service-error";
 import { generateWorkflowDraftFromDescription } from "@/lib/workflow-draft-generator";
-import { insertWorkflowGraphFromSnapshot } from "@/lib/workflow-graph-persistence";
 import { createWorkflow, updateWorkflow } from "@/lib/workflow-operations";
 import { buildWorkflowTemplateAccessCondition } from "@/lib/workflow-template-access";
 import type { HonoServerContext } from "@/types/serverContext";
