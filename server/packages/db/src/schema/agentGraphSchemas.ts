@@ -231,7 +231,10 @@ export const agentGraphRuns = pgTable(
 		initialState: jsonb("initial_state"),
 		finalState: jsonb("final_state"),
 		error: text(),
+		// When the run was accepted. A run can wait long before its graph starts.
 		startedAt: timestamp("started_at").defaultNow().notNull(),
+		// When the graph first started; null while the run is queued.
+		runningAt: timestamp("running_at"),
 		finishedAt: timestamp("finished_at"),
 	},
 	(t) => [

@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0017` before you start the new API and agents.
+- Apply the migrations `0017` to `0018` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
