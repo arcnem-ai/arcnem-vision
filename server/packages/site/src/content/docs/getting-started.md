@@ -74,9 +74,9 @@ Because `server/packages/api/.env.example` enables `API_DEBUG=true`, the dashboa
 
 1. Open the dashboard at `http://localhost:3001`.
 2. In **Keys**, inspect seeded workflow keys, service keys, and their attached workflows.
-3. In **Workflows**, browse templates, click **Generate with AI**, or open a graph in the canvas.
+3. In **Workflows**, click **New workflow** to start from a template or with **Generate with AI**, or click **Edit** to open a graph in the canvas.
 4. In **Pictures**, inspect seeded documents or upload a new one from the dashboard.
-5. In **Runs**, open a run and inspect its initial state, per-step deltas, final state, timing, and errors.
+5. In **Runs**, open a run and inspect its steps, first state, final state, timing, and errors.
 
 ## 5. Exercise the two ingestion paths
 
@@ -97,10 +97,10 @@ Then upload to the returned S3 URL and call `/api/uploads/ack`. That acknowledge
 
 In **Pictures**:
 
-1. Click **Add From Dashboard**.
-2. Upload an image into a project.
-3. Open the saved document.
-4. Queue any saved workflow against it.
+1. Click **Add pictures** and choose one or more images.
+2. Choose the project, and under **Read with** the workflow that reads them.
+3. Click **Add and read**.
+4. Open a picture to see its result. **Run again** repeats the workflow, and the menu beside it runs another one.
 
 This path is useful for ad-hoc analysis, reruns, and operator-driven evaluation because the document is not tied to a workflow key by default.
 

@@ -58,7 +58,7 @@ Each question has a `name`, a `type`, and `instructions`. Names must be unique w
 }
 ```
 
-In the dashboard, click **+ Decision node**, pick a model from the list (it only shows decision models), set the input and output keys and the input mode, then add questions in the questions editor.
+In the dashboard, click **Decision** above the canvas, pick a model from the list (it only shows decision models), set the input and output keys and the input mode, then add questions in the questions editor.
 
 ## Question types
 

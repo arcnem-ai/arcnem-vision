@@ -1,7 +1,6 @@
 name: Images
 
-# Only changes that can break an image build on their own run this: Railway
-# builds the same images after each merge and keeps the old version if one fails.
+# Finds a broken image build before the merge, when a file that can break one changes.
 on:
   pull_request:
     branches:
