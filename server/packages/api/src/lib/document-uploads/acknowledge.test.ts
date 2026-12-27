@@ -18,6 +18,7 @@ function fakeStorage(
 	const layer = Layer.succeed(
 		UploadStorage,
 		UploadStorage.of({
+			copy: () => Effect.void,
 			stat,
 			delete: (objectKey) =>
 				options.failDelete

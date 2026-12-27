@@ -6,9 +6,12 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -95,4 +98,46 @@ func encodedPNG(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return data.Bytes()
+}
+
+func TestADownloadDoesNotFollowARedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the redirect was followed") }))
+	defer other.Close()
+	server := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer server.Close()
+	_, err := PrepareImageForService(context.Background(), server.URL+"/photo.png", PrepareOptions{})
+	if err == nil || !strings.Contains(err.Error(), "status=307") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// slowDecodes counts how many images of its made-up format decode at once.
+type slowDecodes struct{ now, most atomic.Int32 }
+
+func (s *slowDecodes) decode(io.Reader) (image.Image, error) {
+	now := s.now.Add(1)
+	defer s.now.Add(-1)
+	for most := s.most.Load(); now > most && !s.most.CompareAndSwap(most, now); most = s.most.Load() {
+	}
+	time.Sleep(5 * time.Millisecond)
+	return image.NewRGBA(image.Rect(0, 0, 4, 4)), nil
+}
+
+func TestImagesDecodeOneAtATime(t *testing.T) {
+	var decodes slowDecodes
+	image.RegisterFormat("slow", "SLOW", decodes.decode, func(io.Reader) (image.Config, error) {
+		return image.Config{Width: 4, Height: 4}, nil
+	})
+	var group sync.WaitGroup
+	for range 8 {
+		group.Go(func() {
+			if _, err := PrepareImageBytes([]byte("SLOW"), "image/slow", PrepareOptions{Reencode: true}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	if most := decodes.most.Load(); most != 1 {
+		t.Errorf("%d images decoded at once", most)
+	}
 }

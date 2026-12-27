@@ -38,6 +38,8 @@ const strict = (value: JSONValue, root: WorkflowNodeConfig = {}) => ({
 // Whether each config is refused comes from the validation of a save.
 const WORKER_CONFIGS: WorkflowNodeConfig[] = [
 	{},
+	{ max_iterations: 25 },
+	{ max_iterations: 26 },
 	{ output_schema: {} },
 	{ output_schema: { type: "" } },
 	{ output_schema: { type: "array" } },

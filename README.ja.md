@@ -204,7 +204,7 @@ curl -X POST http://localhost:3000/api/uploads/presign \
   -d '{"contentType":"image/png","size":12345}'
 
 # 2. ストレージへ直接アップロード
-curl -X PUT "${UPLOAD_URL}" --data-binary @photo.png
+curl -X PUT "${UPLOAD_URL}" -H "Content-Type: image/png" --data-binary @photo.png
 
 # 3. アップロードを確定
 curl -X POST http://localhost:3000/api/uploads/ack \

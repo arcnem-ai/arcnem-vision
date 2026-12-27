@@ -66,6 +66,9 @@ const PROPERTY_KEYWORDS: Record<string, Keyword> = {
 	uniqueItems: boolean,
 };
 
+/** The agents' maxNodeIterations in run_limits.go. They run a higher one with this. */
+export const MAX_NODE_ITERATIONS = 25;
+
 type AgentNode = {
 	nodeKey: string;
 	nodeType: string;
@@ -76,6 +79,11 @@ type AgentNode = {
 export function validateAgentRules(nodes: AgentNode[]) {
 	const supervisorByMember = new Map<string, string>();
 	for (const { nodeKey, nodeType, config } of nodes) {
+		if (Number(config.max_iterations) > MAX_NODE_ITERATIONS) {
+			throw new Error(
+				`Node "${nodeKey}" max_iterations must be ${MAX_NODE_ITERATIONS} or less.`,
+			);
+		}
 		if (nodeType === "worker") validateWorkerOutput(nodeKey, config);
 		if (nodeType !== "supervisor") continue;
 		for (const member of config.members as string[]) {

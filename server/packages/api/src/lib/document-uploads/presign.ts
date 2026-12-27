@@ -1,7 +1,8 @@
 import { schema } from "@arcnem-vision/db";
 import type { PGDB } from "@arcnem-vision/db/server";
-import type { S3Client } from "bun";
+import { presignUpload } from "@/clients/s3";
 import {
+	INCOMING_PREFIX,
 	MAX_UPLOAD_SIZE_BYTES,
 	MIME_TYPE_TO_EXTENSION,
 	PRESIGN_EXPIRES_IN_SECONDS,
@@ -25,22 +26,23 @@ const buildObjectKey = (
 
 export const issuePresignedUpload = async ({
 	dbClient,
-	s3Client,
 	target,
 	contentType,
+	size,
 	documentVisibility,
 }: {
 	dbClient: PGDB;
-	s3Client: S3Client;
 	target: UploadTarget;
 	contentType: string;
+	size: number;
 	documentVisibility: "private" | "org" | "public";
 }) => {
 	const objectKey = buildObjectKey(target, contentType);
-	const uploadUrl = s3Client.presign(objectKey, {
-		method: "PUT",
-		expiresIn: PRESIGN_EXPIRES_IN_SECONDS,
-	});
+	const uploadUrl = await presignUpload(
+		`${INCOMING_PREFIX}${objectKey}`,
+		{ contentType, size },
+		PRESIGN_EXPIRES_IN_SECONDS,
+	);
 
 	const [presignedUpload] = await dbClient
 		.insert(presignedUploads)

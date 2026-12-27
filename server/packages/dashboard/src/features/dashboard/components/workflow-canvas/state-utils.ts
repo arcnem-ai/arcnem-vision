@@ -2,6 +2,7 @@ import {
 	findUnfitModelNode,
 	getCompatibleDecisionModels,
 	getCompatibleWorkerModels,
+	MAX_NODE_ITERATIONS,
 	normalizeGraphData,
 } from "@arcnem-vision/shared";
 import type {
@@ -72,9 +73,9 @@ export function validateCanvasGraph({
 			config.max_iterations != null &&
 			(!Number.isInteger(config.max_iterations) ||
 				Number(config.max_iterations) < 1 ||
-				Number(config.max_iterations) > 100)
+				Number(config.max_iterations) > MAX_NODE_ITERATIONS)
 		) {
-			return `Worker ${nodeKey} max_iterations must be between 1 and 100.`;
+			return `Worker ${nodeKey} max_iterations must be between 1 and ${MAX_NODE_ITERATIONS}.`;
 		}
 		if (
 			nodeType === "supervisor" &&

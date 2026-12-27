@@ -31,6 +31,7 @@ func parseSupervisorConfig(snapshotNode *SnapshotNode) (supervisorConfig, error)
 	if cfg.MaxIterations <= 0 {
 		cfg.MaxIterations = defaultSupervisorMaxIterations
 	}
+	cfg.MaxIterations = min(cfg.MaxIterations, maxNodeIterations)
 	return cfg, nil
 }
 

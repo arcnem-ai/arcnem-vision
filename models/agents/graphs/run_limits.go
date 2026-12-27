@@ -21,6 +21,11 @@ const (
 	// supervisor and its members do not count; max_iterations limits those.
 	maxRunSteps = 200
 
+	// maxNodeIterations is the highest max_iterations that counts. A save refuses
+	// more (MAX_NODE_ITERATIONS in server/packages/shared); a workflow that was
+	// stored with more runs with this limit.
+	maxNodeIterations = 25
+
 	// nodeTimeLimit is how long one execution of a node may take. Supervisors and
 	// their members have shorter limits.
 	nodeTimeLimit = 15 * time.Minute

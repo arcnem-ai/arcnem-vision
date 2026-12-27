@@ -56,6 +56,7 @@ export const parsePresignRequestBody = (
 
 	return {
 		contentType: normalizedContentType,
+		size: parsedSize,
 		visibility: visibility as ParsedPresignRequest["visibility"],
 	};
 };

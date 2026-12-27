@@ -30,6 +30,9 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - To hear about failing workflows in Sentry, set the new, optional `SENTRY_DSN` on the agents. The agents refuse to start with a DSN that cannot be read.
 - Migration `0026` adds the optional inputs `model_provider`, `model_name` and `model_version` to the stored schemas of the four embedding tools. It changes no workflow. Deploy the MCP service before a workflow uses them.
 - To use Gemini embeddings, set `GEMINI_API_KEY` on the MCP service and run `bun run bootstrap`, which adds the model to the catalog.
+- **Uploads need the declared size and type (breaking for some clients).** The `PUT` to an upload link must send the `Content-Type` and the number of bytes that were declared at presign. An upload that is in progress while the API deploys must start again.
+- **Old unconfirmed uploads are deleted.** After the agents deploy, an hourly job deletes uploads that were not acknowledged within 24 hours, also those from before. The storage key of the agents must be allowed to list and delete objects. Confirmed pictures stay.
+- **Lower limits.** A picture of more than 50 megapixels is refused, and a stored workflow with `max_iterations` above 25 runs with 25. The editor refuses a higher number on the next save.
 
 ### Added
 
@@ -90,6 +93,10 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - In Tilt, `db_generate` runs only when you start it. `db_migrate` still runs at startup.
 - **The editor, sign-in and setup have the new look.** The buttons for new nodes are above the canvas, and one panel shows the selected node or the workflow. Pages that do not exist, fail or load say so in one sentence.
 - `GET /api/dashboard/runs?workflowId=<workflowId>` lists every run of the workflow when `reason` is left out.
+- **Uploads are fixed once they are confirmed.** A link stores only the declared size and type. Acknowledgement moves the file to a place that the link cannot write.
+- **Runs open only their own pictures.** The agents sign the address from the document. `initialState` does not set the run's documents, picture address, messages or turn count, and redirects are not followed.
+- **Pictures fit the memory.** A picture is measured before it is decoded, may have up to 50 megapixels, and each service decodes one at a time.
+- **A workflow has a highest number of steps.** `max_iterations` is at most 25.
 
 ### Removed
 

@@ -73,6 +73,28 @@ func (s *toolService) start(t *testing.T) *clients.MCPClient {
 // toolScope allows the calls on one document.
 func toolScope(t *testing.T) context.Context {
 	t.Helper()
+	return documentScope(t, nil)
+}
+
+// imageRun is a run on one picture that the server at storageURL returns. It
+// also returns the picture's link as the run's state holds it.
+func imageRun(t *testing.T, storageURL string) (context.Context, string) {
+	t.Helper()
+	for key, value := range map[string]string{
+		"S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test", "S3_BUCKET": "bucket",
+		"S3_ENDPOINT": storageURL, "S3_REGION": "auto", "S3_USE_PATH_STYLE": "true",
+	} {
+		t.Setenv(key, value)
+	}
+	s3Client, err := clients.NewS3Client(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return documentScope(t, s3Client), storageURL + "/bucket/photo.jpg?" + testSignature
+}
+
+func documentScope(t *testing.T, s3Client *clients.S3Client) context.Context {
+	t.Helper()
 	db, err := gorm.Open(gormtests.DummyDialector{}, &gorm.Config{DryRun: true})
 	if err != nil {
 		t.Fatal(err)
@@ -81,11 +103,13 @@ func toolScope(t *testing.T) context.Context {
 		rows := reflect.ValueOf(tx.Statement.Dest).Elem()
 		row := reflect.New(rows.Type().Elem()).Elem()
 		row.FieldByName("DocumentID").SetString("document")
+		row.FieldByName("Bucket").SetString("bucket")
+		row.FieldByName("ObjectKey").SetString("photo.jpg")
 		rows.Set(reflect.Append(rows, row))
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return clients.ContextWithMCPExecutionScope(context.Background(), db, nil, "org", "project", []string{"document"})
+	return clients.ContextWithMCPExecutionScope(context.Background(), db, s3Client, "org", "project", []string{"document"})
 }
 
 func toolSnapshot(edges ...[2]string) *Snapshot {

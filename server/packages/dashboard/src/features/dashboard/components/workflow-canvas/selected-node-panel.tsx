@@ -3,6 +3,7 @@ import {
 	getCompatibleDecisionModels,
 	getFittingWorkerModels,
 	isJevDecisionModel,
+	MAX_NODE_ITERATIONS,
 } from "@arcnem-vision/shared";
 import { Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -492,6 +493,8 @@ export function SelectedNodePanel({
 						<Input
 							id="canvas-node-max-iterations"
 							type="number"
+							min={1}
+							max={MAX_NODE_ITERATIONS}
 							value={
 								typeof config.max_iterations === "number"
 									? Math.max(1, Math.round(config.max_iterations))
@@ -499,9 +502,9 @@ export function SelectedNodePanel({
 							}
 							onChange={(event) =>
 								updateConfig({
-									max_iterations: Math.max(
-										1,
-										Math.round(Number(event.target.value) || 1),
+									max_iterations: Math.min(
+										MAX_NODE_ITERATIONS,
+										Math.max(1, Math.round(Number(event.target.value) || 1)),
 									),
 								})
 							}

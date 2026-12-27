@@ -5,18 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"net/url"
-	"path"
 	"strings"
 
+	"github.com/arcnem-ai/arcnem-vision/models/agents/clients"
 	"github.com/arcnem-ai/arcnem-vision/models/shared/imageutil"
 	"github.com/tmc/langchaingo/llms"
 )
 
 const (
-	serviceImageMaxBytes         = 8 * 1024 * 1024
-	serviceImageMaxDimension     = 2048
-	serviceImageMaxDownloadBytes = 128 * 1024 * 1024
+	serviceImageMaxBytes     = 8 * 1024 * 1024
+	serviceImageMaxDimension = 2048
 )
 
 type nodeInputConfig struct {
@@ -39,10 +37,19 @@ func buildHumanInputMessage(ctx context.Context, input string, cfg nodeInputConf
 		prompt = defaultPrompt
 	}
 
-	if mode == "image_url" || (mode == "" && looksLikeImageURL(input)) {
+	// Without a mode, the input is an image when it is the link of one of the run's
+	// pictures. Any other link is text.
+	isImage := mode == "image_url"
+	if mode == "" {
+		var err error
+		if _, isImage, err = clients.SignRunImage(ctx, input); err != nil {
+			return llms.MessageContent{}, err
+		}
+	}
+	if isImage {
 		parts := make([]llms.ContentPart, 0, 2)
-		if rawInput := strings.TrimSpace(input); rawInput != "" {
-			dataURL, err := prepareImageDataURL(ctx, rawInput)
+		if strings.TrimSpace(input) != "" {
+			dataURL, err := prepareImageDataURL(ctx, input)
 			if err != nil {
 				return llms.MessageContent{}, err
 			}
@@ -76,14 +83,21 @@ func buildHumanInputMessage(ctx context.Context, input string, cfg nodeInputConf
 	}, nil
 }
 
-// prepareImageDataURL downloads, resizes and encodes an image URL with the
-// service limits, because presigned and local storage URLs are not public.
-func prepareImageDataURL(ctx context.Context, rawInput string) (string, error) {
-	prepared, err := imageutil.PrepareImageForService(ctx, rawInput, imageutil.PrepareOptions{
-		MaxBytes:         serviceImageMaxBytes,
-		MaxDimension:     serviceImageMaxDimension,
-		MaxDownloadBytes: serviceImageMaxDownloadBytes,
-		Upright:          true,
+// prepareImageDataURL downloads, resizes and encodes the picture of the run that
+// link names, with the service limits. State can hold any link, so only the
+// address that is signed here is opened.
+func prepareImageDataURL(ctx context.Context, link string) (string, error) {
+	imageURL, found, err := clients.SignRunImage(ctx, link)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", fmt.Errorf("the image input is not a picture of this run")
+	}
+	prepared, err := imageutil.PrepareImageForService(ctx, imageURL, imageutil.PrepareOptions{
+		MaxBytes:     serviceImageMaxBytes,
+		MaxDimension: serviceImageMaxDimension,
+		Upright:      true,
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to optimize image input: %w", err)
@@ -104,29 +118,4 @@ func prepareImageDataURL(ctx context.Context, rawInput string) (string, error) {
 		prepared.OriginalContentType,
 	)
 	return dataURL, nil
-}
-
-func looksLikeImageURL(value string) bool {
-	raw := strings.TrimSpace(value)
-	if raw == "" {
-		return false
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return false
-	}
-
-	if strings.Contains(strings.ToLower(u.RawQuery), "x-amz-signature=") {
-		return true
-	}
-	ext := strings.ToLower(path.Ext(u.Path))
-	switch ext {
-	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tiff", ".heic":
-		return true
-	default:
-		return false
-	}
 }

@@ -10,9 +10,8 @@ import (
 )
 
 const (
-	imageMaxBytes         = 8 * 1024 * 1024
-	imageMaxDimension     = 2048
-	imageMaxDownloadBytes = 128 * 1024 * 1024
+	imageMaxBytes     = 8 * 1024 * 1024
+	imageMaxDimension = 2048
 )
 
 // Image is a prepared image. Name labels it at the provider and in logs.
@@ -32,10 +31,9 @@ type Image struct {
 func PrepareImage(ctx context.Context, name string, imageURL string) (Image, error) {
 	startedAt := time.Now()
 	prepared, err := imageutil.PrepareImageForService(ctx, imageURL, imageutil.PrepareOptions{
-		MaxBytes:         imageMaxBytes,
-		MaxDimension:     imageMaxDimension,
-		MaxDownloadBytes: imageMaxDownloadBytes,
-		Upright:          true,
+		MaxBytes:     imageMaxBytes,
+		MaxDimension: imageMaxDimension,
+		Upright:      true,
 	})
 	if err != nil {
 		return Image{}, fmt.Errorf("failed to prepare the image after %d ms: %w", time.Since(startedAt).Milliseconds(), err)

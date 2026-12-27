@@ -252,8 +252,8 @@ func TestBuildDecisionNodeImageInputSendsDataURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildDecisionNode returned error: %v", err)
 	}
-	signedURL := server.URL + "/image.png?X-Amz-Signature=secret"
-	delta, err := built.Fn(context.Background(), map[string]any{"temp_url": signedURL})
+	ctx, link := imageRun(t, server.URL)
+	delta, err := built.Fn(ctx, map[string]any{"temp_url": link})
 	if err != nil {
 		t.Fatalf("decision node returned error: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestBuildDecisionNodeImageInputSendsDataURL(t *testing.T) {
 		t.Fatalf("expected a data URL, got %.40q", decider.requests[0].ImageDataURL)
 	}
 	provenanceJSON, _ := json.Marshal(delta[decisionProvenanceStateKey("quality_gate")])
-	if strings.Contains(string(provenanceJSON), "secret") || strings.Contains(string(provenanceJSON), "data:image") {
+	if strings.Contains(string(provenanceJSON), "X-Amz-") || strings.Contains(string(provenanceJSON), "data:image") {
 		t.Fatalf("provenance leaked input: %s", provenanceJSON)
 	}
 }

@@ -88,11 +88,7 @@ func invokeWorkflowGraph(
 		return graphs.FailedRun(err), nil
 	}
 
-	initialState := make(map[string]any, len(input.InitialState)+4)
-	for key, value := range input.InitialState {
-		initialState[key] = value
-	}
-
+	initialState := graphs.CallerState(input.InitialState)
 	initialState["document_ids"] = documentIDs
 	initialState["documents"] = documents
 	if input.Scope != nil {

@@ -2,6 +2,7 @@ import type { PGDB } from "@arcnem-vision/db/server";
 import type { S3Client } from "bun";
 import { Context, Data, type Duration, Effect, Layer } from "effect";
 import type { Inngest } from "inngest";
+import { copyObject } from "@/clients/s3";
 
 // The outside systems an upload acknowledgement talks to. Routes supply the
 // live clients from the Hono context; tests supply small substitutes.
@@ -17,8 +18,10 @@ export class ObjectNotFound extends Data.TaggedError("ObjectNotFound")<{
 	objectKey: string;
 }> {}
 
+type StorageOperation = "copy" | "stat" | "delete";
+
 export class StorageFailed extends Data.TaggedError("StorageFailed")<{
-	operation: "stat" | "delete";
+	operation: StorageOperation;
 	objectKey: string;
 	cause: unknown;
 }> {}
@@ -44,7 +47,7 @@ export type UploadEvent = {
 export const STORAGE_TIMEOUT = "10 seconds";
 
 const withStorageTimeout =
-	(operation: "stat" | "delete", objectKey: string, timeout: Duration.Input) =>
+	(operation: StorageOperation, objectKey: string, timeout: Duration.Input) =>
 	<A, E>(effect: Effect.Effect<A, E>) =>
 		Effect.timeoutOrElse(effect, {
 			duration: timeout,
@@ -60,9 +63,24 @@ const withStorageTimeout =
 				),
 		});
 
+// A missing object is reported as NoSuchKey; any other failure means storage
+// itself could not answer.
+const readFailure = (
+	operation: StorageOperation,
+	objectKey: string,
+	cause: unknown,
+) =>
+	(cause as { code?: string } | null)?.code === "NoSuchKey"
+		? new ObjectNotFound({ objectKey })
+		: new StorageFailed({ operation, objectKey, cause });
+
 export class UploadStorage extends Context.Service<
 	UploadStorage,
 	{
+		copy(
+			from: string,
+			to: string,
+		): Effect.Effect<void, ObjectNotFound | StorageFailed>;
 		stat(
 			objectKey: string,
 		): Effect.Effect<StoredObjectStats, ObjectNotFound | StorageFailed>;
@@ -76,15 +94,15 @@ export class UploadStorage extends Context.Service<
 		return Layer.succeed(
 			UploadStorage,
 			UploadStorage.of({
+				copy: (from, to) =>
+					Effect.tryPromise({
+						try: (signal) => copyObject(from, to, signal),
+						catch: (cause) => readFailure("copy", from, cause),
+					}).pipe(withStorageTimeout("copy", from, timeout)),
 				stat: (objectKey) =>
 					Effect.tryPromise({
 						try: () => client.stat(objectKey),
-						// Bun reports a missing object as NoSuchKey; any other failure
-						// means storage itself could not answer.
-						catch: (cause) =>
-							(cause as { code?: string } | null)?.code === "NoSuchKey"
-								? new ObjectNotFound({ objectKey })
-								: new StorageFailed({ operation: "stat", objectKey, cause }),
+						catch: (cause) => readFailure("stat", objectKey, cause),
 					}).pipe(withStorageTimeout("stat", objectKey, timeout)),
 				delete: (objectKey) =>
 					Effect.tryPromise({

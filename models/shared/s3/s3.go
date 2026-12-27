@@ -158,3 +158,37 @@ func (c *S3Client) UploadBytes(ctx context.Context, bucket string, key string, d
 		LastModifiedAt: time.Now().UTC(),
 	}, nil
 }
+
+// Delete removes an object. An object that does not exist is no error.
+func (c *S3Client) Delete(ctx context.Context, bucket string, key string) error {
+	if _, err := c.s3Client.DeleteObject(ctx, &awss3.DeleteObjectInput{Bucket: &bucket, Key: &key}); err != nil {
+		return fmt.Errorf("DeleteObject bucket=%s key=%s: %w", bucket, key, err)
+	}
+	return nil
+}
+
+// DeleteOlderThan removes up to limit objects under prefix that were written
+// before the given time, and returns how many.
+func (c *S3Client) DeleteOlderThan(ctx context.Context, prefix string, before time.Time, limit int) (int, error) {
+	deleted := 0
+	pages := awss3.NewListObjectsV2Paginator(c.s3Client, &awss3.ListObjectsV2Input{Bucket: &c.config.BucketName, Prefix: &prefix})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return deleted, fmt.Errorf("ListObjectsV2 bucket=%s prefix=%s: %w", c.config.BucketName, prefix, err)
+		}
+		for _, object := range page.Contents {
+			if object.Key == nil || object.LastModified == nil || !object.LastModified.Before(before) {
+				continue
+			}
+			if deleted == limit {
+				return deleted, nil
+			}
+			if err := c.Delete(ctx, c.config.BucketName, *object.Key); err != nil {
+				return deleted, err
+			}
+			deleted++
+		}
+	}
+	return deleted, nil
+}

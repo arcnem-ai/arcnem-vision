@@ -102,7 +102,7 @@ func TestMaxIterationsLimitsTheToolCallsOfAWorker(t *testing.T) {
 		`{"max_iterations":0}`:  defaultWorkerMaxIterations,
 		`{"max_iterations":1}`:  1,
 		`{"max_iterations":6}`:  6,
-		`{"max_iterations":40}`: 40,
+		`{"max_iterations":40}`: maxNodeIterations,
 	} {
 		t.Run(config, func(t *testing.T) {
 			_, maxIterations, opts, err := parseWorkerConfig(&SnapshotNode{Node: &dbmodels.AgentGraphNode{NodeKey: "work", Config: config}})

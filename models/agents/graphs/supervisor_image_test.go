@@ -106,9 +106,8 @@ func TestSupervisorRunWithLargeImageKeepsImageOutOfState(t *testing.T) {
 	tracer.AddHook(recorder)
 	runnable.SetTracer(tracer)
 
-	outcome := GraphRunOutcome(runnable.Invoke(context.Background(), map[string]any{
-		"temp_url": server.URL + "/bucket/photo.jpg?" + testSignature,
-	}))
+	ctx, link := imageRun(t, server.URL)
+	outcome := GraphRunOutcome(runnable.Invoke(ctx, map[string]any{"temp_url": link}))
 	if outcome.Status != "completed" {
 		t.Fatalf("run %s: %s", outcome.Status, outcome.Error)
 	}
