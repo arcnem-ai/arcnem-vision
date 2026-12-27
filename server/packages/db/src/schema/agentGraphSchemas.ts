@@ -230,6 +230,11 @@ export const agentGraphRuns = pgTable(
 		index("agent_graph_runs_graph_id_idx").on(t.agentGraphId),
 		index("agent_graph_runs_project_id_idx").on(t.projectId),
 		index("agent_graph_runs_status_idx").on(t.status),
+		// The runs of a document. A service execution names its documents in scope, and
+		// an upload run in document_id.
+		index("agent_graph_runs_document_id_idx").on(
+			sql`coalesce(${t.initialState} #>> '{scope,documentIds,0}', ${t.initialState} ->> 'document_id')`,
+		),
 		uniqueIndex("agent_graph_runs_api_key_idempotency_key_uidx")
 			.on(t.apiKeyId, t.idempotencyKey)
 			.where(sql`${t.idempotencyKey} is not null`),

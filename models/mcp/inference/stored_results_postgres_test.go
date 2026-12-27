@@ -257,6 +257,7 @@ func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts,
 	exec("CREATE TABLE document_ocr_results" + id + "document_id uuid, model_id uuid, input jsonb, text text, avg_confidence int, result jsonb" + times)
 	exec("CREATE TABLE document_embeddings" + id + "document_id uuid, model_id uuid, embedding_dim int, embedding text, UNIQUE (document_id, model_id, embedding_dim)" + times)
 	exec("CREATE TABLE document_description_embeddings" + id + "document_description_id uuid, model_id uuid, embedding_dim int, embedding text, UNIQUE (document_description_id, model_id, embedding_dim)" + times)
+	exec("CREATE TABLE agent_graph_runs (id uuid PRIMARY KEY)")
 	exec("CREATE TABLE document_descriptions" + id + "document_id uuid)")
 	exec("INSERT INTO document_descriptions (id, document_id) VALUES (?, ?)", testDescriptionID, testDocumentID)
 	for _, statement := range toolMigrations(t) {
@@ -265,7 +266,7 @@ func newToolsDatabase(t *testing.T) (*gorm.DB, func(string, ...any), *fakeHosts,
 	return db, exec, hosts, serverURL
 }
 
-var toolStatement = regexp.MustCompile(`"document_(ocr_results|segmentations)".*"idempotency_key"|CREATE TABLE "model_inference_calls"`)
+var toolStatement = regexp.MustCompile(`"document_(ocr_results|segmentations)".*"idempotency_key"|ALTER TABLE "document_(ocr_results|segmentations)" ADD (COLUMN|CONSTRAINT "[a-z_]*agent_graph_run_id)|CREATE TABLE "model_inference_calls"`)
 
 // toolMigrations returns the statements of the repository's migrations that keep a
 // repeated call from writing twice and that make the table of the calls, so the
@@ -283,7 +284,8 @@ func toolMigrations(t *testing.T) (statements []string) {
 		}
 		for statement := range strings.SplitSeq(string(content), "--> statement-breakpoint") {
 			if toolStatement.MatchString(statement) {
-				statements = append(statements, statement)
+				// The search path leads to the tables of the test, not to the real ones.
+				statements = append(statements, strings.ReplaceAll(statement, `"public".`, ""))
 			}
 		}
 	}

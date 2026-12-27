@@ -340,6 +340,35 @@ Each segmentation result includes:
 - `prompt`
 - nested derived `document` data when a segmented image was stored
 
+### Read what was found, and where
+
+```http
+GET /api/dashboard/documents/:id/findings
+```
+
+`results` has one entry for each segmentation and OCR result of the document, newest first, at most 50. Add `?runId=` for the results of one workflow run. Each entry has:
+
+- `source`: `segmentation` or `ocr`
+- `id`, `runId`, `modelLabel` and `createdAt`; `runId` and `modelLabel` are `null` when they are not known
+- `findings`: what was found, or `null` when the places are not known, as in results stored before this field existed. An empty list means that nothing was found.
+
+A finding has the same shape for every model:
+
+```json
+{
+  "kind": "text",
+  "label": "Section-header",
+  "text": "Directions",
+  "confidence": 0.56,
+  "box": [0.35, 0.401, 0.413, 0.418]
+}
+```
+
+- `kind`: `area` for a thing, `text` for something that was read
+- `label`: the name of the thing, or the kind of a text block
+- `confidence`: from 0 to 1, or `null` when the model gives none
+- `box`: `[xMin, yMin, xMax, yMax]` as fractions of the upright picture, from its top left corner, or `null`
+
 ## Grounded Collection Chat
 
 ```http

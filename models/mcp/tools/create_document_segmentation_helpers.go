@@ -3,10 +3,12 @@ package tools
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/arcnem-ai/arcnem-vision/models/mcp/inference"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -26,6 +28,20 @@ func marshalJSON(value any) (string, error) {
 		return "", err
 	}
 	return string(body), nil
+}
+
+// findingsColumn is null when the places are not known. Findings never stop a
+// result from being saved, so an error is only logged.
+func findingsColumn(findings []inference.Finding, image inference.Image) *string {
+	if findings == nil || image.Turned {
+		return nil
+	}
+	encoded, err := marshalJSON(findings)
+	if err != nil {
+		log.Printf("findings not stored image=%s err=%v", image.Name, err)
+		return nil
+	}
+	return &encoded
 }
 
 func normalizeDerivedImageContentType(contentType string, data []byte) string {

@@ -45,7 +45,10 @@ type PrepareOptions struct {
 	MaxDimension int
 	// Reencode writes a new JPEG even when the image is within the limits, for a
 	// service that does not accept its format or ignores its EXIF orientation.
-	Reencode         bool
+	Reencode bool
+	// Upright writes a new JPEG when the EXIF orientation turns the image. A model may
+	// ignore the orientation, and its coordinates then do not fit what a viewer shows.
+	Upright          bool
 	MaxDownloadBytes int
 	MinDimension     int
 	ScaleStep        float64
@@ -66,6 +69,8 @@ type PreparedImage struct {
 	FinalHeight         int
 	OriginalContentType string
 	Reencoded           bool
+	// Turned is true when the EXIF orientation still turns the pixels in Data.
+	Turned bool
 }
 
 func (p *PreparedImage) DataURL() string {
@@ -116,6 +121,8 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 	}
 
 	oversized := max(originalWidth, originalHeight) > opts.MaxDimension
+	orientation := JPEGOrientation(data)
+	turned := opts.Upright && orientation != 1
 	unchanged := &PreparedImage{
 		Data:                cloneBytes(data),
 		MIMEType:            mimeType,
@@ -127,9 +134,10 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 		FinalHeight:         originalHeight,
 		OriginalContentType: mimeType,
 		Reencoded:           false,
+		Turned:              orientation != 1,
 	}
 	mayPass := len(data) <= opts.MaxBytes && !opts.Reencode
-	if mayPass && !oversized {
+	if mayPass && !oversized && !turned {
 		return unchanged, nil
 	}
 
@@ -150,7 +158,6 @@ func PrepareImageBytes(data []byte, contentType string, options PrepareOptions) 
 	// The new JPEG has no EXIF, so the pixels themselves must be upright. All
 	// sizes below are upright ones; the pixels are turned after they are scaled,
 	// because a full-size RGBA copy of a phone photo takes hundreds of megabytes.
-	orientation := JPEGOrientation(data)
 	bounds := img.Bounds()
 	srcW, srcH := uprightSize(bounds.Dx(), bounds.Dy(), orientation)
 	if srcW == 0 || srcH == 0 {

@@ -96,7 +96,8 @@ func sam3Segmentation(ctx context.Context, output any, prompt string) (*Segmenta
 	}); err != nil {
 		return nil, fmt.Errorf("failed to read the masks: %w", err)
 	}
-	segmentation := &Segmentation{Result: MaskResult{Masks: masks}}
+	result := MaskResult{Masks: masks}
+	segmentation := &Segmentation{Result: result, Findings: result.findings()}
 	if len(pictures) == 0 {
 		return segmentation, nil
 	}

@@ -20,6 +20,11 @@ type Image struct {
 	Name     string
 	Data     []byte
 	MIMEType string
+	// Width and Height are 0 when the size cannot be read.
+	Width, Height int
+	// Turned is true for a photo that could not be made upright. Places in it do
+	// not fit what a viewer shows.
+	Turned bool
 }
 
 // PrepareImage downloads an image and fits it to what the models accept. Every
@@ -30,6 +35,7 @@ func PrepareImage(ctx context.Context, name string, imageURL string) (Image, err
 		MaxBytes:         imageMaxBytes,
 		MaxDimension:     imageMaxDimension,
 		MaxDownloadBytes: imageMaxDownloadBytes,
+		Upright:          true,
 	})
 	if err != nil {
 		return Image{}, fmt.Errorf("failed to prepare the image after %d ms: %w", time.Since(startedAt).Milliseconds(), err)
@@ -47,5 +53,9 @@ func PrepareImage(ctx context.Context, name string, imageURL string) (Image, err
 		prepared.OriginalContentType,
 		time.Since(startedAt).Milliseconds(),
 	)
-	return Image{Name: name, Data: prepared.Data, MIMEType: prepared.MIMEType}, nil
+	return Image{
+		Name: name, Data: prepared.Data, MIMEType: prepared.MIMEType,
+		Width: prepared.FinalWidth, Height: prepared.FinalHeight,
+		Turned: prepared.Turned,
+	}, nil
 }

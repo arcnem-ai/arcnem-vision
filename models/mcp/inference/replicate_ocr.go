@@ -33,6 +33,12 @@ func (r *replicateTextReader) ReadText(ctx context.Context, image Image, params 
 	if err != nil {
 		return nil, info, InvalidAnswer(err)
 	}
+	switch r.adapter {
+	case AdapterReplicateDeepseekMarkdown:
+		reading.Findings = deepseekFindings(output)
+	case AdapterReplicateDotsConfidence:
+		reading.Findings = dotsFindings(output, image)
+	}
 	reading.Input = input
 	return reading, info, nil
 }

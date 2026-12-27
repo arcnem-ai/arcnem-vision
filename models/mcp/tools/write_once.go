@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -57,13 +59,32 @@ func createOnce(db *gorm.DB, row any) error {
 	return nil
 }
 
+// saveWithRun saves again without the run when PostgreSQL refuses the row, because
+// the caller names the run and it may be unknown or no uuid. A result that a model
+// was paid for matters more than its link to a run.
+func saveWithRun(runID **string, save func() error) error {
+	err := save()
+	var refused *pgconn.PgError
+	if *runID == nil || !errors.As(err, &refused) {
+		return err
+	}
+	switch refused.Code {
+	case "23503", "22P02", "08P01": // no such run, no uuid, a NUL in it
+	default:
+		return err
+	}
+	log.Printf("saving a result without its run run_id=%q err=%v", **runID, err)
+	*runID = nil
+	return save()
+}
+
 func findStoredOCR(db *gorm.DB, documentID string, key *string) (*dbmodels.DocumentOcrResult, error) {
 	return findStored[dbmodels.DocumentOcrResult](db, "document_id", documentID, key)
 }
 
 // saveOCR stores a result once and returns the row that is stored.
 func saveOCR(db *gorm.DB, record *dbmodels.DocumentOcrResult) (*dbmodels.DocumentOcrResult, error) {
-	err := createOnce(db, record)
+	err := saveWithRun(&record.AgentGraphRunID, func() error { return createOnce(db, record) })
 	if errors.Is(err, errAlreadyStored) {
 		if stored, findErr := findStoredOCR(db, record.DocumentID, record.IdempotencyKey); findErr != nil || stored != nil {
 			return stored, findErr
@@ -95,14 +116,16 @@ func findStoredSegmentation(db *gorm.DB, documentID string, key *string) (*dbmod
 // mask if it has one, and returns the row that is stored. A mask without its
 // segmentation would show up as a document that somebody uploaded.
 func saveSegmentation(db *gorm.DB, record *dbmodels.DocumentSegmentation, mask *dbmodels.Document) (*dbmodels.DocumentSegmentation, error) {
-	err := db.Transaction(func(tx *gorm.DB) error {
-		if mask != nil {
-			if err := tx.Create(mask).Error; err != nil {
-				return fmt.Errorf("failed to create segmented document: %w", err)
+	err := saveWithRun(&record.AgentGraphRunID, func() error {
+		return db.Transaction(func(tx *gorm.DB) error {
+			if mask != nil {
+				if err := tx.Create(mask).Error; err != nil {
+					return fmt.Errorf("failed to create segmented document: %w", err)
+				}
+				record.SegmentedDocumentID = &mask.ID
 			}
-			record.SegmentedDocumentID = &mask.ID
-		}
-		return createOnce(tx, record)
+			return createOnce(tx, record)
+		})
 	})
 	if errors.Is(err, errAlreadyStored) {
 		if stored, findErr := findStoredSegmentation(db, record.SourceDocumentID, record.IdempotencyKey); findErr != nil || stored != nil {

@@ -151,8 +151,8 @@ The system persists both source documents and derived artifacts:
 - `document_descriptions`: saved textual descriptions
 - `document_embeddings`: image embeddings
 - `document_description_embeddings`: text embeddings
-- `document_ocr_results`: OCR text plus metadata and raw result payloads
-- `document_segmentations`: segmentation metadata plus links to derived segmented documents
+- `document_ocr_results`: OCR text plus metadata and raw result payloads, and what was read with its place in the picture
+- `document_segmentations`: segmentation metadata plus links to derived segmented documents, and what was found with its place in the picture
 - `model_inference_calls`: one row per call of an image model, with its time, attempts and status
 
 This matters because the platform is not just "run a model and throw away the result." It builds a persistent corpus that can be searched, inspected, and reused in later workflows.

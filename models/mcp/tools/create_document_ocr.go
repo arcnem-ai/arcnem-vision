@@ -70,12 +70,14 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			}
 
 			record = &dbmodels.DocumentOcrResult{
-				DocumentID:     input.DocumentID,
-				ModelID:        model.ID,
-				Input:          inputJSON,
-				Text:           reading.Text,
-				Result:         resultJSON,
-				IdempotencyKey: key,
+				DocumentID:      input.DocumentID,
+				ModelID:         model.ID,
+				Input:           inputJSON,
+				Text:            reading.Text,
+				Result:          resultJSON,
+				Findings:        findingsColumn(reading.Findings, image),
+				AgentGraphRunID: runStepOf(req).RunID,
+				IdempotencyKey:  key,
 			}
 			if reading.AvgConfidence != nil {
 				value := int32(*reading.AvgConfidence)

@@ -169,6 +169,13 @@
       "when": 1798099932691,
       "tag": "0023_model-inference-calls",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798134486049,
+      "tag": "0024_findings-with-places",
+      "breakpoints": true
     }
   ]
 }

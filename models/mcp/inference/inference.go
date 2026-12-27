@@ -35,6 +35,9 @@ type Segmentation struct {
 	Input map[string]any
 	// Result is a MaskResult, or the model's own answer from replicate_segmentation.
 	Result any
+	// Findings are the areas in Result. It is nil when their places are not known,
+	// and empty when the model found nothing.
+	Findings []Finding
 	// Overlay is the picture that the model drew, if it returns one.
 	Overlay *OverlayImage
 }
@@ -51,6 +54,8 @@ type TextReading struct {
 	// AvgConfidence is 0 to 100, or nil when the model gives none.
 	AvgConfidence *int
 	Raw           any
+	// Findings are the blocks of the text, or nil when the model gives no places.
+	Findings []Finding
 }
 
 // NewSegmenter builds the adapter named by the model row.

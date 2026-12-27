@@ -68,7 +68,7 @@ func (s *replicateSegmenter) segmentation(ctx context.Context, output any) (*Seg
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve segmentation result: %w", err)
 	}
-	segmentation := &Segmentation{Result: result}
+	segmentation := &Segmentation{Result: result, Findings: annotationFindings(result)}
 	if strings.TrimSpace(s.config.OutputImagePath) == "" {
 		return segmentation, nil
 	}

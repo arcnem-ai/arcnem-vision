@@ -128,3 +128,24 @@ func TestTurningAPhotoNeedsNoFullSizeCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestUprightOnlyChangesATurnedPhoto(t *testing.T) {
+	var plain bytes.Buffer
+	if err := jpeg.Encode(&plain, image.NewGray(image.Rect(0, 0, 64, 32)), nil); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := PrepareImageBytes(plain.Bytes(), "image/jpeg", PrepareOptions{Upright: true})
+	if err != nil || prepared.Reencoded || prepared.Turned || !bytes.Equal(prepared.Data, plain.Bytes()) {
+		t.Fatalf("an upright photo changed: %v", err)
+	}
+	turned := withOrientation(plain.Bytes(), binary.BigEndian, 6)
+	prepared, err = PrepareImageBytes(turned, "image/jpeg", PrepareOptions{Upright: true})
+	if err != nil || prepared.Turned || prepared.FinalWidth != 32 || prepared.FinalHeight != 64 || JPEGOrientation(prepared.Data) != 1 {
+		t.Fatalf("a turned photo is not upright: %+v %v", prepared, err)
+	}
+	// A photo that cannot be decoded still goes to the model, marked as turned.
+	cut := turned[:len(turned)-200]
+	if prepared, err = PrepareImageBytes(cut, "image/jpeg", PrepareOptions{Upright: true}); err != nil || prepared.Reencoded || !prepared.Turned {
+		t.Fatalf("a cut-off photo gave %+v %v", prepared, err)
+	}
+}

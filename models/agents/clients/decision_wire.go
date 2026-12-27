@@ -27,6 +27,9 @@ type decisionAnswer struct {
 	Score         *float64           `json:"score"`
 	Confidence    *float64           `json:"confidence"`
 	Probabilities map[string]float64 `json:"probabilities"`
+	// Reason is in neither API's documentation on 2026-12-24. An answer that has one
+	// keeps it.
+	Reason any `json:"reason"`
 }
 
 // orderedObject keeps the order of its fields. Jev leans toward the first
@@ -105,7 +108,7 @@ func mapDecisionAnswers(questions []DecisionQuestion, answers map[string]decisio
 	// answer of the wrong type.
 	for _, name := range slices.Sorted(maps.Keys(answers)) {
 		answer, question := answers[name], byName[name]
-		mapped := DecisionAnswer{Name: name, Type: answer.Type, Confidence: answer.Confidence}
+		mapped := DecisionAnswer{Name: name, Type: answer.Type, Confidence: answer.Confidence, Reason: shortReason(answer.Reason)}
 		var options []DecisionOption
 		key := func(index int) string { return strconv.Itoa(index) }
 		switch answer.Type {

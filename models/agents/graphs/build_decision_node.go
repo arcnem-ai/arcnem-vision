@@ -244,6 +244,7 @@ type decisionAnswerOutput struct {
 	Score         *float64           `json:"score,omitempty"`
 	Confidence    *float64           `json:"confidence,omitempty"`
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
+	Reason        string             `json:"reason,omitempty"`
 }
 
 func decisionAnswersOutput(result *clients.DecisionResult) map[string]decisionAnswerOutput {
@@ -254,6 +255,7 @@ func decisionAnswersOutput(result *clients.DecisionResult) map[string]decisionAn
 			Probability: answer.Probability,
 			Score:       answer.Score,
 			Confidence:  answer.Confidence,
+			Reason:      answer.Reason,
 		}
 		if answer.Type == clients.DecisionQuestionChoice {
 			choice := answer.Choice
