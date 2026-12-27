@@ -1,71 +1,52 @@
-package tools
+package inference
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+
+	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 )
 
-type ocrModelConfig struct {
-	InputImageField string         `json:"input_image_field"`
-	InputDefaults   map[string]any `json:"input_defaults"`
-	OCRAdapter      string         `json:"ocr_adapter"`
+type replicateTextReader struct {
+	model   *replicateModel
+	adapter string
 }
 
-type normalizedOCRResult struct {
-	Text          string
-	AvgConfidence *int
-	RawResult     any
+func newReplicateTextReader(model *dbmodels.Model, adapter string) (TextReader, error) {
+	runner, err := newReplicateModel(model, replicatePredictionTimeout)
+	if err != nil {
+		return nil, err
+	}
+	return &replicateTextReader{model: runner, adapter: adapter}, nil
 }
 
-func parseOCRModelConfig(raw string) (ocrModelConfig, error) {
-	cfg := ocrModelConfig{}
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		trimmed = "{}"
+func (r *replicateTextReader) ReadText(ctx context.Context, image Image, params map[string]any) (*TextReading, error) {
+	output, input, err := r.model.runOnImage(ctx, image, params)
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal([]byte(trimmed), &cfg); err != nil {
-		return ocrModelConfig{}, fmt.Errorf("invalid ocr model config: %w", err)
+	reading, err := normalizeOCROutput(output, r.adapter)
+	if err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(cfg.InputImageField) == "" {
-		cfg.InputImageField = "image"
-	}
-	if cfg.InputDefaults == nil {
-		cfg.InputDefaults = map[string]any{}
-	}
-	cfg.OCRAdapter = strings.ToLower(strings.TrimSpace(cfg.OCRAdapter))
-	if cfg.OCRAdapter == "" {
-		return ocrModelConfig{}, fmt.Errorf("ocr model config must set ocr_adapter")
-	}
-	return cfg, nil
+	reading.Input = input
+	return reading, nil
 }
 
-func normalizeOCRResult(rawOutput any, cfg ocrModelConfig) (normalizedOCRResult, error) {
-	switch cfg.OCRAdapter {
-	case "deepseek_markdown":
-		text := strings.TrimSpace(extractOCRText(rawOutput))
-		if text == "" {
-			return normalizedOCRResult{}, fmt.Errorf("deepseek_markdown adapter produced empty text")
-		}
-		return normalizedOCRResult{
-			Text:      text,
-			RawResult: rawOutput,
-		}, nil
-	case "dots_confidence":
-		text := strings.TrimSpace(extractOCRText(rawOutput))
-		if text == "" {
-			return normalizedOCRResult{}, fmt.Errorf("dots_confidence adapter produced empty text")
-		}
-		return normalizedOCRResult{
-			Text:          text,
-			AvgConfidence: averageOCRConfidence(rawOutput),
-			RawResult:     rawOutput,
-		}, nil
-	default:
-		return normalizedOCRResult{}, fmt.Errorf("unsupported ocr adapter %q", cfg.OCRAdapter)
+func normalizeOCROutput(output any, adapter string) (*TextReading, error) {
+	text := strings.TrimSpace(extractOCRText(output))
+	if text == "" {
+		return nil, fmt.Errorf("adapter %s found no text in the model's output", adapter)
 	}
+	reading := &TextReading{Text: text, Raw: output}
+	if adapter == AdapterReplicateDotsConfidence {
+		reading.AvgConfidence = averageOCRConfidence(output)
+	}
+	return reading, nil
 }
 
 func extractOCRText(raw any) string {

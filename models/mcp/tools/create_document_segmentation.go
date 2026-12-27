@@ -3,22 +3,14 @@ package tools
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
-	"github.com/arcnem-ai/arcnem-vision/models/mcp/clients"
-	"github.com/arcnem-ai/arcnem-vision/models/shared/imageutil"
+	"github.com/arcnem-ai/arcnem-vision/models/mcp/inference"
 	shareds3 "github.com/arcnem-ai/arcnem-vision/models/shared/s3"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/replicate/replicate-go"
-)
-
-const (
-	segmentationImageMaxBytes     = 8 * 1024 * 1024
-	segmentationImageMaxDimension = 2048
 )
 
 func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
@@ -37,12 +29,6 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentSegmentationInput) (*mcp.CallToolResult, CreateDocumentSegmentationOutput, error) {
 		startedAt := time.Now()
 
-		// Created per call, so the service starts without a Replicate token.
-		replicateClient, err := clients.NewReplicateClient()
-		if err != nil {
-			return nil, CreateDocumentSegmentationOutput{}, err
-		}
-
 		model, err := findModelByIdentity(
 			db,
 			input.ModelProvider,
@@ -53,8 +39,7 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 		if err != nil {
 			return nil, CreateDocumentSegmentationOutput{}, err
 		}
-
-		cfg, err := parseSegmentationModelConfig(model.Config)
+		segmenter, err := inference.NewSegmenter(model)
 		if err != nil {
 			return nil, CreateDocumentSegmentationOutput{}, err
 		}
@@ -64,143 +49,64 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to load source document: %w", err)
 		}
 
-		prepareStartedAt := time.Now()
-		preparedImage, err := imageutil.PrepareImageForService(ctx, input.TempURL, imageutil.PrepareOptions{
-			MaxBytes:         segmentationImageMaxBytes,
-			MaxDimension:     segmentationImageMaxDimension,
-			MaxDownloadBytes: segmentationMaxDownloadBytes,
-		})
+		image, err := inference.PrepareImage(ctx, input.DocumentID+"-segmentation", input.TempURL)
 		if err != nil {
-			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf(
-				"failed to optimize source image for segmentation document_id=%s model=%s/%s version=%q prepare_duration_ms=%d total_duration_ms=%d: %w",
-				input.DocumentID,
-				model.Provider,
-				model.Name,
-				model.Version,
-				time.Since(prepareStartedAt).Milliseconds(),
-				time.Since(startedAt).Milliseconds(),
-				err,
-			)
+			return nil, CreateDocumentSegmentationOutput{}, imageToolError("segmentation", input.DocumentID, model, startedAt, err)
 		}
-
-		replicateFile, err := replicateClient.CreateFileFromBytes(ctx, preparedImage.Data, &replicate.CreateFileOptions{
-			Filename:    fmt.Sprintf("%s-segmentation.jpg", input.DocumentID),
-			ContentType: preparedImage.MIMEType,
-		})
+		segmentation, err := segmenter.Segment(ctx, image, input.InputParams)
 		if err != nil {
-			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf(
-				"failed to upload optimized document image for segmentation document_id=%s model=%s/%s version=%q: %w",
-				input.DocumentID,
-				model.Provider,
-				model.Name,
-				model.Version,
-				err,
-			)
+			return nil, CreateDocumentSegmentationOutput{}, imageToolError("segmentation", input.DocumentID, model, startedAt, err)
 		}
-		if replicateFile == nil {
-			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf(
-				"failed to upload optimized document image for segmentation document_id=%s: empty file response",
-				input.DocumentID,
-			)
-		}
-		if replicateFile.ID != "" {
-			defer func(fileID string) {
-				cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				if err := replicateClient.DeleteFile(cleanupCtx, fileID); err != nil {
-					log.Printf("replicate segmentation cleanup failed document_id=%s file_id=%s err=%v", input.DocumentID, fileID, err)
-				}
-			}(replicateFile.ID)
-		}
-
-		effectiveInput := cloneMap(cfg.InputDefaults)
-		for key, value := range input.InputParams {
-			effectiveInput[key] = value
-		}
-		effectiveInput[cfg.InputImageField] = replicateFile
-
-		runStartedAt := time.Now()
-		rawOutput, err := runReplicateVersionedPrediction(ctx, model.Name, model.Version, effectiveInput)
-		if err != nil {
-			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf(
-				"replicate segmentation failed for document_id=%s model=%s/%s version=%q run_duration_ms=%d total_duration_ms=%d: %w",
-				input.DocumentID,
-				model.Provider,
-				model.Name,
-				model.Version,
-				time.Since(runStartedAt).Milliseconds(),
-				time.Since(startedAt).Milliseconds(),
-				err,
-			)
-		}
-
-		persistedResult, err := resolveSegmentationResult(ctx, rawOutput, cfg)
-		if err != nil {
-			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to resolve segmentation result: %w", err)
-		}
-
-		persistedInput := cloneMap(effectiveInput)
-		delete(persistedInput, cfg.InputImageField)
 
 		var segmentedDocumentID string
 		var segmentedTempURL string
-		if strings.TrimSpace(cfg.OutputImagePath) != "" {
-			outputImageURL, err := extractStringByPath(rawOutput, cfg.OutputImagePath)
+		if overlay := segmentation.Overlay; overlay != nil {
+			derivedContentType := normalizeDerivedImageContentType(overlay.ContentType, overlay.Data)
+			objectKey := buildSegmentedObjectKey(
+				sourceDocument.ID,
+				model.Provider,
+				model.Name,
+				model.Version,
+				derivedContentType,
+			)
+			uploaded, err := s3Client.UploadBytes(ctx, sourceDocument.Bucket, objectKey, overlay.Data, derivedContentType)
 			if err != nil {
-				return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to resolve segmentation output image: %w", err)
+				return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to upload segmented image: %w", err)
 			}
-			if outputImageURL != "" {
-				imageBytes, contentType, err := downloadURL(ctx, outputImageURL, segmentationMaxDownloadBytes)
-				if err != nil {
-					return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to download segmented image: %w", err)
-				}
-				derivedContentType := normalizeDerivedImageContentType(contentType, imageBytes)
-				objectKey := buildSegmentedObjectKey(
-					sourceDocument.ID,
-					model.Provider,
-					model.Name,
-					model.Version,
-					derivedContentType,
-				)
-				uploaded, err := s3Client.UploadBytes(ctx, sourceDocument.Bucket, objectKey, imageBytes, derivedContentType)
-				if err != nil {
-					return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to upload segmented image: %w", err)
-				}
 
-				etag := uploaded.ETag
-				if strings.TrimSpace(etag) == "" {
-					etag = fmt.Sprintf("segmentation-%s", sourceDocument.ID)
-				}
+			etag := uploaded.ETag
+			if strings.TrimSpace(etag) == "" {
+				etag = fmt.Sprintf("segmentation-%s", sourceDocument.ID)
+			}
 
-				derivedDocument := dbmodels.Document{
-					Bucket:         uploaded.Bucket,
-					ObjectKey:      uploaded.Key,
-					ContentType:    uploaded.ContentType,
-					Etag:           etag,
-					SizeBytes:      uploaded.SizeBytes,
-					LastModifiedAt: uploaded.LastModifiedAt,
-					Visibility:     sourceDocument.Visibility,
-					OrganizationID: sourceDocument.OrganizationID,
-					ProjectID:      sourceDocument.ProjectID,
-					APIKeyID:       sourceDocument.APIKeyID,
-				}
-				if err := db.Create(&derivedDocument).Error; err != nil {
-					return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to create segmented document: %w", err)
-				}
+			derivedDocument := dbmodels.Document{
+				Bucket:         uploaded.Bucket,
+				ObjectKey:      uploaded.Key,
+				ContentType:    uploaded.ContentType,
+				Etag:           etag,
+				SizeBytes:      uploaded.SizeBytes,
+				LastModifiedAt: uploaded.LastModifiedAt,
+				Visibility:     sourceDocument.Visibility,
+				OrganizationID: sourceDocument.OrganizationID,
+				ProjectID:      sourceDocument.ProjectID,
+				APIKeyID:       sourceDocument.APIKeyID,
+			}
+			if err := db.Create(&derivedDocument).Error; err != nil {
+				return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to create segmented document: %w", err)
+			}
 
-				segmentedDocumentID = derivedDocument.ID
-				segmentedTempURL, err = s3Client.PresignDownload(ctx, derivedDocument.Bucket, derivedDocument.ObjectKey, 15*time.Minute)
-				if err != nil {
-					return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to presign segmented document: %w", err)
-				}
+			segmentedDocumentID = derivedDocument.ID
+			segmentedTempURL, err = s3Client.PresignDownload(ctx, derivedDocument.Bucket, derivedDocument.ObjectKey, 15*time.Minute)
+			if err != nil {
+				return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to presign segmented document: %w", err)
 			}
 		}
 
-		inputJSON, err := marshalJSON(persistedInput)
+		inputJSON, err := marshalJSON(segmentation.Input)
 		if err != nil {
 			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to marshal segmentation input: %w", err)
 		}
-		resultJSON, err := marshalJSON(persistedResult)
+		resultJSON, err := marshalJSON(segmentation.Result)
 		if err != nil {
 			return nil, CreateDocumentSegmentationOutput{}, fmt.Errorf("failed to marshal segmentation result: %w", err)
 		}
@@ -220,7 +126,7 @@ func RegisterCreateDocumentSegmentation(server *mcp.Server) error {
 
 		out := CreateDocumentSegmentationOutput{
 			SegmentationID: record.ID,
-			Result:         persistedResult,
+			Result:         segmentation.Result,
 		}
 		if segmentedDocumentID != "" {
 			out.SegmentedDocumentID = segmentedDocumentID

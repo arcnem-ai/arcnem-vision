@@ -1,4 +1,4 @@
-package tools
+package inference
 
 import (
 	"context"
@@ -8,41 +8,62 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
 )
 
 const segmentationDownloadTimeout = 30 * time.Second
-const segmentationMaxDownloadBytes = 128 * 1024 * 1024
 
-type segmentationModelConfig struct {
-	InputImageField string         `json:"input_image_field"`
-	InputDefaults   map[string]any `json:"input_defaults"`
-	ResultPath      string         `json:"result_path"`
-	ResultSource    string         `json:"result_source"`
-	OutputImagePath string         `json:"output_image_path"`
+// replicateSegmentationConfig says where the model's output has its result.
+type replicateSegmentationConfig struct {
+	ResultPath      string `json:"result_path"`
+	ResultSource    string `json:"result_source"`
+	OutputImagePath string `json:"output_image_path"`
 }
 
-func parseSegmentationModelConfig(raw string) (segmentationModelConfig, error) {
-	cfg := segmentationModelConfig{}
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		trimmed = "{}"
+type replicateSegmenter struct {
+	model  *replicateModel
+	config replicateSegmentationConfig
+}
+
+func newReplicateSegmenter(model *dbmodels.Model) (Segmenter, error) {
+	var config replicateSegmentationConfig
+	if err := decodeConfig(model, &config); err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal([]byte(trimmed), &cfg); err != nil {
-		return segmentationModelConfig{}, fmt.Errorf("invalid segmentation model config: %w", err)
+	runner, err := newReplicateModel(model, replicatePredictionTimeout)
+	if err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(cfg.InputImageField) == "" {
-		cfg.InputImageField = "image"
+	return &replicateSegmenter{model: runner, config: config}, nil
+}
+
+func (s *replicateSegmenter) Segment(ctx context.Context, image Image, params map[string]any) (*Segmentation, error) {
+	output, input, err := s.model.runOnImage(ctx, image, params)
+	if err != nil {
+		return nil, err
 	}
-	if cfg.InputDefaults == nil {
-		cfg.InputDefaults = map[string]any{}
+	result, err := resolveSegmentationResult(ctx, output, s.config)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve segmentation result: %w", err)
 	}
-	if strings.TrimSpace(cfg.ResultPath) == "" {
-		cfg.ResultPath = "$"
+	segmentation := &Segmentation{Input: input, Result: result}
+	if strings.TrimSpace(s.config.OutputImagePath) == "" {
+		return segmentation, nil
 	}
-	if strings.TrimSpace(cfg.ResultSource) == "" {
-		cfg.ResultSource = "raw"
+	overlayURL, err := extractStringByPath(output, s.config.OutputImagePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve segmentation output image: %w", err)
 	}
-	return cfg, nil
+	if overlayURL == "" {
+		return segmentation, nil
+	}
+	data, contentType, err := downloadURL(ctx, overlayURL, imageMaxDownloadBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to download segmented image: %w", err)
+	}
+	segmentation.Overlay = &OverlayImage{Data: data, ContentType: contentType}
+	return segmentation, nil
 }
 
 func extractValueByPath(payload any, path string) (any, error) {
@@ -86,7 +107,7 @@ func extractStringByPath(payload any, path string) (string, error) {
 	return strings.TrimSpace(text), nil
 }
 
-func resolveSegmentationResult(ctx context.Context, rawOutput any, cfg segmentationModelConfig) (any, error) {
+func resolveSegmentationResult(ctx context.Context, rawOutput any, cfg replicateSegmentationConfig) (any, error) {
 	value, err := extractValueByPath(rawOutput, cfg.ResultPath)
 	if err != nil {
 		return nil, err
@@ -100,7 +121,7 @@ func resolveSegmentationResult(ctx context.Context, rawOutput any, cfg segmentat
 		if !ok {
 			return nil, fmt.Errorf("result path %q is not a string url: %T", cfg.ResultPath, value)
 		}
-		body, _, err := downloadURL(ctx, resultURL, segmentationMaxDownloadBytes)
+		body, _, err := downloadURL(ctx, resultURL, imageMaxDownloadBytes)
 		if err != nil {
 			return nil, fmt.Errorf("failed to download segmentation json: %w", err)
 		}
@@ -114,18 +135,7 @@ func resolveSegmentationResult(ctx context.Context, rawOutput any, cfg segmentat
 	}
 }
 
-func marshalJSON(value any) (string, error) {
-	body, err := json.Marshal(value)
-	if err != nil {
-		return "", err
-	}
-	return string(body), nil
-}
-
 func downloadURL(ctx context.Context, rawURL string, maxBytes int) ([]byte, string, error) {
-	if maxBytes <= 0 {
-		maxBytes = segmentationMaxDownloadBytes
-	}
 	requestCtx, cancel := context.WithTimeout(ctx, segmentationDownloadTimeout)
 	defer cancel()
 

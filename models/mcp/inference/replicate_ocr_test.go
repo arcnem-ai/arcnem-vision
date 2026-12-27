@@ -1,16 +1,13 @@
-package tools
+package inference
 
-import (
-	"reflect"
-	"testing"
-)
+import "testing"
 
-func TestNormalizeOCRResultDeepseekMarkdown(t *testing.T) {
-	result, err := normalizeOCRResult(map[string]any{
+func TestNormalizeOCROutputDeepseekMarkdown(t *testing.T) {
+	result, err := normalizeOCROutput(map[string]any{
 		"markdown": "# Title\n\nURGENT notice",
-	}, ocrModelConfig{OCRAdapter: "deepseek_markdown"})
+	}, AdapterReplicateDeepseekMarkdown)
 	if err != nil {
-		t.Fatalf("normalizeOCRResult returned error: %v", err)
+		t.Fatalf("normalizeOCROutput returned error: %v", err)
 	}
 	if result.Text != "# Title\n\nURGENT notice" {
 		t.Fatalf("unexpected text: %q", result.Text)
@@ -20,8 +17,8 @@ func TestNormalizeOCRResultDeepseekMarkdown(t *testing.T) {
 	}
 }
 
-func TestNormalizeOCRResultDotsConfidence(t *testing.T) {
-	result, err := normalizeOCRResult(map[string]any{
+func TestNormalizeOCROutputDotsConfidence(t *testing.T) {
+	result, err := normalizeOCROutput(map[string]any{
 		"pages": []any{
 			map[string]any{
 				"text":       "Line one",
@@ -32,9 +29,9 @@ func TestNormalizeOCRResultDotsConfidence(t *testing.T) {
 				"confidence": 91.0,
 			},
 		},
-	}, ocrModelConfig{OCRAdapter: "dots_confidence"})
+	}, AdapterReplicateDotsConfidence)
 	if err != nil {
-		t.Fatalf("normalizeOCRResult returned error: %v", err)
+		t.Fatalf("normalizeOCROutput returned error: %v", err)
 	}
 	if result.Text != "Line one\n\nLine two" {
 		t.Fatalf("unexpected text: %q", result.Text)
@@ -54,18 +51,5 @@ func TestExtractOCRTextFallsBackToArrays(t *testing.T) {
 	})
 	if text != "First\n\nSecond" {
 		t.Fatalf("unexpected text: %q", text)
-	}
-}
-
-func TestParseOCRModelConfigDefaults(t *testing.T) {
-	cfg, err := parseOCRModelConfig(`{"ocr_adapter":"deepseek_markdown"}`)
-	if err != nil {
-		t.Fatalf("parseOCRModelConfig returned error: %v", err)
-	}
-	if cfg.InputImageField != "image" {
-		t.Fatalf("expected default image field, got %q", cfg.InputImageField)
-	}
-	if !reflect.DeepEqual(cfg.InputDefaults, map[string]any{}) {
-		t.Fatalf("expected empty input defaults, got %#v", cfg.InputDefaults)
 	}
 }

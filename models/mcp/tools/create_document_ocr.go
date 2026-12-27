@@ -8,15 +8,8 @@ import (
 
 	dbclient "github.com/arcnem-ai/arcnem-vision/models/db/client"
 	dbmodels "github.com/arcnem-ai/arcnem-vision/models/db/gen/models"
-	"github.com/arcnem-ai/arcnem-vision/models/mcp/clients"
-	"github.com/arcnem-ai/arcnem-vision/models/shared/imageutil"
+	"github.com/arcnem-ai/arcnem-vision/models/mcp/inference"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/replicate/replicate-go"
-)
-
-const (
-	ocrImageMaxBytes     = 8 * 1024 * 1024
-	ocrImageMaxDimension = 2048
 )
 
 func RegisterCreateDocumentOCR(server *mcp.Server) error {
@@ -29,11 +22,7 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 		Name:        "create_document_ocr",
 		Description: "Generate OCR text with a versioned model, normalize the result, and persist it for a document.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, input CreateDocumentOCRInput) (*mcp.CallToolResult, CreateDocumentOCROutput, error) {
-		// Created per call, so the service starts without a Replicate token.
-		replicateClient, err := clients.NewReplicateClient()
-		if err != nil {
-			return nil, CreateDocumentOCROutput{}, err
-		}
+		startedAt := time.Now()
 
 		model, err := findModelByIdentity(
 			db,
@@ -45,8 +34,7 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 		if err != nil {
 			return nil, CreateDocumentOCROutput{}, err
 		}
-
-		cfg, err := parseOCRModelConfig(model.Config)
+		reader, err := inference.NewTextReader(model)
 		if err != nil {
 			return nil, CreateDocumentOCROutput{}, err
 		}
@@ -56,81 +44,20 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to load source document: %w", err)
 		}
 
-		preparedImage, err := imageutil.PrepareImageForService(ctx, input.TempURL, imageutil.PrepareOptions{
-			MaxBytes:         ocrImageMaxBytes,
-			MaxDimension:     ocrImageMaxDimension,
-			MaxDownloadBytes: segmentationMaxDownloadBytes,
-		})
+		image, err := inference.PrepareImage(ctx, input.DocumentID+"-ocr", input.TempURL)
 		if err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf(
-				"failed to optimize source image for ocr document_id=%s model=%s/%s version=%q: %w",
-				input.DocumentID,
-				model.Provider,
-				model.Name,
-				model.Version,
-				err,
-			)
+			return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
 		}
-
-		replicateFile, err := replicateClient.CreateFileFromBytes(ctx, preparedImage.Data, &replicate.CreateFileOptions{
-			Filename:    fmt.Sprintf("%s-ocr.jpg", input.DocumentID),
-			ContentType: preparedImage.MIMEType,
-		})
+		reading, err := reader.ReadText(ctx, image, input.InputParams)
 		if err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf(
-				"failed to upload optimized document image for ocr document_id=%s model=%s/%s version=%q: %w",
-				input.DocumentID,
-				model.Provider,
-				model.Name,
-				model.Version,
-				err,
-			)
-		}
-		if replicateFile == nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf(
-				"failed to upload optimized document image for ocr document_id=%s: empty file response",
-				input.DocumentID,
-			)
-		}
-		if replicateFile.ID != "" {
-			defer func(fileID string) {
-				cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				defer cancel()
-				_ = replicateClient.DeleteFile(cleanupCtx, fileID)
-			}(replicateFile.ID)
+			return nil, CreateDocumentOCROutput{}, imageToolError("ocr", input.DocumentID, model, startedAt, err)
 		}
 
-		effectiveInput := cloneMap(cfg.InputDefaults)
-		for key, value := range input.InputParams {
-			effectiveInput[key] = value
-		}
-		effectiveInput[cfg.InputImageField] = replicateFile
-
-		rawOutput, err := runReplicateVersionedPrediction(ctx, model.Name, model.Version, effectiveInput)
-		if err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf(
-				"replicate ocr failed for document_id=%s model=%s/%s version=%q: %w",
-				input.DocumentID,
-				model.Provider,
-				model.Name,
-				model.Version,
-				err,
-			)
-		}
-
-		normalized, err := normalizeOCRResult(rawOutput, cfg)
-		if err != nil {
-			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to normalize ocr result: %w", err)
-		}
-
-		persistedInput := cloneMap(effectiveInput)
-		delete(persistedInput, cfg.InputImageField)
-
-		inputJSON, err := marshalJSON(persistedInput)
+		inputJSON, err := marshalJSON(reading.Input)
 		if err != nil {
 			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to marshal ocr input: %w", err)
 		}
-		resultJSON, err := marshalJSON(normalized.RawResult)
+		resultJSON, err := marshalJSON(reading.Raw)
 		if err != nil {
 			return nil, CreateDocumentOCROutput{}, fmt.Errorf("failed to marshal ocr result: %w", err)
 		}
@@ -139,11 +66,11 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 			DocumentID: input.DocumentID,
 			ModelID:    model.ID,
 			Input:      inputJSON,
-			Text:       normalized.Text,
+			Text:       reading.Text,
 			Result:     resultJSON,
 		}
-		if normalized.AvgConfidence != nil {
-			value := int32(*normalized.AvgConfidence)
+		if reading.AvgConfidence != nil {
+			value := int32(*reading.AvgConfidence)
 			record.AvgConfidence = &value
 		}
 		if err := db.Create(&record).Error; err != nil {
@@ -152,9 +79,9 @@ func RegisterCreateDocumentOCR(server *mcp.Server) error {
 
 		out := CreateDocumentOCROutput{
 			OCRResultID:   record.ID,
-			Text:          normalized.Text,
-			AvgConfidence: normalized.AvgConfidence,
-			Result:        normalized.RawResult,
+			Text:          reading.Text,
+			AvgConfidence: reading.AvgConfidence,
+			Result:        reading.Raw,
 		}
 
 		publishDashboardOCREvent(ctx, sourceDocument)

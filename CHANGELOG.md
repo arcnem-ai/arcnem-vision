@@ -8,7 +8,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 
 ### Upgrading from 0.3.0
 
-- Apply the migrations `0017` to `0019` before you start the new API and agents.
+- Apply the migrations `0017` to `0020` before you start the new API and agents.
 - **Replace `OPENAI_MODEL` on the API (breaking).** Set `DOCUMENT_CHAT_MODEL` and `WORKFLOW_DRAFT_MODEL`, each as `PROVIDER/model`, to `OPENAI/` followed by the old value to keep the current models. `OPENAI_MODEL` is no longer read; without the new settings, chat and drafting report the missing one. A Railway deployment from the published template needs both on `vision-api`.
 - To use Claude models, set `ANTHROPIC_API_KEY` on the agents, and on the API if chat or drafting uses them.
 - To use Jev in decision nodes, set `TYPESAFE_API_KEY` on the agents. A Railway deployment from the published template needs it on `vision-agents`.
@@ -16,6 +16,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - To use models through OpenRouter, set `OPENROUTER_API_KEY` on the agents, and on the API if chat or drafting uses them. `OPENROUTER_DATA_POLICY` on both limits which hosts may see your images and text; without it, the strictest value `zdr` applies. The catalog gains no models: add the ones you want in the workflow editor. A Railway deployment from the published template needs both settings on `vision-api` and `vision-agents`.
 - `bun run bootstrap`, which `deploy:prepare` runs, adds seven example workflows to the first organization of the installation. They run only when you use them. Archive the ones that you do not want; the bootstrap does not bring them back.
 - The first sweep closes old runs that never ended, and sends a `workflow.failed` webhook for those with an endpoint, at most 100 runs every 10 minutes. With a self-hosted Inngest server nothing needs to be registered by hand: the agents register the new functions when they start.
+- **Image models name their adapter.** Migration `0020` adds `segmentation_adapter`, `text_reader_adapter` or `embedding_adapter` to the config of the existing Replicate models. `text_reader_adapter` replaces `ocr_adapter`; its values are `replicate_deepseek_markdown` and `replicate_dots_confidence`. A segmentation, OCR or embedding model that you added yourself for another provider now fails; before, it was sent to Replicate.
 
 ### Added
 
@@ -39,6 +40,7 @@ Claude models run workflows, document chat and workflow drafting through the Ant
 - **Retries in chat and drafting.** Every provider gets up to four attempts within about 20 seconds, and then a message that says what happened. Before, the retries could take more than 90 seconds.
 - **Model answers of a failed step.** The model, host, tokens and cost of the calls that were answered are kept when a step fails or runs out of time.
 - **Read checks.** The dashboard checks the current organization membership for every document, document chat stays inside its selection, and the keys of an archived project answer 401.
+- **One contract per image job.** The MCP tools call segmentation, OCR and embedding models through one interface each, and the model record names the adapter. An unknown adapter or the wrong provider fails before an image is sent. An embedding whose length is not the model's `embedding_dim` is refused. Stored results do not change.
 
 ### Fixed
 

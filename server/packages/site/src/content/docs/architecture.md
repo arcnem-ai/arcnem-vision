@@ -93,6 +93,16 @@ type Decider interface {
 
 The model record's `config.decision_adapter` picks the adapter, and there is no fallback. `openai_decisions` calls OpenAI's `POST /v1/decisions` with `gpt-6-luna`, and `typesafe_systemone` calls TypeSafe's `POST /v1/systemone` with `jev-1.16.0`. Every adapter's result goes through the same checks before it reaches state. Worker and supervisor nodes need OpenAI, Anthropic or OpenRouter chat models; decision nodes need a model whose adapter is known for its provider. See [Decision Nodes](/guides/decision-nodes/) for question types, routing, and adding an adapter.
 
+The MCP tools follow the same rule for image models. `models/mcp/inference` has one contract per job, and the model record's config names the adapter:
+
+| Job | Contract | Config key | Adapters |
+|---|---|---|---|
+| Segmentation | `Segmenter` | `segmentation_adapter` | `replicate_segmentation` |
+| OCR | `TextReader` | `text_reader_adapter` | `replicate_deepseek_markdown`, `replicate_dots_confidence` |
+| Image and description embeddings | `Embedder` | `embedding_adapter` | `replicate_clip` |
+
+Each adapter belongs to one provider. An unknown adapter or a model of another provider fails before any image is sent.
+
 State reducers can also be defined in the graph schema so keys append or overwrite predictably during execution.
 
 ## External Agents through OAuth MCP
