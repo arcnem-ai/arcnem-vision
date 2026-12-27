@@ -51,7 +51,11 @@ import type {
 	SegmentedResultItem,
 } from "@/features/documents/types";
 import { DocumentCollectionChat } from "@/features/documents-chat/components/document-collection-chat";
-import { useDashboardRealtime } from "@/features/realtime/dashboard-realtime-provider";
+import {
+	useDashboardRealtime,
+	useDashboardRealtimeEvent,
+	useDashboardRealtimeReconnect,
+} from "@/features/realtime/dashboard-realtime-provider";
 import { cn } from "@/lib/utils";
 
 const ALL_PROJECTS_FILTER = "all-projects";
@@ -165,17 +169,21 @@ function StatusNotice({
 function DocumentCard({
 	doc,
 	isSelected,
+	onImageError,
 	onSelect,
 	projectName,
 	sourceLabel,
 }: {
 	doc: DocumentItem;
 	isSelected: boolean;
+	onImageError: () => void;
 	onSelect: () => void;
 	projectName: string;
 	sourceLabel: string;
 }) {
-	const [imgError, setImgError] = useState(false);
+	// The link can end before a lazy image scrolls into view. The gallery then
+	// asks for the current link, and the image is missing only if that fails too.
+	const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
 	return (
 		<Card
@@ -186,17 +194,21 @@ function DocumentCard({
 		>
 			<button type="button" className="w-full text-left" onClick={onSelect}>
 				<div className="relative aspect-4/3 w-full overflow-hidden bg-slate-100">
-					{imgError ? (
+					{failedUrl === doc.thumbnailUrl ? (
 						<div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-slate-300">
 							<ImageIcon className="size-8" />
 							<span className="text-xs">Unable to load</span>
 						</div>
 					) : (
 						<img
+							loading="lazy"
 							src={doc.thumbnailUrl}
 							alt={doc.description ?? "Document image"}
 							className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-							onError={() => setImgError(true)}
+							onError={() => {
+								setFailedUrl(doc.thumbnailUrl);
+								onImageError();
+							}}
 						/>
 					)}
 					{doc.distance != null ? (
@@ -835,6 +847,7 @@ export function DocumentGalleryPanel({
 	const ocrRequestIdRef = useRef(0);
 	const segmentationRequestIdRef = useRef(0);
 	const hasAppliedInitialScopeRef = useRef(false);
+	const appliedInitialDataRef = useRef(initialData);
 
 	const [documents, setDocuments] = useState<DocumentItem[]>(
 		initialData.documents,
@@ -908,10 +921,32 @@ export function DocumentGalleryPanel({
 		);
 	}, [apiKeys, selectedProjectFilterId]);
 
+	// Puts the newest documents on top and keeps the older pages below them. When
+	// the two meet, loading goes on from the last page that was loaded.
+	const applyNewestDocuments = useEffectEvent((newest: DocumentsResponse) => {
+		const loadedIds = new Set(documents.map((document) => document.id));
+		setDocuments((prev) => mergeDocuments(newest.documents, prev));
+		if (!newest.documents.some((document) => loadedIds.has(document.id))) {
+			setNextCursor((prev) => newest.nextCursor ?? prev);
+		}
+	});
+
+	// The loader reads recent documents without a search or a filter.
+	const applyLoaderData = useEffectEvent((newest: DocumentsResponse) => {
+		if (
+			!isSearching &&
+			selectedProjectFilterId === ALL_PROJECTS_FILTER &&
+			selectedSourceFilterValue === ALL_SOURCES_FILTER
+		) {
+			applyNewestDocuments(newest);
+		}
+	});
+
 	useEffect(() => {
-		setDocuments(initialData.documents);
-		setNextCursor(initialData.nextCursor);
-	}, [initialData.documents, initialData.nextCursor]);
+		if (appliedInitialDataRef.current === initialData) return;
+		appliedInitialDataRef.current = initialData;
+		applyLoaderData(initialData);
+	}, [initialData]);
 
 	useEffect(() => {
 		if (!projects.some((project) => project.id === uploadProjectId)) {
@@ -1045,13 +1080,25 @@ export function DocumentGalleryPanel({
 		}
 	});
 
+	const refreshImageLink = async (documentId: string) => {
+		try {
+			const { thumbnailUrl } = await fetchDocument({ data: { documentId } });
+			setDocuments((prev) =>
+				prev.map((document) =>
+					document.id === documentId ? { ...document, thumbnailUrl } : document,
+				),
+			);
+		} catch {
+			// The card already says that the image did not load.
+		}
+	};
+
 	const refreshRecentDocuments = useEffectEvent(async () => {
 		try {
 			const result = await fetchDocuments({
 				data: buildDocumentsRequestData({}),
 			});
-			setDocuments((prev) => mergeDocuments(result.documents, prev));
-			setNextCursor(result.nextCursor);
+			applyNewestDocuments(result);
 			return result;
 		} catch {
 			return null;
@@ -1175,19 +1222,25 @@ export function DocumentGalleryPanel({
 		segmentedResultsDocumentId === selectedDocument?.id &&
 		loadingSegmentedResults;
 
-	useEffect(() => {
-		if (!lastEvent || lastEvent.scope !== DASHBOARD_REALTIME_SCOPE.documents) {
-			return;
-		}
+	// Changing the tab does not run the loader, so the data can be older than the
+	// events that came while another tab was open.
+	const catchUpAfterOpening = useEffectEvent(() => {
+		if (lastEvent || reconnectCount > 0) void refreshRecentDocuments();
+	});
 
+	useEffect(() => {
+		catchUpAfterOpening();
+	}, []);
+
+	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.documents, (event) => {
 		void (async () => {
-			if (lastEvent.documentId) {
-				await refreshDocumentById(lastEvent.documentId);
+			if (event.documentId) {
+				await refreshDocumentById(event.documentId);
 			}
 
 			if (
 				!isSearching &&
-				lastEvent.reason === DASHBOARD_REALTIME_REASON.documentCreated
+				event.reason === DASHBOARD_REALTIME_REASON.documentCreated
 			) {
 				await refreshRecentDocuments();
 			}
@@ -1197,18 +1250,18 @@ export function DocumentGalleryPanel({
 			}
 
 			const selectedDocumentWasUpdated =
-				lastEvent.documentId === selectedDocumentId;
+				event.documentId === selectedDocumentId;
 			const selectedDocumentSourceWasUpdated =
-				lastEvent.sourceDocumentId === selectedDocumentId;
+				event.sourceDocumentId === selectedDocumentId;
 			const shouldRefreshSegmentedResults =
-				(lastEvent.reason === DASHBOARD_REALTIME_REASON.segmentationCreated &&
+				(event.reason === DASHBOARD_REALTIME_REASON.segmentationCreated &&
 					selectedDocumentSourceWasUpdated) ||
-				(lastEvent.reason === DASHBOARD_REALTIME_REASON.descriptionUpserted &&
+				(event.reason === DASHBOARD_REALTIME_REASON.descriptionUpserted &&
 					selectedDocumentSourceWasUpdated &&
-					lastEvent.documentId !== selectedDocumentId);
+					event.documentId !== selectedDocumentId);
 			const shouldRefreshOCRResults =
-				lastEvent.reason === DASHBOARD_REALTIME_REASON.ocrCreated &&
-				lastEvent.documentId === selectedDocumentId;
+				event.reason === DASHBOARD_REALTIME_REASON.ocrCreated &&
+				event.documentId === selectedDocumentId;
 
 			if (selectedDocumentWasUpdated || shouldRefreshSegmentedResults) {
 				await loadSegmentedResults(selectedDocumentId);
@@ -1217,13 +1270,9 @@ export function DocumentGalleryPanel({
 				await loadOCRResults(selectedDocumentId);
 			}
 		})();
-	}, [isSearching, lastEvent, selectedDocumentId]);
+	});
 
-	useEffect(() => {
-		if (reconnectCount === 0) {
-			return;
-		}
-
+	useDashboardRealtimeReconnect(() => {
 		void (async () => {
 			if (!isSearching) {
 				await refreshRecentDocuments();
@@ -1235,7 +1284,7 @@ export function DocumentGalleryPanel({
 				await loadSegmentedResults(selectedDocumentId);
 			}
 		})();
-	}, [isSearching, reconnectCount, selectedDocumentId]);
+	});
 
 	const resetToRecentDocuments = async () => {
 		const result = await loadDocumentsForScope({ query: "" });
@@ -1695,6 +1744,7 @@ export function DocumentGalleryPanel({
 								key={doc.id}
 								doc={doc}
 								isSelected={doc.id === selectedDocumentId}
+								onImageError={() => void refreshImageLink(doc.id)}
 								onSelect={() => selectDocument(doc)}
 								projectName={
 									projectNameById.get(doc.projectId) ?? "Unknown project"

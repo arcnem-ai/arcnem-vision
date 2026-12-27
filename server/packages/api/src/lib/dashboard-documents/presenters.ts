@@ -9,6 +9,30 @@ import type {
 } from "./types";
 
 const PRESIGN_GET_EXPIRES_IN_SECONDS = 60 * 5;
+// A link is given out again until its last minute, so a browser that shows the
+// image already does not load it again, and a new page has time to load it.
+const LINK_REUSE_MS = (PRESIGN_GET_EXPIRES_IN_SECONDS - 60) * 1000;
+
+// Oldest link first, because every link is reused for the same time.
+const recentLinks = new Map<string, { url: string; reuseUntil: number }>();
+
+function getImageLink(objectKey: string, s3Client: S3Client): string {
+	const now = Date.now();
+	for (const [key, link] of recentLinks) {
+		if (link.reuseUntil > now) break;
+		recentLinks.delete(key);
+	}
+
+	const recent = recentLinks.get(objectKey);
+	if (recent) return recent.url;
+
+	const url = s3Client.presign(objectKey, {
+		method: "GET",
+		expiresIn: PRESIGN_GET_EXPIRES_IN_SECONDS,
+	});
+	recentLinks.set(objectKey, { url, reuseUntil: now + LINK_REUSE_MS });
+	return url;
+}
 
 export function toDocumentItem(
 	row: DocumentRow,
@@ -27,10 +51,7 @@ export function toDocumentItem(
 		distance: row.distance == null ? null : Number(row.distance),
 		projectId: row.projectId,
 		apiKeyId: row.apiKeyId,
-		thumbnailUrl: s3Client.presign(row.objectKey, {
-			method: "GET",
-			expiresIn: PRESIGN_GET_EXPIRES_IN_SECONDS,
-		}),
+		thumbnailUrl: getImageLink(row.objectKey, s3Client),
 	};
 }
 

@@ -48,6 +48,8 @@ export type DashboardRealtimeEvent = {
 	occurredAt: string;
 	documentId?: string;
 	apiKeyId?: string;
+	// The count of the key after the request that this event reports.
+	requestCount?: number;
 	sourceDocumentId?: string;
 	segmentedDocumentId?: string;
 	runId?: string;
@@ -90,6 +92,7 @@ export function createDashboardRealtimeEvent(
 		occurredAt: input.occurredAt ?? new Date().toISOString(),
 		documentId: input.documentId,
 		apiKeyId: input.apiKeyId,
+		requestCount: input.requestCount,
 		sourceDocumentId: input.sourceDocumentId,
 		segmentedDocumentId: input.segmentedDocumentId,
 		runId: input.runId,
@@ -146,6 +149,10 @@ export function parseDashboardRealtimeEvent(
 		occurredAt: candidate.occurredAt,
 		documentId: readOptionalString(candidate.documentId),
 		apiKeyId: readOptionalString(candidate.apiKeyId),
+		requestCount:
+			typeof candidate.requestCount === "number"
+				? candidate.requestCount
+				: undefined,
 		sourceDocumentId: readOptionalString(candidate.sourceDocumentId),
 		segmentedDocumentId: readOptionalString(candidate.segmentedDocumentId),
 		runId: readOptionalString(candidate.runId),

@@ -139,6 +139,8 @@ export function DashboardWorkspaceTabs({
 			<TabsContent value="documents-view" className="mt-4">
 				{dashboard.organization ? (
 					<DocumentGalleryPanel
+						// Another organization starts with its own gallery.
+						key={dashboard.organization.id}
 						initialData={documents}
 						organizationId={dashboard.organization.id}
 						organizationName={dashboard.organization.name}

@@ -11,7 +11,10 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
-import { useDashboardRealtime } from "@/features/realtime/dashboard-realtime-provider";
+import {
+	useDashboardRealtimeEvent,
+	useDashboardRealtimeReconnect,
+} from "@/features/realtime/dashboard-realtime-provider";
 import { RunStepsDetail } from "@/features/runs/components/run-steps-detail";
 import {
 	getAgentGraphRun,
@@ -176,7 +179,6 @@ export function RunsPanel({
 	initialData: RunsResponse;
 	organizationId: string;
 }) {
-	const { lastEvent, reconnectCount } = useDashboardRealtime();
 	const fetchRun = useServerFn(getAgentGraphRun);
 	const fetchRuns = useServerFn(getAgentGraphRuns);
 	const [runs, setRuns] = useState<RunItem[]>(initialData.runs);
@@ -222,15 +224,10 @@ export function RunsPanel({
 		void refreshRecentRuns();
 	}, []);
 
-	useEffect(() => {
-		if (!lastEvent || lastEvent.scope !== DASHBOARD_REALTIME_SCOPE.runs) {
+	useDashboardRealtimeEvent(DASHBOARD_REALTIME_SCOPE.runs, ({ runId }) => {
+		if (!runId) {
 			return;
 		}
-		if (!lastEvent.runId) {
-			return;
-		}
-
-		const runId = lastEvent.runId;
 
 		void (async () => {
 			await refreshRunById(runId);
@@ -238,13 +235,9 @@ export function RunsPanel({
 				setExpandedRunRefreshToken((token) => token + 1);
 			}
 		})();
-	}, [expandedRunId, lastEvent]);
+	});
 
-	useEffect(() => {
-		if (reconnectCount === 0) {
-			return;
-		}
-
+	useDashboardRealtimeReconnect(() => {
 		void (async () => {
 			await refreshRecentRuns();
 			if (expandedRunId) {
@@ -252,7 +245,7 @@ export function RunsPanel({
 				setExpandedRunRefreshToken((token) => token + 1);
 			}
 		})();
-	}, [expandedRunId, reconnectCount]);
+	});
 
 	const loadMore = async () => {
 		if (!nextCursor || loadingMore) return;

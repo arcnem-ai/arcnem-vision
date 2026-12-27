@@ -1,6 +1,5 @@
 "use client";
 
-import { DASHBOARD_REALTIME_SCOPE } from "@arcnem-vision/shared";
 import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -16,7 +15,6 @@ import {
 	useEffect,
 	useEffectEvent,
 	useMemo,
-	useRef,
 	useState,
 } from "react";
 import { toast } from "sonner";
@@ -62,7 +60,10 @@ import type {
 	StatusMessage,
 	WorkflowAPIKey,
 } from "@/features/dashboard/types";
-import { useDashboardRealtime } from "@/features/realtime/dashboard-realtime-provider";
+import {
+	useDashboardRealtime,
+	withLatestUsage,
+} from "@/features/realtime/dashboard-realtime-provider";
 import { cn } from "@/lib/utils";
 import { ServiceKeyWebhooks } from "./service-key-webhooks";
 
@@ -76,6 +77,36 @@ type ServiceKeyDraft = {
 	name: string;
 	enabled: boolean;
 };
+
+function workflowKeyDraft(
+	apiKey: WorkflowAPIKey,
+	edits: Partial<WorkflowKeyDraft> | undefined,
+): WorkflowKeyDraft {
+	return {
+		name: apiKey.name ?? "",
+		enabled: apiKey.enabled,
+		agentGraphId: apiKey.agentGraphId,
+		...edits,
+	};
+}
+
+function serviceKeyDraft(
+	apiKey: ServiceAPIKey,
+	edits: Partial<ServiceKeyDraft> | undefined,
+): ServiceKeyDraft {
+	return { name: apiKey.name ?? "", enabled: apiKey.enabled, ...edits };
+}
+
+// Drops the saved edits of a key, but not what was typed during the save.
+function withoutSavedEdits<T>(
+	drafts: Record<string, T>,
+	apiKeyId: string,
+	savedEdits: T | undefined,
+): Record<string, T> {
+	if (drafts[apiKeyId] !== savedEdits) return drafts;
+	const { [apiKeyId]: _, ...rest } = drafts;
+	return rest;
+}
 
 type RevealedKeyKind = "workflow" | "service";
 
@@ -356,7 +387,7 @@ export function ProjectAPIKeysPanel({
 	showArchived: boolean;
 }) {
 	const router = useRouter();
-	const { lastEvent } = useDashboardRealtime();
+	const { apiKeyUsage } = useDashboardRealtime();
 	const createProjectFn = useServerFn(createProject);
 	const createWorkflowAPIKeyFn = useServerFn(createWorkflowAPIKey);
 	const updateWorkflowAPIKeyFn = useServerFn(updateWorkflowAPIKey);
@@ -373,11 +404,13 @@ export function ProjectAPIKeysPanel({
 		dashboard.workflows[0]?.id ?? "",
 	);
 	const [newServiceKeyName, setNewServiceKeyName] = useState("");
+	// Only the fields that the operator changed and did not save yet. All other
+	// fields show the loader data.
 	const [workflowKeyDrafts, setWorkflowKeyDrafts] = useState<
-		Record<string, WorkflowKeyDraft>
+		Record<string, Partial<WorkflowKeyDraft>>
 	>({});
 	const [serviceKeyDrafts, setServiceKeyDrafts] = useState<
-		Record<string, ServiceKeyDraft>
+		Record<string, Partial<ServiceKeyDraft>>
 	>({});
 	const [panelMessage, setPanelMessage] = useState<StatusMessage | null>(null);
 	const [revealedKey, setRevealedKey] = useState<GeneratedAPIKey | null>(null);
@@ -391,9 +424,6 @@ export function ProjectAPIKeysPanel({
 	const [pendingAPIKeyRefresh, setPendingAPIKeyRefresh] = useState(false);
 	const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
 	const [copyFeedback, setCopyFeedback] = useState<StatusMessage | null>(null);
-	const apiKeyRefreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
-		null,
-	);
 
 	const [creatingProject, setCreatingProject] = useState(false);
 	const [creatingWorkflowKey, setCreatingWorkflowKey] = useState(false);
@@ -459,35 +489,7 @@ export function ProjectAPIKeysPanel({
 				? current
 				: (activeWorkflows[0]?.id ?? ""),
 		);
-		setWorkflowKeyDrafts(
-			Object.fromEntries(
-				dashboard.workflowApiKeys.map((apiKey) => [
-					apiKey.id,
-					{
-						name: apiKey.name ?? "",
-						enabled: apiKey.enabled,
-						agentGraphId: apiKey.agentGraphId,
-					},
-				]),
-			),
-		);
-		setServiceKeyDrafts(
-			Object.fromEntries(
-				dashboard.serviceApiKeys.map((apiKey) => [
-					apiKey.id,
-					{
-						name: apiKey.name ?? "",
-						enabled: apiKey.enabled,
-					},
-				]),
-			),
-		);
-	}, [
-		activeWorkflows,
-		dashboard.projects,
-		dashboard.serviceApiKeys,
-		dashboard.workflowApiKeys,
-	]);
+	}, [activeWorkflows, dashboard.projects]);
 
 	useEffect(() => {
 		if (!revealedKey) {
@@ -577,38 +579,6 @@ export function ProjectAPIKeysPanel({
 			});
 		}
 	};
-
-	const refreshAPIKeyStats = useEffectEvent(() => {
-		if (revealedKey) {
-			setPendingAPIKeyRefresh(true);
-			return;
-		}
-
-		if (apiKeyRefreshTimeoutRef.current) {
-			return;
-		}
-
-		apiKeyRefreshTimeoutRef.current = setTimeout(() => {
-			apiKeyRefreshTimeoutRef.current = null;
-			void refresh();
-		}, 1_000);
-	});
-
-	useEffect(() => {
-		return () => {
-			if (apiKeyRefreshTimeoutRef.current) {
-				clearTimeout(apiKeyRefreshTimeoutRef.current);
-			}
-		};
-	}, []);
-
-	useEffect(() => {
-		if (!lastEvent || lastEvent.scope !== DASHBOARD_REALTIME_SCOPE.apiKeys) {
-			return;
-		}
-
-		refreshAPIKeyStats();
-	}, [lastEvent]);
 
 	const handleCreateProject = async (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
@@ -786,8 +756,9 @@ export function ProjectAPIKeysPanel({
 	};
 
 	const handleSaveWorkflowKey = async (apiKey: WorkflowAPIKey) => {
-		const draft = workflowKeyDrafts[apiKey.id];
-		if (!draft?.name.trim() || !draft?.agentGraphId) {
+		const edits = workflowKeyDrafts[apiKey.id];
+		const draft = workflowKeyDraft(apiKey, edits);
+		if (!draft.name.trim() || !draft.agentGraphId) {
 			setPanelMessage({
 				tone: "error",
 				text: "Workflow keys need a name and bound workflow.",
@@ -811,6 +782,9 @@ export function ProjectAPIKeysPanel({
 				text: `${draft.name.trim()} updated.`,
 			});
 			await refresh();
+			setWorkflowKeyDrafts((current) =>
+				withoutSavedEdits(current, apiKey.id, edits),
+			);
 		} catch (error) {
 			setPanelMessage({
 				tone: "error",
@@ -825,8 +799,9 @@ export function ProjectAPIKeysPanel({
 	};
 
 	const handleSaveServiceKey = async (apiKey: ServiceAPIKey) => {
-		const draft = serviceKeyDrafts[apiKey.id];
-		if (!draft?.name.trim()) {
+		const edits = serviceKeyDrafts[apiKey.id];
+		const draft = serviceKeyDraft(apiKey, edits);
+		if (!draft.name.trim()) {
 			setPanelMessage({
 				tone: "error",
 				text: "Service keys need a name.",
@@ -849,6 +824,9 @@ export function ProjectAPIKeysPanel({
 				text: `${draft.name.trim()} updated.`,
 			});
 			await refresh();
+			setServiceKeyDrafts((current) =>
+				withoutSavedEdits(current, apiKey.id, edits),
+			);
 		} catch (error) {
 			setPanelMessage({
 				tone: "error",
@@ -1097,11 +1075,8 @@ export function ProjectAPIKeysPanel({
 							) : (
 								<div className="space-y-3">
 									{workflowKeysForProject.map((apiKey) => {
-										const draft = workflowKeyDrafts[apiKey.id] ?? {
-											name: apiKey.name ?? "",
-											enabled: apiKey.enabled,
-											agentGraphId: apiKey.agentGraphId,
-										};
+										const edits = workflowKeyDrafts[apiKey.id];
+										const draft = workflowKeyDraft(apiKey, edits);
 
 										return (
 											<div
@@ -1164,7 +1139,7 @@ export function ProjectAPIKeysPanel({
 															setWorkflowKeyDrafts((current) => ({
 																...current,
 																[apiKey.id]: {
-																	...draft,
+																	...edits,
 																	name: event.target.value,
 																},
 															}))
@@ -1177,7 +1152,7 @@ export function ProjectAPIKeysPanel({
 															setWorkflowKeyDrafts((current) => ({
 																...current,
 																[apiKey.id]: {
-																	...draft,
+																	...edits,
 																	agentGraphId: value,
 																},
 															}))
@@ -1204,7 +1179,7 @@ export function ProjectAPIKeysPanel({
 															setWorkflowKeyDrafts((current) => ({
 																...current,
 																[apiKey.id]: {
-																	...draft,
+																	...edits,
 																	enabled,
 																},
 															}))
@@ -1217,7 +1192,9 @@ export function ProjectAPIKeysPanel({
 												</div>
 
 												<div className="mt-4 space-y-2">
-													<KeyMetaRow {...apiKey} />
+													<KeyMetaRow
+														{...withLatestUsage(apiKey, apiKeyUsage[apiKey.id])}
+													/>
 													<p className="text-xs text-slate-500">
 														Created {formatDateTime(apiKey.createdAt)}. Updated{" "}
 														{formatDateTime(apiKey.updatedAt)}.
@@ -1287,10 +1264,8 @@ export function ProjectAPIKeysPanel({
 							) : (
 								<div className="space-y-3">
 									{serviceKeysForProject.map((apiKey) => {
-										const draft = serviceKeyDrafts[apiKey.id] ?? {
-											name: apiKey.name ?? "",
-											enabled: apiKey.enabled,
-										};
+										const edits = serviceKeyDrafts[apiKey.id];
+										const draft = serviceKeyDraft(apiKey, edits);
 
 										return (
 											<div
@@ -1347,7 +1322,7 @@ export function ProjectAPIKeysPanel({
 															setServiceKeyDrafts((current) => ({
 																...current,
 																[apiKey.id]: {
-																	...draft,
+																	...edits,
 																	name: event.target.value,
 																},
 															}))
@@ -1360,7 +1335,7 @@ export function ProjectAPIKeysPanel({
 															setServiceKeyDrafts((current) => ({
 																...current,
 																[apiKey.id]: {
-																	...draft,
+																	...edits,
 																	enabled,
 																},
 															}))
@@ -1373,7 +1348,9 @@ export function ProjectAPIKeysPanel({
 												</div>
 
 												<div className="mt-4 space-y-2">
-													<KeyMetaRow {...apiKey} />
+													<KeyMetaRow
+														{...withLatestUsage(apiKey, apiKeyUsage[apiKey.id])}
+													/>
 													<p className="text-xs text-slate-500">
 														Created {formatDateTime(apiKey.createdAt)}. Updated{" "}
 														{formatDateTime(apiKey.updatedAt)}.
